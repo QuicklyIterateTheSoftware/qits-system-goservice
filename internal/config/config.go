@@ -3,6 +3,7 @@
 package config
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"strconv"
@@ -10,12 +11,45 @@ import (
 	"time"
 )
 
-// Pinned platform image / binary versions (matching qits-system-service pom.xml).
-const (
-	PinnedSystemRunnerVersion    = "2026.1217.110530"
-	PinnedWorkspaceImageVersion  = "2026.1216.171628"
-	PinnedMirrorNodeImageVersion = "2026.1217.93235"
+// Pinned platform images. The runner and mirror-node pins live in
+// Dockerfile.pins so that qits-maintenance bumps them (qits-3983); the values
+// below are parsed from that embedded file.
+var (
+	PinnedSystemRunnerVersion    = mustPin("SYSTEM_RUNNER")
+	PinnedMirrorNodeImageVersion = mustPin("MIRROR_NODE")
 )
+
+// PinnedWorkspaceImageVersion is a const: the workspace image is not a published artifact.
+const PinnedWorkspaceImageVersion = "2026.1216.171628"
+
+//go:embed Dockerfile.pins
+var dockerfilePins string
+
+func mustPin(name string) string {
+	v, err := parsePin(dockerfilePins, name)
+	if err != nil {
+		panic("config: " + err.Error())
+	}
+	return v
+}
+
+// parsePin returns the tag of the `ARG <name>=<image>:<tag>` line in text.
+func parsePin(text, name string) (string, error) {
+	prefix := "ARG " + name + "="
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, prefix) {
+			continue
+		}
+		val := strings.TrimPrefix(line, prefix)
+		i := strings.LastIndex(val, ":")
+		if i < 0 || strings.TrimSpace(val[i+1:]) == "" {
+			return "", fmt.Errorf("pin %s in Dockerfile.pins has no tag", name)
+		}
+		return strings.TrimSpace(val[i+1:]), nil
+	}
+	return "", fmt.Errorf("pin %s missing from Dockerfile.pins", name)
+}
 
 // Config holds all runtime settings for qits-system-goservice.
 type Config struct {
@@ -112,23 +146,23 @@ type TargetsConfig struct {
 	MaintenanceInterval time.Duration
 
 	// Memory & release
-	NodeMemoryReserve        string
-	ReleaseIdleMemory        string
-	ReleaseCheckoutMemory    string
-	ReleaseImageBuildMemory  int
-	ReleaseProvisionGrace    time.Duration
-	ReleaseKeepGrace         time.Duration
-	ReleaseEstimateRequests  int
-	ReleaseEstimatePct       int
-	ReleaseCoresPerBuild     int
-	ReleasePreparerInterval  time.Duration
-	MirrorNodeImage          string
-	MirrorNodeImageVersion   string
-	SlotImages               []string
-	WorkspaceImage           string
-	WorkspaceImageVersion    string
-	WarmImagePackages        map[string]string // packageName -> slotType
-	ProbeImageFallback       string
+	NodeMemoryReserve       string
+	ReleaseIdleMemory       string
+	ReleaseCheckoutMemory   string
+	ReleaseImageBuildMemory int
+	ReleaseProvisionGrace   time.Duration
+	ReleaseKeepGrace        time.Duration
+	ReleaseEstimateRequests int
+	ReleaseEstimatePct      int
+	ReleaseCoresPerBuild    int
+	ReleasePreparerInterval time.Duration
+	MirrorNodeImage         string
+	MirrorNodeImageVersion  string
+	SlotImages              []string
+	WorkspaceImage          string
+	WorkspaceImageVersion   string
+	WarmImagePackages       map[string]string // packageName -> slotType
+	ProbeImageFallback      string
 
 	// External peers for targets
 	ProjectsURL            string
