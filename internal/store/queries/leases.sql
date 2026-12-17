@@ -171,7 +171,9 @@ update lease set
     release_memory_requested = $23,
     release_memory_requested_at = $24,
     memory_limit_bytes = $25,
-    digest = $26
+    digest = $26,
+    memory_generation = $27,
+    memory_limit_generation = $28
 where id = $1
 returning *;
 

@@ -594,7 +594,9 @@ components:
           type: integer
           format: int64
           description: "The container's memory limit in bytes, as its runner last\
-            \ applied and reported it (qits-3601); null until a runner reported one"
+            \ applied and reported it (qits-3601); null until a runner reported one,\
+            \ and null while the runner's report names an earlier memory generation\
+            \ than the limit the lease asks for now (qits-3983)"
         role:
           type: string
           description: PREPARER for a target's standing release preparer (qits-3601);

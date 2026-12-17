@@ -627,6 +627,8 @@ func applyLeaseResolvers(l *store.Lease, rep *protocol.LeaseReport) {
 func applyLeaseMemoryLimit(l *store.Lease, rep *protocol.LeaseReport) {
 	if rep != nil && rep.MemoryLimitBytes != nil {
 		l.MemoryLimitBytes = rep.MemoryLimitBytes
+		// qits-3983: the generation the limit was applied for; nil from a runner that reports none.
+		l.MemoryLimitGeneration = rep.MemoryLimitGeneration
 	}
 }
 

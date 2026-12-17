@@ -443,12 +443,26 @@ func LeaseToView(l store.Lease) LeaseView {
 		Generation:             l.Generation,
 		ReleaseMemory:          l.ReleaseMemory,
 		ReleaseMemoryRequested: l.ReleaseMemoryRequested,
-		MemoryLimitBytes:       l.MemoryLimitBytes,
+		MemoryLimitBytes:       AppliedMemoryLimitBytes(l),
 		Role:                   l.Role,
 		Repository:             l.Repository,
 		ImageBuild:             imageBuild,
 		Digest:                 l.Digest,
 	}
+}
+
+// AppliedMemoryLimitBytes is the container memory limit l's runner reported, answered only while it
+// is known to be the limit l asks for now (qits-3983). The runner applies a new limit seconds after
+// the estate asks for it, and a resize that shrinks and grows back to the same size would otherwise
+// read as applied on the strength of the report made before the shrink. A report that names the
+// memory generation it was applied for counts only for the current one: for an earlier generation
+// the limit is unknown (nil). A report without a generation, from an older runner, is answered as
+// it was reported.
+func AppliedMemoryLimitBytes(l store.Lease) *int64 {
+	if l.MemoryLimitGeneration != nil && *l.MemoryLimitGeneration != l.MemoryGeneration {
+		return nil
+	}
+	return l.MemoryLimitBytes
 }
 
 func LeaseExecToView(e store.LeaseExec) LeaseExecView {

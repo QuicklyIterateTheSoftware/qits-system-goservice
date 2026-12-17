@@ -392,7 +392,9 @@ func (s *Service) ResizeLease(ctx context.Context, id, ownerApp string, memoryMB
 			}
 			if wanted <= curHold {
 				applied = int32OrZero(l.ReleaseMemory) != *memoryMB
+				limitBefore := s.memoryOf(l)
 				l.ReleaseMemory = &mb
+				s.bumpMemoryGeneration(&l, limitBefore)
 				l.ReleaseMemoryRequested = nil
 				l.ReleaseMemoryRequestedAt = nil
 				if l.Detail != nil && strings.HasPrefix(*l.Detail, "waits to grow") {

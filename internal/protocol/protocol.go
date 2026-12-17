@@ -120,7 +120,10 @@ type LeaseReport struct {
 	HasResolvers     bool
 	ResolversStale   *bool
 	MemoryLimitBytes *int64
-	Digest           *string
+	// MemoryLimitGeneration is the estate's memoryGeneration the reported MemoryLimitBytes was
+	// applied for (qits-3983); nil from a runner that reports none.
+	MemoryLimitGeneration *int64
+	Digest                *string
 }
 
 type NodeFacts struct {
@@ -161,18 +164,19 @@ func DecodeInventory(m map[string]any) (Inventory, error) {
 			return Inventory{}, fmt.Errorf("inventory lease missing leaseId or state")
 		}
 		rep := LeaseReport{
-			LeaseID:          lid,
-			State:            st,
-			SpecHash:         strPtr(lm, "specHash"),
-			ExitCode:         intPtr(lm, "exitCode"),
-			Detail:           strPtr(lm, "detail"),
-			OomKills:         int64Ptr(lm, "oomKills"),
-			OomEvents:        int64Ptr(lm, "oomEvents"),
-			MemoryPeakBytes:  int64Ptr(lm, "memoryPeakBytes"),
-			OomKilled:        boolPtr(lm, "oomKilled"),
-			ResolversStale:   boolPtr(lm, "resolversStale"),
-			MemoryLimitBytes: int64Ptr(lm, "memoryLimitBytes"),
-			Digest:           strPtr(lm, "digest"),
+			LeaseID:               lid,
+			State:                 st,
+			SpecHash:              strPtr(lm, "specHash"),
+			ExitCode:              intPtr(lm, "exitCode"),
+			Detail:                strPtr(lm, "detail"),
+			OomKills:              int64Ptr(lm, "oomKills"),
+			OomEvents:             int64Ptr(lm, "oomEvents"),
+			MemoryPeakBytes:       int64Ptr(lm, "memoryPeakBytes"),
+			OomKilled:             boolPtr(lm, "oomKilled"),
+			ResolversStale:        boolPtr(lm, "resolversStale"),
+			MemoryLimitBytes:      int64Ptr(lm, "memoryLimitBytes"),
+			MemoryLimitGeneration: int64Ptr(lm, "memoryLimitGeneration"),
+			Digest:                strPtr(lm, "digest"),
 		}
 		if _, exists := lm["resolvers"]; exists && lm["resolvers"] != nil {
 			rep.HasResolvers = true

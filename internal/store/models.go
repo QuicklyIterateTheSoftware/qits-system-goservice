@@ -49,6 +49,8 @@ type Lease struct {
 	Repository               *string
 	ImageBuild               []byte
 	Digest                   *string
+	MemoryGeneration         int64
+	MemoryLimitGeneration    *int64
 }
 
 type LeaseExec struct {

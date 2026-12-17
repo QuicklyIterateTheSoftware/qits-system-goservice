@@ -174,7 +174,9 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 				wanted := s.poolHoldAt(int(*grown.ReleaseMemoryRequested))
 				if dec.Granted() {
 					_ = runs.recordPeak(ctx, q, grown, wanted)
+					limitBefore := s.memoryOf(grown)
 					grown.ReleaseMemory = grown.ReleaseMemoryRequested
+					s.bumpMemoryGeneration(&grown, limitBefore)
 					grown.ReleaseMemoryRequested = nil
 					grown.ReleaseMemoryRequestedAt = nil
 					grown.Detail = nil
@@ -431,6 +433,7 @@ func (s *Service) EstateOf(ctx context.Context, targetID string) (map[string]any
 		}
 		if mem := s.memoryOf(l); mem != "" {
 			entry["memory"] = mem
+			entry["memoryGeneration"] = l.MemoryGeneration
 		}
 		if l.Role != nil && *l.Role != "" {
 			entry["role"] = *l.Role
@@ -873,6 +876,16 @@ func (s *Service) memoryOf(l store.Lease) string {
 	return s.cfg.Targets.ReleaseIdleMemory
 }
 
+// bumpMemoryGeneration advances l's memory generation when the container limit memoryOf asks for
+// differs from limitBefore, the limit before l's release memory was changed (qits-3983). The
+// estate sends the generation with the limit, and the runner reports it back with the limit it
+// applied, so a report the runner made for an earlier limit is told apart from one for this.
+func (s *Service) bumpMemoryGeneration(l *store.Lease, limitBefore string) {
+	if s.memoryOf(*l) != limitBefore {
+		l.MemoryGeneration++
+	}
+}
+
 func (s *Service) limitBytesOf(l store.Lease) int64 {
 	if mem := s.memoryOf(l); mem != "" {
 		b, _ := ParseDockerSize(mem)
@@ -1209,5 +1222,7 @@ func leaseToUpdateParams(l store.Lease) store.UpdateLeaseParams {
 		ReleaseMemoryRequestedAt: l.ReleaseMemoryRequestedAt,
 		MemoryLimitBytes:         l.MemoryLimitBytes,
 		Digest:                   l.Digest,
+		MemoryGeneration:         l.MemoryGeneration,
+		MemoryLimitGeneration:    l.MemoryLimitGeneration,
 	}
 }
