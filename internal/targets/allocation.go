@@ -452,8 +452,14 @@ func (s *Service) EstateOf(ctx context.Context, targetID string) (map[string]any
 
 	purging, _ := s.q.ListPurgingWorkVolumesByTarget(ctx, targetID)
 	lostVols, _ := s.q.ListLostWorkVolumesByTarget(ctx, targetID)
+	heldVols, _ := s.q.ListHeldWorkVolumesByTarget(ctx, targetID)
 	purges := make([]string, 0, len(purging)+len(lostVols))
 	seenPurge := map[string]struct{}{}
+	// qits-3962: a volume's name is derived from its work key and target, so a lost volume's
+	// name may be held again there; the estate never purges a name a held row names.
+	for _, hv := range heldVols {
+		seenPurge[hv.VolumeName] = struct{}{}
+	}
 	for _, p := range purging {
 		if _, dup := seenPurge[p.VolumeName]; !dup {
 			purges = append(purges, p.VolumeName)
@@ -467,7 +473,6 @@ func (s *Service) EstateOf(ctx context.Context, targetID string) (map[string]any
 		}
 	}
 
-	heldVols, _ := s.q.ListHeldWorkVolumesByTarget(ctx, targetID)
 	workVolumes := make([]string, 0, len(heldVols))
 	for _, hv := range heldVols {
 		workVolumes = append(workVolumes, hv.WorkKey)

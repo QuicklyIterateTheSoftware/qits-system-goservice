@@ -48,6 +48,10 @@ const (
 	AuditMaintenanceScheduleAdd    = "MAINTENANCE_SCHEDULE_ADD"
 	AuditMaintenanceScheduleRemove = "MAINTENANCE_SCHEDULE_REMOVE"
 
+	// AuditWorkVolumeLost and AuditLeaseLost are what OfflineTargetsTick writes (qits-3962).
+	AuditWorkVolumeLost = "WORK_VOLUME_LOST"
+	AuditLeaseLost      = "LEASE_LOST"
+
 	// SystemActor is the actor of what this service does by itself (a deadline, a reconcile).
 	SystemActor = "qits-system"
 )
