@@ -1,16 +1,11 @@
 # How qits-deployments deploys qits-system-go (qits-4040).
 #
-# Replaces legacy Java qits-system in place via `renamed_from: qits-system`:
-# - Transfers existing `qits_system` and `qits_system_eventstream` database claims and
-#   credentials in place (preserving target.client_id, node_mirror_client_secret,
-#   unredacted lease.spec.env tokens, work_volume, warm_image, and release_request_peak).
-# - Preserves the `${QITS_ENVIRONMENT}-qits-system` Swarm alias so internal peers continue
-#   reaching it seamlessly.
-# - Uses stop-first ordering so Java and Go never contend on qits_system or runner sockets.
+# Owns the `qits_system` and `qits_system_eventstream` databases, serves `system.qits.<domain>`,
+# and keeps the `${QITS_ENVIRONMENT}-qits-system` Swarm alias so internal peers continue reaching
+# it seamlessly. Uses stop-first ordering so replicas never contend on runner sockets.
 
 application: qits-system-go
 host: system
-renamed_from: qits-system
 aliases: ${QITS_ENVIRONMENT}-qits-system
 routes: /system
 exposure: private

@@ -1,6 +1,6 @@
 {
   "formatVersion": 2,
-  "application": "qits-system-goservice",
+  "application": "qits-system",
   "entities": [
     {
       "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.Lease",

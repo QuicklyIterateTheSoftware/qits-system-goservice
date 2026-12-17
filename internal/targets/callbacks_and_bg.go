@@ -665,7 +665,7 @@ func int64PtrEq(a, b *int64) bool {
 	return *a == *b
 }
 
-// --- Background Sweeps (all gated on system-go toggle by main.go) ---
+// --- Background Sweeps ---
 
 // EstateTick runs an allocation pass and re-pushes estates to every connected target.
 func (s *Service) EstateTick(ctx context.Context) {

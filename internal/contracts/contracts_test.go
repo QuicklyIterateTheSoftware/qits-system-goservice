@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/pact-foundation/pact-go/v2/matchers"
+	"github.com/pact-foundation/pact-go/v2/models"
+	"github.com/pact-foundation/pact-go/v2/provider"
 
 	certificatesgoldenmasters "qits.wohlben.eu/qits-certificates-golden-masters"
 	egressgoldenmasters "qits.wohlben.eu/qits-egress-golden-masters"
@@ -20,9 +22,7 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/auth"
 	"qits.wohlben.eu/qits-integrations-golib/contracts"
 	"qits.wohlben.eu/qits-integrations-golib/tlscert"
-	"qits.wohlben.eu/qits-integrations-golib/toggles"
 	projectsgoldenmasters "qits.wohlben.eu/qits-projects-golden-masters"
-	togglesgoldenmasters "qits.wohlben.eu/qits-toggles-golden-masters"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/bus"
 	"qits.wohlben.eu/qits-system-goservice/internal/peers"
@@ -31,6 +31,49 @@ import (
 )
 
 func TestMain(m *testing.M) { testkit.Main(m) }
+
+// TestConsumerPacts verifies the pacts published by deployed and rollback
+// consumers against the provider declared in .config/qits/release.yml
+// (qits-system-service).
+func TestConsumerPacts(t *testing.T) {
+	env := testkit.Start(t)
+	operatorBearer := "Bearer " + env.Idp.MintSub(t, "an-operator", "qits:admin")
+	ps := &providerStates{t: t, env: env}
+	t.Cleanup(ps.closeRunner)
+
+	rawHandlers := ps.handlers()
+	stateHandlers := make(models.StateHandlers, len(rawHandlers))
+	for name, setupFn := range rawHandlers {
+		setupFn := setupFn
+		stateHandlers[name] = func(setUp bool, _ models.ProviderState) (models.ProviderStateResponse, error) {
+			if !setUp {
+				ps.closeRunner()
+				return nil, nil
+			}
+			ps.closeRunner()
+			env.Reset(t)
+			params := setupFn()
+			resp := make(models.ProviderStateResponse, len(params))
+			for k, v := range params {
+				resp[k] = v
+			}
+			return resp, nil
+		}
+	}
+
+	contracts.Verify(t, contracts.Options{Request: provider.VerifyRequest{
+		ProviderBaseURL: env.URL,
+		StateHandlers:   stateHandlers,
+		RequestFilter: func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") == "" {
+					r.Header.Set("Authorization", operatorBearer)
+				}
+				next.ServeHTTP(w, r)
+			})
+		},
+	}})
+}
 
 // TestOpenAPI verifies that every operation in docs/openapi.yml is routed by
 // server.Register and every routed method is documented.
@@ -278,9 +321,6 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 		contracts.CertificatesPact(t, certificatesgoldenmasters.FS, contracts.CertificatesCalls{
 			Fetch: tlscert.PactFetch,
 		}),
-		contracts.TogglesPact(t, togglesgoldenmasters.FS, contracts.TogglesCalls{
-			Bool: toggles.PactBool,
-		}, "system-go"),
 		contracts.EventsPact(t, eventsgoldenmasters.FS, contracts.EventsCalls{
 			Publish:  eventstream.PactPublish,
 			Body:     eventstream.PactEventBody,

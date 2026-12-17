@@ -1,16 +1,16 @@
 # How this repository releases: the packaged go-service recipe.
 #
-# During cutover (while legacy Java qits-system-service still runs), this repository publishes
-# its own @apidocs/qits-system-goservice and @contracts/qits-system-goservice so nothing
-# collides with Java's @apidocs/qits-system and @contracts/qits-system.
+# Owns the qits-system API docs (@apidocs/qits-system) and contract bundle (@contracts/qits-system),
+# and verifies the deployed consumer pacts published against qits-system-service.
 archetype: go-service
 
 artifacts:
   - { type: docker, name: qits/qits-system-go, sbom: .sbom/sbom.json }
-  - { type: docs, name: "@apidocs/qits-system-goservice", path: docs/openapi.yml }
+  - { type: docs, name: "@apidocs/qits-system", path: docs/openapi.yml }
 
 contracts:
-  application: qits-system-goservice
+  application: qits-system
+  provider: qits-system-service
   golden-masters: { from: golden-masters/, packages: [maven, npm, go] }
   entities: docs/entities.json
   database: docs/database/
@@ -19,5 +19,4 @@ contracts:
     qits-events-service: { packages: [maven] }
     qits-idp-service: { packages: [maven] }
     qits-projects-goservice: { packages: [maven] }
-    qits-toggles-service: { packages: [maven] }
     qits-egress-service: { packages: [maven] }

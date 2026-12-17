@@ -184,7 +184,7 @@ func (s *Server) handleInstallScript(w http.ResponseWriter, r *http.Request) {
 		syserr.WriteError(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(script))
 }

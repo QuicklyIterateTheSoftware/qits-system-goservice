@@ -1,6 +1,6 @@
-// qits-system-goservice: Go port of qits-system-service (qits-4040) with
+// qits-system-goservice: Go implementation of qits-system (qits-4040) with
 // PostgreSQL persistence for restart-sensitive target state (dropped_at,
-// login_issue_sighting) and toggle-gated HTTP + WebSocket cutover proxy.
+// login_issue_sighting).
 package main
 
 import (
@@ -24,7 +24,6 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/telemetry"
 	"qits.wohlben.eu/qits-integrations-golib/tlscert"
 	"qits.wohlben.eu/qits-integrations-golib/tlsserve"
-	"qits.wohlben.eu/qits-integrations-golib/toggles"
 	"qits.wohlben.eu/qits-system-goservice/internal/bus"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/dockercli"
@@ -36,7 +35,6 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 	"qits.wohlben.eu/qits-system-goservice/internal/terminal"
-	"qits.wohlben.eu/qits-system-goservice/internal/upstream"
 	"qits.wohlben.eu/qits-system-goservice/migrations"
 )
 
@@ -125,7 +123,7 @@ func run(ctx context.Context) error {
 	defer termSessions.CloseAll()
 	termSocket := terminal.NewSocketHandler(termSessions, cfg.TerminalOriginDomain, 5*time.Second, log)
 
-	// --- Peer Clients (IdP, Projects, Egress, Toggles) ---
+	// --- Peer Clients (IdP, Projects, Egress) ---
 	var bearerSource peers.BearerSource
 	if tokens != nil {
 		bearerSource = func(c context.Context) (string, error) {
@@ -139,24 +137,6 @@ func run(ctx context.Context) error {
 	commissioner := peers.NewCommissioner(cfg.IdpURL, cfg.IdpClientID, cfg.IdpClientSecret, nil, log)
 	projectsClient := peers.NewProjectsClient(cfg.Targets.ProjectsURL, bearerSource, nil, log)
 	egressClient := peers.NewEgressClient(cfg.Targets.EgressURL, bearerSource, nil, log)
-
-	var toggleClient *toggles.Client
-	if cfg.ToggleSlug != "" && cfg.TogglesURL != "" {
-		toggleClient, err = toggles.New(toggles.Options{
-			URL:        cfg.TogglesURL,
-			Tokens:     tokens,
-			HTTP:       httpx.NewClient(nil),
-			OnBehalfOf: func(ctx context.Context) string { return httpx.From(ctx).OnBehalfOf },
-			Logger:     log,
-		})
-		if err != nil {
-			return err
-		}
-	}
-	proxy, err := upstream.New(cfg.JavaOrigin, toggleClient, cfg.ToggleSlug, cfg.DefaultUseGo, log)
-	if err != nil {
-		return err
-	}
 
 	// --- Targets & Runner Control Plane ---
 	q := store.New(pool.Pool)
@@ -218,13 +198,11 @@ func run(ctx context.Context) error {
 
 	runnerSocket := runner.NewSocketHandler(registry, healthMgr, dockerMgr, execMgr, signInMgr, targetSvc, log)
 
-	// Startup tasks (only when Go owns the workload).
-	if proxy == nil || proxy.UseGo(ctx) {
-		termSessions.BootSweep(ctx)
-		targetSvc.RecalculateAllTargets(ctx)
-	}
+	// Startup tasks.
+	termSessions.BootSweep(ctx)
+	targetSvc.RecalculateAllTargets(ctx)
 
-	// --- Background schedulers (each checks proxy.UseGo(ctx) before acting) ---
+	// --- Background schedulers ---
 	startTicker := func(interval time.Duration, fn func(context.Context)) {
 		if interval <= 0 {
 			return
@@ -237,9 +215,6 @@ func run(ctx context.Context) error {
 				case <-ctx.Done():
 					return
 				case <-t.C:
-					if proxy != nil && !proxy.UseGo(ctx) {
-						continue
-					}
 					fn(ctx)
 				}
 			}
@@ -260,7 +235,7 @@ func run(ctx context.Context) error {
 	})
 	startTicker(15*time.Second, func(_ context.Context) { termSessions.Reap(time.Now().UTC()) })
 
-	// --- HTTP + Direct Ingress + Toggle Cutover Proxy ---
+	// --- HTTP + Direct Ingress ---
 	var probes health.Registry
 	probes.AddReadiness("database", pool.Ping)
 	if esdb != nil {
@@ -280,22 +255,7 @@ func run(ctx context.Context) error {
 		Log:            log,
 	})
 
-	// Wrap application routes with cutover toggle proxy (keeping /system/q/health* always native).
-	rootHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for _, hp := range ingress.HealthPaths {
-			if r.URL.Path == hp {
-				srv.ServeHTTP(w, r)
-				return
-			}
-		}
-		if proxy == nil || proxy.UseGo(r.Context()) {
-			srv.ServeHTTP(w, r)
-			return
-		}
-		proxy.Forward(w, r)
-	})
-
-	var handler http.Handler = httpx.Middleware(rootHandler)
+	var handler http.Handler = httpx.Middleware(srv)
 	if certificate != nil {
 		o := ingress.Options{CORS: cfg.IngressCORS, Domain: cfg.Domain}
 		if cfg.IngressAuth && cfg.AuthRequired {
@@ -334,9 +294,7 @@ func run(ctx context.Context) error {
 	}
 	log.Info("qits-system-goservice listening",
 		"addr", plain.Addr().String(),
-		"tls", secure != nil,
-		"javaProxy", proxy != nil && proxy.Enabled(),
-		"toggleSlug", cfg.ToggleSlug)
+		"tls", secure != nil)
 	return tlsserve.Serve(ctx, handler, opts)
 }
 

@@ -40,11 +40,7 @@ type Config struct {
 	// Certificates (memory TLS reload)
 	CertificatesURL string
 
-	// Cutover toggle & legacy Java proxy
-	TogglesURL       string
-	JavaOrigin       string
-	ToggleSlug       string
-	DefaultUseGo     bool
+	// Ingress, shutdown & telemetry
 	IngressAuth      bool
 	IngressCORS      bool
 	ShutdownDelay    time.Duration
@@ -172,11 +168,6 @@ func FromEnv() Config {
 		certsURL = fmt.Sprintf("https://certificates.qits.%s", domain)
 	}
 
-	togglesURL := strings.TrimSpace(os.Getenv("QITS_TOGGLES_URL"))
-	if togglesURL == "" && domain != "" {
-		togglesURL = fmt.Sprintf("https://toggles.qits.%s", domain)
-	}
-
 	projectsURL := strings.TrimSpace(os.Getenv("QITS_PROJECTS_URL"))
 	if projectsURL == "" && domain != "" {
 		projectsURL = fmt.Sprintf("https://projects.qits.%s/projects", domain)
@@ -190,14 +181,6 @@ func FromEnv() Config {
 	telemetryURL := strings.TrimSpace(os.Getenv("QITS_TELEMETRY_ENDPOINT"))
 	if telemetryURL == "" && domain != "" {
 		telemetryURL = fmt.Sprintf("https://observability.qits.%s/observability/api/otel", domain)
-	}
-
-	// Cutover proxy is disabled unless QITS_SYSTEM_JAVA_ORIGIN is explicitly set
-	// (under renamed_from: qits-system with aliases: <env>-qits-system, dialing
-	// <env>-qits-system would self-loop).
-	javaOrigin := strings.TrimSpace(os.Getenv("QITS_SYSTEM_JAVA_ORIGIN"))
-	if strings.EqualFold(javaOrigin, "off") || strings.EqualFold(javaOrigin, "false") || strings.EqualFold(javaOrigin, "none") {
-		javaOrigin = ""
 	}
 
 	glancesRepo := strings.TrimSpace(os.Getenv("QITS_SYSTEM_GLANCES_IMAGE_REPO"))
@@ -244,10 +227,6 @@ func FromEnv() Config {
 		IdpClientSecret:        strings.TrimSpace(os.Getenv("QITS_RESOURCE_IDP_CLIENT_SECRET")),
 		AuthRequired:           envBool("QITS_AUTH_MACHINE_REQUIRED", true),
 		CertificatesURL:        certsURL,
-		TogglesURL:             togglesURL,
-		JavaOrigin:             javaOrigin,
-		ToggleSlug:             envOr("QITS_SYSTEM_TOGGLE_SLUG", "system-go"),
-		DefaultUseGo:           envBool("QITS_SYSTEM_USE_GO", true),
 		IngressAuth:            envBool("QITS_INGRESS_AUTH_ENABLED", true),
 		IngressCORS:            envBool("QITS_INGRESS_CORS_ENABLED", true),
 		ShutdownDelay:          envDuration("QITS_SHUTDOWN_DELAY", 0),
