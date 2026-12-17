@@ -190,6 +190,8 @@ func newWSSender(conn *websocket.Conn) *wsSender {
 
 func (s *wsSender) ID() string { return s.id }
 
+const maxWSFrameBytes = 32 * 1024
+
 func (s *wsSender) Send(frame map[string]any) error {
 	raw, err := protocol.Encode(frame)
 	if err != nil {
@@ -202,7 +204,25 @@ func (s *wsSender) Send(frame map[string]any) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return s.conn.Write(ctx, websocket.MessageText, raw)
+	if len(raw) <= maxWSFrameBytes {
+		return s.conn.Write(ctx, websocket.MessageText, raw)
+	}
+	w, err := s.conn.Writer(ctx, websocket.MessageText)
+	if err != nil {
+		return err
+	}
+	for len(raw) > 0 {
+		n := len(raw)
+		if n > maxWSFrameBytes {
+			n = maxWSFrameBytes
+		}
+		if _, err := w.Write(raw[:n]); err != nil {
+			_ = w.Close()
+			return err
+		}
+		raw = raw[n:]
+	}
+	return w.Close()
 }
 
 func (s *wsSender) Close(code int, reason string) error {
