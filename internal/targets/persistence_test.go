@@ -105,7 +105,8 @@ func TestTargetDroppedAtPersistsAcrossRestart(t *testing.T) {
 		t.Fatal("restarted Registry.Present = true, want false past reconnect grace")
 	}
 
-	// Insert a RUNNING CI lease + a RUNNING RELEASE lease + held release work volume on targetID,
+	// Insert a GRANTED WORKSPACE lease with a work key + a RUNNING RELEASE lease + held release work
+	// volume on targetID,
 	// then run EndingDeadlineTick and OfflineTargetsTick on the restarted Service immediately after boot.
 	cfg := config.FromEnv()
 	cfg.Domain = "wohlben.eu"
@@ -123,22 +124,24 @@ func TestTargetDroppedAtPersistsAcrossRestart(t *testing.T) {
 	)
 	defer svc2.Close()
 
-	ciLeaseID := ids.New().String()
+	wsLeaseID := ids.New().String()
+	wsWorkKey := "ws-restart-1"
 	_, err = q.CreateLease(ctx, store.CreateLeaseParams{
-		ID:          ciLeaseID,
-		SlotType:    "CI",
-		OwnerApp:    "qits-ci",
-		OwnerRef:    "run-restart-1",
-		State:       "RUNNING",
+		ID:          wsLeaseID,
+		SlotType:    "WORKSPACE",
+		OwnerApp:    "qits-workspaces-goservice",
+		OwnerRef:    "restart-1",
+		WorkKey:     &wsWorkKey,
+		State:       "GRANTED",
 		TargetID:    &targetID,
-		Spec:        []byte(`{"image":"registry.qits.wohlben.eu/qits/build-images/ci-slot:2026.1","limits":{"memory":"4g"}}`),
+		Spec:        []byte(`{"image":"registry.qits.wohlben.eu/qits/workspace:2026.1","limits":{"memory":"4g"}}`),
 		SpecHash:    ptrStr("h1"),
 		RequestedAt: droppedAt,
 	})
 	if err != nil {
-		t.Fatalf("create CI lease: %v", err)
+		t.Fatalf("create WORKSPACE lease: %v", err)
 	}
-	_, _ = pool.Exec(ctx, "update lease set granted_at=$2, started_at=$2 where id=$1", ciLeaseID, droppedAt)
+	_, _ = pool.Exec(ctx, "update lease set granted_at=$2 where id=$1", wsLeaseID, droppedAt)
 
 	relLeaseID := ids.New().String()
 	relWorkKey := "rel-rr-restart"
@@ -173,16 +176,17 @@ func TestTargetDroppedAtPersistsAcrossRestart(t *testing.T) {
 	}
 
 	// Run deadline sweeps right after restart: OfflineTargetsTick (3m grace) ends RELEASE
-	// leases and records lost_work_volume; EndingDeadlineTick (30m deadline) fails CI leases.
+	// leases and records lost_work_volume; EndingDeadlineTick (30m deadline) fails GRANTED leases
+	// that keep a work volume.
 	svc2.OfflineTargetsTick(ctx, now)
 	svc2.EndingDeadlineTick(ctx, now)
 
-	ciRow, err := q.GetLease(ctx, ciLeaseID)
+	wsRow, err := q.GetLease(ctx, wsLeaseID)
 	if err != nil {
-		t.Fatalf("get CI lease: %v", err)
+		t.Fatalf("get WORKSPACE lease: %v", err)
 	}
-	if ciRow.State != "FAILED" {
-		t.Fatalf("CI lease state after restart EndingDeadlineTick = %s, want FAILED", ciRow.State)
+	if wsRow.State != "FAILED" {
+		t.Fatalf("WORKSPACE lease state after restart EndingDeadlineTick = %s, want FAILED", wsRow.State)
 	}
 
 	relRow, err := q.GetLease(ctx, relLeaseID)

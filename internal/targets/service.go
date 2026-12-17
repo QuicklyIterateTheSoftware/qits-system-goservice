@@ -24,15 +24,14 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/peers"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/runner"
-	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
+	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
 const (
 	AwaitingFirstHealthCheck = "awaiting first health check"
 	ReleaseWorkKeyPrefix     = "rel-"
 	PreparerOwnerRefPrefix   = "preparer-"
-	NeverDialledBack         = "never-dialled-back"
 	SlotsMax                 = 1024
 	DescriptionMax           = 1024
 	OwnerRefMax              = 255
@@ -253,8 +252,9 @@ func isUniqueViolation(err error) bool {
 
 // --- Targets CRUD & Configuration ---
 
+// ReservationsInput is a target's reservations as a caller sends them. A ci member from an older
+// CLI is ignored (qits-4010: the CI slot type is removed).
 type ReservationsInput struct {
-	CI        *int `json:"ci"`
 	Workspace *int `json:"workspace"`
 	Desk      *int `json:"desk"`
 	Agent     *int `json:"agent"`
@@ -268,7 +268,7 @@ type CreateTargetInput struct {
 }
 
 type PatchTargetInput struct {
-	Description            *string             `json:"description"`
+	Description            *string `json:"description"`
 	HasDescription         bool
 	Reservations           *ReservationsInput
 	Maximums               map[SlotType]*int
@@ -372,7 +372,7 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (Targe
 		slotsSetting = &v
 	}
 	slotsTotal := int32(EffectiveSlots(slotsSetting, nil, nil))
-	ci, ws, dk, ag := reservationsOrZero(in.Reservations)
+	ws, dk, ag := reservationsOrZero(in.Reservations)
 	reason := AwaitingFirstHealthCheck
 
 	var created store.Target
@@ -383,7 +383,6 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (Targe
 			Name:                     in.Name,
 			Description:              desc,
 			SlotsTotal:               slotsTotal,
-			ReservedCi:               int32(ci),
 			ReservedWorkspace:        int32(ws),
 			ReservedDesk:             int32(dk),
 			ReservedAgent:            int32(ag),
@@ -539,9 +538,6 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 			}
 		}
 		if in.Reservations != nil {
-			if in.Reservations.CI != nil {
-				t.ReservedCi = int32(*in.Reservations.CI)
-			}
 			if in.Reservations.Workspace != nil {
 				t.ReservedWorkspace = int32(*in.Reservations.Workspace)
 			}
@@ -553,9 +549,6 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 			}
 		}
 		if in.HasMaximums {
-			if v, ok := in.Maximums[SlotCI]; ok {
-				t.MaxCi = intPtrToInt32Ptr(v)
-			}
 			if v, ok := in.Maximums[SlotWorkspace]; ok {
 				t.MaxWorkspace = intPtrToInt32Ptr(v)
 			}
@@ -1324,7 +1317,7 @@ func validateReservations(r *ReservationsInput) (int, error) {
 		return 0, nil
 	}
 	sum := 0
-	for _, v := range []*int{r.CI, r.Workspace, r.Desk, r.Agent} {
+	for _, v := range []*int{r.Workspace, r.Desk, r.Agent} {
 		if v != nil {
 			if *v < 0 || *v > SlotsMax {
 				return 0, syserr.BadRequest(fmt.Sprintf("A reservation is between 0 and %d, not %d", SlotsMax, *v))
@@ -1335,12 +1328,9 @@ func validateReservations(r *ReservationsInput) (int, error) {
 	return sum, nil
 }
 
-func reservationsOrZero(r *ReservationsInput) (ci, ws, dk, ag int) {
+func reservationsOrZero(r *ReservationsInput) (ws, dk, ag int) {
 	if r == nil {
-		return 0, 0, 0, 0
-	}
-	if r.CI != nil {
-		ci = *r.CI
+		return 0, 0, 0
 	}
 	if r.Workspace != nil {
 		ws = *r.Workspace
@@ -1423,11 +1413,9 @@ func targetToUpdateParams(t store.Target) store.UpdateTargetParams {
 		ID:                                 t.ID,
 		Description:                        t.Description,
 		SlotsTotal:                         t.SlotsTotal,
-		ReservedCi:                         t.ReservedCi,
 		ReservedWorkspace:                  t.ReservedWorkspace,
 		ReservedDesk:                       t.ReservedDesk,
 		ReservedAgent:                      t.ReservedAgent,
-		MaxCi:                              t.MaxCi,
 		MaxWorkspace:                       t.MaxWorkspace,
 		MaxDesk:                            t.MaxDesk,
 		MaxAgent:                           t.MaxAgent,
@@ -1478,14 +1466,6 @@ func (s *Service) capacityBeforeReleaseOf(t store.Target, globalReserve int64) *
 		res = maxInt64(0, *t.NodeMemoryReserveBytes)
 	}
 	return Capacity(res, t.MemoryMaxBytes, t.MemoryTotalBytes)
-}
-
-func builderChargeOf(t store.Target) int64 {
-	var reported int64
-	if t.BuilderMemoryBytes != nil && *t.BuilderMemoryBytes > 0 {
-		reported = *t.BuilderMemoryBytes
-	}
-	return maxInt64(0, reported-targetReleaseMemoryBytes(t))
 }
 
 func (s *Service) probeImage() string {

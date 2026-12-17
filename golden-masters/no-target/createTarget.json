@@ -11,19 +11,16 @@
       "source": "REPORTED"
     },
     "reservations": {
-      "ci": 2,
       "workspace": 2,
       "desk": 1,
       "agent": 0
     },
     "maximums": {
-      "ci": null,
       "workspace": null,
       "desk": null,
       "agent": null
     },
     "used": {
-      "ci": 0,
       "workspace": 0,
       "desk": 0,
       "agent": 0
@@ -102,5 +99,5 @@
     "maintenanceSchedules": []
   },
   "registrationToken": "qits_tok_suite-1",
-  "installLine": "curl -fsSL -H 'Authorization: Bearer qits_tok_suite-1' https://system.qits.wohlben.eu/system/api/targets/install.sh | sudo env QITS_SYSTEM_RUNNER_URL='https://system.qits.wohlben.eu' QITS_SYSTEM_RUNNER_ID='00000000-0000-4000-8000-000000000003' QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='qits_tok_suite-1' QITS_SYSTEM_RUNNER_SLOTS='5' sh"
+  "installLine": "curl -fsSL -H 'Authorization: Bearer qits_tok_suite-1' https://system.qits.wohlben.eu/system/api/targets/install.sh | sudo env QITS_SYSTEM_RUNNER_URL='https://system.qits.wohlben.eu' QITS_SYSTEM_RUNNER_ID='00000000-0000-4000-8000-000000000003' QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='qits_tok_suite-1' QITS_SYSTEM_RUNNER_SLOTS='3' sh"
 }

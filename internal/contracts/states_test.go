@@ -28,7 +28,8 @@ const (
 
 	gmTargetID          = "00000000-0000-4000-8000-000000000001"
 	gmLeaseID           = "00000000-0000-4000-8000-000000000002"
-	gmCILeaseID         = "00000000-0000-4000-8000-000000000003"
+	// gmAgentLeaseID was qits-ci's CI lease before qits-4010: the same id, state and shape (no work key).
+	gmAgentLeaseID      = "00000000-0000-4000-8000-000000000003"
 	gmWorkspaceLeaseID  = "00000000-0000-4000-8000-000000000004"
 	gmQueuedReleaseID   = "00000000-0000-4000-8000-000000000005"
 	gmExecID            = "00000000-0000-4000-8000-000000000006"
@@ -53,7 +54,6 @@ const (
 	gmAgentsBearer        = "Bearer qits_tok_contract-qits-agents"
 	gmReleaseBearer       = "Bearer qits_tok_contract-qits-release"
 
-	gmCIImage        = "registry.qits.wohlben.eu/qits/build-images/ci-slot:2026.1"
 	gmWorkspaceImage = "registry.qits.wohlben.eu/qits/workspace:2026.1"
 	gmDeskImage      = "registry.qits.wohlben.eu/qits/project-agent:2026.1"
 	gmAgentImage     = "registry.qits.wohlben.eu/qits/agent:2026.1"
@@ -152,8 +152,6 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"a rotated runner":       p.aRotatedRunner,
 		"target 00000000-0000-4000-8000-000000000001 has registration subject contract-registration-subject": p.aTargetWithLiveRegSubject,
 
-		"a queued lease":            p.aQueuedLease,
-		"a running CI lease":        p.aRunningCILease,
 		"an unused work volume":     p.anUnusedWorkVolume,
 		"a queued workspace lease":  func() map[string]string { return p.tenantLease(tenantWorkspaces, "QUEUED") },
 		"a running workspace lease": func() map[string]string { return p.tenantLease(tenantWorkspaces, "RUNNING") },
@@ -269,11 +267,11 @@ func (p *providerStates) connectRunner(slots int) {
 func (p *providerStates) aDeclaredTarget() map[string]string {
 	p.seedTarget(gmTargetID, "lab", 6, gmRunnerClient, false)
 	caps := `{"runnerVersion":"2026.1023.1","docker":true,"arch":"amd64","os":"linux","slots":6,"engineId":"ENGINE-LAB","hostname":"lab-host","credentialVolume":"qits-system-runner-dot-claude-00000000","buildkit":true}`
-	health := `{"at":"2026-01-01T00:00:00Z","ok":true,"detail":"","requestId":null,"checks":[{"name":"docker","ok":true,"detail":null,"data":{}},{"name":"login","ok":true,"detail":null,"data":{"claude":"PRESENT","kimi":"ABSENT"}},{"name":"slots","ok":true,"detail":null,"data":{"reservations":5,"total":6}}]}`
+	health := `{"at":"2026-01-01T00:00:00Z","ok":true,"detail":"","requestId":null,"checks":[{"name":"docker","ok":true,"detail":null,"data":{}},{"name":"login","ok":true,"detail":null,"data":{"claude":"PRESENT","kimi":"ABSENT"}},{"name":"slots","ok":true,"detail":null,"data":{"reservations":3,"total":6}}]}`
 	p.execSQL(`
 		update target set
 			description = 'the lab box',
-			reserved_ci = 2, reserved_workspace = 2, reserved_desk = 1,
+			reserved_workspace = 2, reserved_desk = 1,
 			login_claude = 'PRESENT', login_kimi = 'ABSENT', login_checked_at = $2,
 			credential_volume = 'qits-system-runner-dot-claude-00000000',
 			runner_version = '2026.1023.1',
@@ -304,12 +302,12 @@ func (p *providerStates) aTargetSizedByMemory() map[string]string {
 	gib := int64(1) << 30
 	p.execSQL(`
 		update target set
-			reserved_ci=1, reserved_workspace=1, reserved_desk=0,
+			reserved_workspace=1, reserved_desk=0,
 			memory_total_bytes=$2, builder_memory_bytes=$3
 		where id=$1
 	`, gmTargetID, 32*gib, 8*gib)
 	tid := gmTargetID
-	p.seedLease(gmSizingLeaseID, "CI", "dev-qits-ci", "run-0", "ENDED", &tid)
+	p.seedLease(gmSizingLeaseID, tenantWorkspaces.slotType, tenantWorkspaces.app, "run-0", "ENDED", &tid)
 	p.execSQL(`update lease set spec='{"limits":{"memory":"6g"}}'::jsonb where id=$1`, gmSizingLeaseID)
 	if _, err := p.env.Targets.RecalculateTarget(context.Background(), gmTargetID); err != nil {
 		p.t.Fatalf("recalculate target slots: %v", err)
@@ -373,25 +371,6 @@ func (p *providerStates) aTargetWithLiveRegSubject() map[string]string {
 		"targetId":      gmTargetID,
 		"subject":       gmRegSubject,
 	}
-}
-
-func (p *providerStates) aQueuedLease() map[string]string {
-	p.seedLease(gmLeaseID, "CI", "qits-ci", "run-1", "QUEUED", nil)
-	spec := fmt.Sprintf(`{"env":{"QITS_TOKEN":"qits_tok_run"},"image":"%s","limits":{"memory":"4g"},"user":"1001"}`, gmCIImage)
-	p.execSQL(`update lease set spec=$2::jsonb, spec_hash='spec-hash-1', detail='no target has a free CI slot' where id=$1`, gmLeaseID, spec)
-	p.env.Idp.GrantBearer(gmCIBearer, "dev-qits-ci", "qits:system")
-	return map[string]string{"authorization": gmCIBearer, "leaseId": gmLeaseID}
-}
-
-func (p *providerStates) aRunningCILease() map[string]string {
-	p.seedTarget(gmTargetID, "lab", 6, gmRunnerClient, false)
-	tid := gmTargetID
-	p.seedLease(gmLeaseID, "CI", "qits-ci", "run-1", "RUNNING", &tid)
-	spec := fmt.Sprintf(`{"env":{"QITS_TOKEN":"qits_tok_run"},"image":"%s","limits":{"memory":"4g"},"user":"1001"}`, gmCIImage)
-	p.execSQL(`update lease set spec=$2::jsonb, spec_hash='spec-hash-1', started_at=$3 where id=$1`, gmLeaseID, spec, gmT0)
-	p.env.Idp.GrantBearer(gmCIBearer, "dev-qits-ci", "qits:system")
-	p.connectRunner(6)
-	return map[string]string{"authorization": gmCIBearer, "leaseId": gmLeaseID, "targetId": gmTargetID}
 }
 
 func (p *providerStates) anUnusedWorkVolume() map[string]string {
@@ -653,7 +632,7 @@ func (p *providerStates) aTargetWithAMaintenanceSchedule() map[string]string {
 func (p *providerStates) aConnectedTargetWithLeases() map[string]string {
 	p.aDeclaredTarget()
 	p.connectRunner(6)
-	p.seedRunningLease(gmCILeaseID, "CI", "qits-ci", "run-1", "", gmCIImage, "1001")
+	p.seedRunningLease(gmAgentLeaseID, tenantAgents.slotType, tenantAgents.app, tenantAgents.ownerRef, "", tenantAgents.image, "1000")
 	p.seedRunningLease(gmWorkspaceLeaseID, tenantWorkspaces.slotType, tenantWorkspaces.app, tenantWorkspaces.ownerRef, tenantWorkspaces.workKey, tenantWorkspaces.image, "1000")
 	return map[string]string{"targetId": gmTargetID}
 }

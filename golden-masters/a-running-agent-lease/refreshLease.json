@@ -7,7 +7,6 @@
   "workKey": "agent-00000000-0000-4000-8000-000000000003",
   "pinTargetId": null,
   "avoidTargetId": null,
-  "builds": false,
   "targetId": "00000000-0000-4000-8000-000000000001",
   "priority": 0,
   "state": "RUNNING",

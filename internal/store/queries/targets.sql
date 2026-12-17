@@ -1,20 +1,20 @@
 -- name: CreateTarget :one
 insert into target (
     id, name, description, slots_total,
-    reserved_ci, reserved_workspace, reserved_desk, reserved_agent,
-    max_ci, max_workspace, max_desk, max_agent,
+    reserved_workspace, reserved_desk, reserved_agent,
+    max_workspace, max_desk, max_agent,
     slots_reported, slots_setting, slots_by_memory,
     registration_token_id, registration_token_subject,
     quarantined_at, quarantine_reason,
     created_at, causation_id
 ) values (
     $1, $2, $3, $4,
-    $5, $6, $7, $8,
-    $9, $10, $11, $12,
-    $13, $14, $15,
+    $5, $6, $7,
+    $8, $9, $10,
+    $11, $12, $13,
+    $14, $15,
     $16, $17,
-    $18, $19,
-    $20, $21
+    $18, $19
 ) returning *;
 
 -- name: GetTarget :one
@@ -36,30 +36,28 @@ select * from target order by name;
 update target set
     description = $2,
     slots_total = $3,
-    reserved_ci = $4,
-    reserved_workspace = $5,
-    reserved_desk = $6,
-    reserved_agent = $7,
-    max_ci = $8,
-    max_workspace = $9,
-    max_desk = $10,
-    max_agent = $11,
-    slots_reported = $12,
-    slots_setting = $13,
-    slots_by_memory = $14,
-    node_memory_reserve_bytes = $15,
-    git_mirror = $16,
-    artifacts_mirror = $17,
-    image_mirror = $18,
-    node_mirror_client_id = $19,
-    node_mirror_client_secret = $20,
-    node_mirror_git_reset_generation = $21,
-    node_mirror_git_reset_at = $22,
-    node_mirror_artifacts_reset_generation = $23,
-    node_mirror_artifacts_reset_at = $24,
-    node_mirror_images_reset_generation = $25,
-    node_mirror_images_reset_at = $26,
-    max_release_memory = $27
+    reserved_workspace = $4,
+    reserved_desk = $5,
+    reserved_agent = $6,
+    max_workspace = $7,
+    max_desk = $8,
+    max_agent = $9,
+    slots_reported = $10,
+    slots_setting = $11,
+    slots_by_memory = $12,
+    node_memory_reserve_bytes = $13,
+    git_mirror = $14,
+    artifacts_mirror = $15,
+    image_mirror = $16,
+    node_mirror_client_id = $17,
+    node_mirror_client_secret = $18,
+    node_mirror_git_reset_generation = $19,
+    node_mirror_git_reset_at = $20,
+    node_mirror_artifacts_reset_generation = $21,
+    node_mirror_artifacts_reset_at = $22,
+    node_mirror_images_reset_generation = $23,
+    node_mirror_images_reset_at = $24,
+    max_release_memory = $25
 where id = $1
 returning *;
 
@@ -112,18 +110,9 @@ returning *;
 update target set
     quarantined_at = null,
     quarantine_reason = null,
-    dialback_failures = 0,
-    dialback_failed_at = null,
     unstarted_lease_id = null,
     unstarted_lease_granted_at = null,
     unstarted_lease_at = null
-where id = $1
-returning *;
-
--- name: UpdateTargetDialback :one
-update target set
-    dialback_failures = $2,
-    dialback_failed_at = $3
 where id = $1
 returning *;
 

@@ -34,7 +34,6 @@ type CreateLeaseInput struct {
 	PinTargetID   *string           `json:"pinTargetId"`
 	Adopt         map[string]string `json:"adopt"`
 	AvoidTargetID *string           `json:"avoidTargetId"`
-	Builds        bool              `json:"builds"`
 	ReleaseMemory *int              `json:"releaseMemory"`
 	Repository    *RepositoryInput  `json:"repository"`
 	ImageBuild    map[string]any    `json:"imageBuild"`
@@ -94,16 +93,13 @@ func (s *Service) GetLeaseView(ctx context.Context, id string) (LeaseView, error
 func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLeaseInput) (LeaseView, error) {
 	st, ok := ParseSlotType(in.SlotType)
 	if !ok {
-		return LeaseView{}, syserr.BadRequest("A lease needs a slotType: CI, WORKSPACE, DESK or AGENT")
+		return LeaseView{}, syserr.BadRequest("A lease needs a slotType: WORKSPACE, DESK, AGENT, RELEASE or IMAGE_BUILD")
 	}
 	if strings.TrimSpace(in.OwnerRef) == "" || len(in.OwnerRef) > OwnerRefMax {
 		return LeaseView{}, syserr.BadRequest(fmt.Sprintf("A lease needs an ownerRef of at most %d characters", OwnerRefMax))
 	}
 	if in.WorkKey != nil && !reWorkKey.MatchString(*in.WorkKey) {
 		return LeaseView{}, syserr.BadRequest("A work key is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'")
-	}
-	if st == SlotCI && in.WorkKey != nil {
-		return LeaseView{}, syserr.BadRequest("A CI lease keeps no work volume, so it takes no workKey")
 	}
 
 	// Release memory validation
@@ -243,7 +239,6 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 			WorkKey:       in.WorkKey,
 			PinTargetID:   in.PinTargetID,
 			AvoidTargetID: in.AvoidTargetID,
-			Builds:        in.Builds && st == SlotCI,
 			Priority:      int32(in.Priority),
 			State:         string(LeaseQueued),
 			Spec:          canonSpec,
@@ -493,18 +488,9 @@ func (s *Service) EndLeaseByOwner(ctx context.Context, id, ownerApp, reason stri
 	if why != "" {
 		detailPtr = &why
 	}
-	ended, before, err := s.endOneLease(ctx, id, false, detailPtr)
+	ended, _, err := s.endOneLease(ctx, id, false, detailPtr)
 	if err != nil {
 		return LeaseView{}, err
-	}
-
-	// Dial-back streak tracking (qits-1809, qits-2382)
-	if ended.SlotType == string(SlotCI) && ended.State != string(before) && ended.TargetID != nil {
-		neverDialled := why == NeverDialledBack
-		ranThenExited := before == LeaseExited && ended.StartedAt != nil
-		if before == LeaseRunning || (ranThenExited && neverDialled) {
-			s.handleDialback(ctx, ended, neverDialled, "never dialled back")
-		}
 	}
 	return LeaseToView(ended), nil
 }
@@ -706,45 +692,6 @@ func (s *Service) ReprioritizeLease(ctx context.Context, id, ownerApp string, pr
 		s.RequestPass()
 	}
 	return s.GetLeaseView(ctx, id)
-}
-
-func (s *Service) handleDialback(ctx context.Context, lease store.Lease, failed bool, what string) {
-	if lease.TargetID == nil {
-		return
-	}
-	now := time.Now().UTC()
-	var updated store.Target
-	err := s.withTx(ctx, func(q *store.Queries) error {
-		t, gerr := q.GetTargetForUpdate(ctx, *lease.TargetID)
-		if gerr != nil {
-			return gerr
-		}
-		failures := int32(0)
-		var failedAt *time.Time
-		if failed {
-			failures = t.DialbackFailures + 1
-			failedAt = &now
-		} else {
-			failedAt = t.DialbackFailedAt
-		}
-		var uerr error
-		updated, uerr = q.UpdateTargetDialback(ctx, store.UpdateTargetDialbackParams{
-			ID:               t.ID,
-			DialbackFailures: failures,
-			DialbackFailedAt: failedAt,
-		})
-		return uerr
-	})
-	if err != nil || !failed {
-		return
-	}
-	if int(updated.DialbackFailures) >= s.cfg.Targets.DialbackThreshold {
-		detail := fmt.Sprintf("dial-back: %d CI leases in a row %s; last lease %s (%s)",
-			updated.DialbackFailures, what, lease.ID, lease.OwnerRef)
-		if qt, began, qerr := s.quarantineFor(ctx, updated.ID, detail, nil); qerr == nil && began {
-			s.notifyQuarantined(ctx, qt)
-		}
-	}
 }
 
 func (s *Service) publishLeaseChanged(ctx context.Context, lease store.Lease) {

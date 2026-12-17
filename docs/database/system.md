@@ -10,7 +10,6 @@ erDiagram
     uuid id PK "not null"
     jsonb adopt
     uuid avoid_target_id
-    boolean builds "not null"
     uuid causation_id
     text detail
     text digest
@@ -122,8 +121,6 @@ erDiagram
     timestamptz created_at "not null"
     text credential_volume
     text description
-    timestamptz dialback_failed_at
-    integer dialback_failures "not null"
     timestamptz dropped_at
     boolean git_mirror "not null"
     jsonb health
@@ -144,7 +141,6 @@ erDiagram
     timestamptz maintenance_starts_at
     timestamptz maintenance_until
     integer max_agent
-    integer max_ci
     integer max_desk
     integer max_release_memory
     integer max_workspace
@@ -170,7 +166,6 @@ erDiagram
     text registration_token_id
     text registration_token_subject
     integer reserved_agent "not null"
-    integer reserved_ci "not null"
     integer reserved_desk "not null"
     integer reserved_workspace "not null"
     text runner_version

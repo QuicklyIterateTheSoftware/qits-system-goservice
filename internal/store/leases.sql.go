@@ -40,33 +40,20 @@ func (q *Queries) CountLiveLeasesOnTarget(ctx context.Context, targetID *string)
 	return column_1, err
 }
 
-const countRunningCiOnTarget = `-- name: CountRunningCiOnTarget :one
-select count(*)::bigint from lease
-where target_id = $1 and slot_type = 'CI'
-  and state in ('GRANTED', 'RUNNING', 'ENDING')
-`
-
-func (q *Queries) CountRunningCiOnTarget(ctx context.Context, targetID *string) (int64, error) {
-	row := q.db.QueryRow(ctx, countRunningCiOnTarget, targetID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const createLease = `-- name: CreateLease :one
 insert into lease (
     id, slot_type, owner_app, owner_ref, project_id, work_key,
-    pin_target_id, avoid_target_id, builds, target_id, priority, state,
+    pin_target_id, avoid_target_id, target_id, priority, state,
     spec, spec_hash, adopt, detail,
     requested_at, causation_id,
     release_memory, role, repository, image_build
 ) values (
     $1, $2, $3, $4, $5, $6,
-    $7, $8, $9, $10, $11, $12,
-    $13, $14, $15, $16,
-    $17, $18,
-    $19, $20, $21, $22
-) returning id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest
+    $7, $8, $9, $10, $11,
+    $12, $13, $14, $15,
+    $16, $17,
+    $18, $19, $20, $21
+) returning id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest
 `
 
 type CreateLeaseParams struct {
@@ -78,7 +65,6 @@ type CreateLeaseParams struct {
 	WorkKey       *string
 	PinTargetID   *string
 	AvoidTargetID *string
-	Builds        bool
 	TargetID      *string
 	Priority      int32
 	State         string
@@ -104,7 +90,6 @@ func (q *Queries) CreateLease(ctx context.Context, arg CreateLeaseParams) (Lease
 		arg.WorkKey,
 		arg.PinTargetID,
 		arg.AvoidTargetID,
-		arg.Builds,
 		arg.TargetID,
 		arg.Priority,
 		arg.State,
@@ -129,7 +114,6 @@ func (q *Queries) CreateLease(ctx context.Context, arg CreateLeaseParams) (Lease
 		&i.WorkKey,
 		&i.PinTargetID,
 		&i.AvoidTargetID,
-		&i.Builds,
 		&i.TargetID,
 		&i.Priority,
 		&i.State,
@@ -196,7 +180,7 @@ func (q *Queries) DeleteEndedLeasesBatch(ctx context.Context, arg DeleteEndedLea
 }
 
 const getLease = `-- name: GetLease :one
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease where id = $1
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease where id = $1
 `
 
 func (q *Queries) GetLease(ctx context.Context, id string) (Lease, error) {
@@ -211,7 +195,6 @@ func (q *Queries) GetLease(ctx context.Context, id string) (Lease, error) {
 		&i.WorkKey,
 		&i.PinTargetID,
 		&i.AvoidTargetID,
-		&i.Builds,
 		&i.TargetID,
 		&i.Priority,
 		&i.State,
@@ -247,7 +230,7 @@ func (q *Queries) GetLease(ctx context.Context, id string) (Lease, error) {
 }
 
 const getLeaseForUpdate = `-- name: GetLeaseForUpdate :one
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease where id = $1 for update
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease where id = $1 for update
 `
 
 func (q *Queries) GetLeaseForUpdate(ctx context.Context, id string) (Lease, error) {
@@ -262,7 +245,6 @@ func (q *Queries) GetLeaseForUpdate(ctx context.Context, id string) (Lease, erro
 		&i.WorkKey,
 		&i.PinTargetID,
 		&i.AvoidTargetID,
-		&i.Builds,
 		&i.TargetID,
 		&i.Priority,
 		&i.State,
@@ -332,7 +314,7 @@ func (q *Queries) LastGrantedCharges(ctx context.Context) ([]LastGrantedChargesR
 }
 
 const listEndingLeases = `-- name: ListEndingLeases :many
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
 where state = 'ENDING'
 order by ending_since, id
 `
@@ -355,7 +337,6 @@ func (q *Queries) ListEndingLeases(ctx context.Context) ([]Lease, error) {
 			&i.WorkKey,
 			&i.PinTargetID,
 			&i.AvoidTargetID,
-			&i.Builds,
 			&i.TargetID,
 			&i.Priority,
 			&i.State,
@@ -398,7 +379,7 @@ func (q *Queries) ListEndingLeases(ctx context.Context) ([]Lease, error) {
 }
 
 const listGrantedUnreported = `-- name: ListGrantedUnreported :many
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
 where state = 'GRANTED' and detail is null and target_id is not null
 order by granted_at, id
 `
@@ -421,7 +402,6 @@ func (q *Queries) ListGrantedUnreported(ctx context.Context) ([]Lease, error) {
 			&i.WorkKey,
 			&i.PinTargetID,
 			&i.AvoidTargetID,
-			&i.Builds,
 			&i.TargetID,
 			&i.Priority,
 			&i.State,
@@ -464,7 +444,7 @@ func (q *Queries) ListGrantedUnreported(ctx context.Context) ([]Lease, error) {
 }
 
 const listGrantedWithoutWorkKey = `-- name: ListGrantedWithoutWorkKey :many
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
 where state = 'GRANTED' and work_key is null and target_id is not null
 order by granted_at, id
 `
@@ -487,7 +467,6 @@ func (q *Queries) ListGrantedWithoutWorkKey(ctx context.Context) ([]Lease, error
 			&i.WorkKey,
 			&i.PinTargetID,
 			&i.AvoidTargetID,
-			&i.Builds,
 			&i.TargetID,
 			&i.Priority,
 			&i.State,
@@ -530,7 +509,7 @@ func (q *Queries) ListGrantedWithoutWorkKey(ctx context.Context) ([]Lease, error
 }
 
 const listGrowingLeases = `-- name: ListGrowingLeases :many
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
 where state = 'RUNNING' and release_memory_requested is not null
 order by priority desc, release_memory_requested_at, id
 `
@@ -553,7 +532,6 @@ func (q *Queries) ListGrowingLeases(ctx context.Context) ([]Lease, error) {
 			&i.WorkKey,
 			&i.PinTargetID,
 			&i.AvoidTargetID,
-			&i.Builds,
 			&i.TargetID,
 			&i.Priority,
 			&i.State,
@@ -596,7 +574,7 @@ func (q *Queries) ListGrowingLeases(ctx context.Context) ([]Lease, error) {
 }
 
 const listLeasesFiltered = `-- name: ListLeasesFiltered :many
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
 where (
     ($1::text is null and state <> 'ENDED')
     or ($1::text is not null and state = $1::text)
@@ -637,7 +615,6 @@ func (q *Queries) ListLeasesFiltered(ctx context.Context, arg ListLeasesFiltered
 			&i.WorkKey,
 			&i.PinTargetID,
 			&i.AvoidTargetID,
-			&i.Builds,
 			&i.TargetID,
 			&i.Priority,
 			&i.State,
@@ -680,7 +657,7 @@ func (q *Queries) ListLeasesFiltered(ctx context.Context, arg ListLeasesFiltered
 }
 
 const listLiveLeasesByOwnerAndWorkKey = `-- name: ListLiveLeasesByOwnerAndWorkKey :many
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
 where owner_app = $1 and work_key = $2 and state <> 'ENDED'
 order by requested_at, id
 `
@@ -708,7 +685,6 @@ func (q *Queries) ListLiveLeasesByOwnerAndWorkKey(ctx context.Context, arg ListL
 			&i.WorkKey,
 			&i.PinTargetID,
 			&i.AvoidTargetID,
-			&i.Builds,
 			&i.TargetID,
 			&i.Priority,
 			&i.State,
@@ -751,7 +727,7 @@ func (q *Queries) ListLiveLeasesByOwnerAndWorkKey(ctx context.Context, arg ListL
 }
 
 const listLiveLeasesWithProjectOnTarget = `-- name: ListLiveLeasesWithProjectOnTarget :many
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
 where target_id = $1 and state in ('GRANTED', 'RUNNING', 'EXITED', 'FAILED', 'ENDING')
 `
 
@@ -773,7 +749,6 @@ func (q *Queries) ListLiveLeasesWithProjectOnTarget(ctx context.Context, targetI
 			&i.WorkKey,
 			&i.PinTargetID,
 			&i.AvoidTargetID,
-			&i.Builds,
 			&i.TargetID,
 			&i.Priority,
 			&i.State,
@@ -816,7 +791,7 @@ func (q *Queries) ListLiveLeasesWithProjectOnTarget(ctx context.Context, targetI
 }
 
 const listOccupyingLeases = `-- name: ListOccupyingLeases :many
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
 where state in ('GRANTED', 'RUNNING', 'ENDING')
 order by requested_at, id
 `
@@ -839,7 +814,6 @@ func (q *Queries) ListOccupyingLeases(ctx context.Context) ([]Lease, error) {
 			&i.WorkKey,
 			&i.PinTargetID,
 			&i.AvoidTargetID,
-			&i.Builds,
 			&i.TargetID,
 			&i.Priority,
 			&i.State,
@@ -882,7 +856,7 @@ func (q *Queries) ListOccupyingLeases(ctx context.Context) ([]Lease, error) {
 }
 
 const listOccupyingLeasesByTarget = `-- name: ListOccupyingLeasesByTarget :many
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
 where target_id = $1 and state in ('GRANTED', 'RUNNING', 'ENDING')
 order by requested_at, id
 `
@@ -905,7 +879,6 @@ func (q *Queries) ListOccupyingLeasesByTarget(ctx context.Context, targetID *str
 			&i.WorkKey,
 			&i.PinTargetID,
 			&i.AvoidTargetID,
-			&i.Builds,
 			&i.TargetID,
 			&i.Priority,
 			&i.State,
@@ -948,10 +921,10 @@ func (q *Queries) ListOccupyingLeasesByTarget(ctx context.Context, targetID *str
 }
 
 const listOnTargetsForAbsentDeadline = `-- name: ListOnTargetsForAbsentDeadline :many
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
 where target_id is not null
   and (
-      (state = 'RUNNING' and slot_type in ('CI', 'RELEASE', 'IMAGE_BUILD') and (role is null or role <> 'PREPARER'))
+      (state = 'RUNNING' and slot_type in ('RELEASE', 'IMAGE_BUILD') and (role is null or role <> 'PREPARER'))
       or (state = 'GRANTED' and work_key is not null)
       or state = 'ENDING'
   )
@@ -976,7 +949,6 @@ func (q *Queries) ListOnTargetsForAbsentDeadline(ctx context.Context) ([]Lease, 
 			&i.WorkKey,
 			&i.PinTargetID,
 			&i.AvoidTargetID,
-			&i.Builds,
 			&i.TargetID,
 			&i.Priority,
 			&i.State,
@@ -1019,7 +991,7 @@ func (q *Queries) ListOnTargetsForAbsentDeadline(ctx context.Context) ([]Lease, 
 }
 
 const listPreparerLeases = `-- name: ListPreparerLeases :many
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
 where role = 'PREPARER' and state <> 'ENDED'
 order by requested_at, id
 `
@@ -1042,7 +1014,6 @@ func (q *Queries) ListPreparerLeases(ctx context.Context) ([]Lease, error) {
 			&i.WorkKey,
 			&i.PinTargetID,
 			&i.AvoidTargetID,
-			&i.Builds,
 			&i.TargetID,
 			&i.Priority,
 			&i.State,
@@ -1085,7 +1056,7 @@ func (q *Queries) ListPreparerLeases(ctx context.Context) ([]Lease, error) {
 }
 
 const listQueuedLeases = `-- name: ListQueuedLeases :many
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
 where state = 'QUEUED'
 order by priority desc, requested_at, id
 `
@@ -1108,7 +1079,6 @@ func (q *Queries) ListQueuedLeases(ctx context.Context) ([]Lease, error) {
 			&i.WorkKey,
 			&i.PinTargetID,
 			&i.AvoidTargetID,
-			&i.Builds,
 			&i.TargetID,
 			&i.Priority,
 			&i.State,
@@ -1151,7 +1121,7 @@ func (q *Queries) ListQueuedLeases(ctx context.Context) ([]Lease, error) {
 }
 
 const listReleaseLeasesOnTargetNonPreparer = `-- name: ListReleaseLeasesOnTargetNonPreparer :many
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
 where target_id = $1
   and slot_type in ('RELEASE', 'IMAGE_BUILD')
   and state <> 'ENDED'
@@ -1177,7 +1147,6 @@ func (q *Queries) ListReleaseLeasesOnTargetNonPreparer(ctx context.Context, targ
 			&i.WorkKey,
 			&i.PinTargetID,
 			&i.AvoidTargetID,
-			&i.Builds,
 			&i.TargetID,
 			&i.Priority,
 			&i.State,
@@ -1220,7 +1189,7 @@ func (q *Queries) ListReleaseLeasesOnTargetNonPreparer(ctx context.Context, targ
 }
 
 const listTargetEstateLeases = `-- name: ListTargetEstateLeases :many
-select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest from lease
 where target_id = $1 and state in ('GRANTED', 'RUNNING', 'EXITED', 'FAILED', 'ENDING')
 order by requested_at, id
 `
@@ -1243,7 +1212,6 @@ func (q *Queries) ListTargetEstateLeases(ctx context.Context, targetID *string) 
 			&i.WorkKey,
 			&i.PinTargetID,
 			&i.AvoidTargetID,
-			&i.Builds,
 			&i.TargetID,
 			&i.Priority,
 			&i.State,
@@ -1419,7 +1387,7 @@ update lease set
     memory_limit_bytes = $25,
     digest = $26
 where id = $1
-returning id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, builds, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest
+returning id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest
 `
 
 type UpdateLeaseParams struct {
@@ -1490,7 +1458,6 @@ func (q *Queries) UpdateLease(ctx context.Context, arg UpdateLeaseParams) (Lease
 		&i.WorkKey,
 		&i.PinTargetID,
 		&i.AvoidTargetID,
-		&i.Builds,
 		&i.TargetID,
 		&i.Priority,
 		&i.State,

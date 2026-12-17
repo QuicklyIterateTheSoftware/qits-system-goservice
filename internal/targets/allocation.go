@@ -501,7 +501,6 @@ func (s *Service) slotsInTx(ctx context.Context, q *store.Queries, targetRows []
 		return nil, err
 	}
 	committed := map[string]int64{}
-	building := map[string]int{}
 	releaseUsed := map[string]int{}
 	imageBuilding := map[string]int{}
 
@@ -518,9 +517,6 @@ func (s *Service) slotsInTx(ctx context.Context, q *store.Queries, targetRows []
 			}
 		} else {
 			committed[tid] += ChargeOfSpec(l.Spec)
-			if l.Builds {
-				building[tid]++
-			}
 		}
 	}
 
@@ -539,11 +535,6 @@ func (s *Service) slotsInTx(ctx context.Context, q *store.Queries, targetRows []
 
 	out := make([]TargetSlots, 0, len(targetRows))
 	for _, t := range targetRows {
-		var bWidth *int
-		if t.BuilderConcurrentBuilds != nil {
-			v := int(*t.BuilderConcurrentBuilds)
-			bWidth = &v
-		}
 		var maxRel *int
 		if t.MaxReleaseMemory != nil {
 			v := int(*t.MaxReleaseMemory)
@@ -573,9 +564,7 @@ func (s *Service) slotsInTx(ctx context.Context, q *store.Queries, targetRows []
 				CapacityBytes:  s.capacityOf(t, globalReserve),
 				CommittedBytes: committed[t.ID],
 				LastCharge:     lastCharges[t.ID],
-				BuilderBytes:   builderChargeOf(t),
 			},
-			Builder:     BuilderState{Width: bWidth, Building: building[t.ID]},
 			Release:     pool,
 			Maintenance: DescribeMaintenance(t.Name, MaintenanceStatusAt(AdHocOf(t), schedules[t.ID], now), now),
 		})
@@ -672,7 +661,7 @@ func (s *Service) recalculateInTx(ctx context.Context, q *store.Queries, t *stor
 				prices[st] = p
 			}
 		}
-		byMem := SlotsByMemory(capBytes, builderChargeOf(*t), targetReservations(*t), targetMaximums(*t), prices)
+		byMem := SlotsByMemory(capBytes, targetMaximums(*t), prices)
 		t.SlotsByMemory = intPtrToInt32Ptr(byMem)
 	}
 	t.SlotsTotal = int32(EffectiveSlots(t.SlotsSetting, t.SlotsByMemory, t.SlotsReported))
@@ -695,7 +684,6 @@ func (s *Service) requireMemoryHoldsSlotsInTx(ctx context.Context, q *store.Quer
 		Memory: MemoryState{
 			CapacityBytes: s.capacityOf(t, globalReserve),
 			LastCharge:    allLast[t.ID],
-			BuilderBytes:  builderChargeOf(t),
 		},
 	})
 	if ref != "" {
@@ -906,7 +894,6 @@ func (s *Service) requestOf(l store.Lease, pinned string) AllocRequest {
 		PinnedTo:     pinned,
 		ChargeBytes:  ChargeOfSpec(l.Spec),
 		Avoiding:     strOrEmpty(l.AvoidTargetID),
-		Builds:       l.Builds,
 		ReleaseUnits: int32OrZero(l.ReleaseMemory),
 	}
 }

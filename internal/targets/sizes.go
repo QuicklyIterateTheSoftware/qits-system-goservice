@@ -18,11 +18,11 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
-// SlotType matches SlotType.java in exact priority order (CI, WORKSPACE, DESK, AGENT, RELEASE, IMAGE_BUILD).
+// SlotType matches SlotType.java in exact priority order (WORKSPACE, DESK, AGENT, RELEASE, IMAGE_BUILD).
+// The CI type is removed (qits-4010): qits-ci is retired.
 type SlotType string
 
 const (
-	SlotCI         SlotType = "CI"
 	SlotWorkspace  SlotType = "WORKSPACE"
 	SlotDesk       SlotType = "DESK"
 	SlotAgent      SlotType = "AGENT"
@@ -30,9 +30,8 @@ const (
 	SlotImageBuild SlotType = "IMAGE_BUILD"
 )
 
-// AllSlotTypes is ordered in reservation priority order (CI first).
+// AllSlotTypes is ordered in reservation priority order.
 var AllSlotTypes = []SlotType{
-	SlotCI,
 	SlotWorkspace,
 	SlotDesk,
 	SlotAgent,
@@ -42,8 +41,6 @@ var AllSlotTypes = []SlotType{
 
 func ParseSlotType(s string) (SlotType, bool) {
 	switch SlotType(strings.ToUpper(strings.TrimSpace(s))) {
-	case SlotCI:
-		return SlotCI, true
 	case SlotWorkspace:
 		return SlotWorkspace, true
 	case SlotDesk:
@@ -315,7 +312,7 @@ func RedactSpec(specBytes []byte) map[string]any {
 }
 
 // ResolveOwnerApp resolves the logical owner application name from JWT subject
-// (matching OwnerIdentity.java: strips leading "<env>-" prefix like "dev-qits-ci" -> "qits-ci").
+// (matching OwnerIdentity.java: strips leading "<env>-" prefix like "dev-qits-agents" -> "qits-agents").
 func ResolveOwnerApp(subject, env string) string {
 	s := strings.TrimSpace(subject)
 	if s == "" {

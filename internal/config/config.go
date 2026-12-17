@@ -111,10 +111,6 @@ type TargetsConfig struct {
 	// cleared. Placement and the reads never wait for it.
 	MaintenanceInterval time.Duration
 
-	// Dialback streak
-	DialbackThreshold int
-	DialbackCoolOff   time.Duration
-
 	// Memory & release
 	NodeMemoryReserve        string
 	ReleaseIdleMemory        string
@@ -279,8 +275,6 @@ func FromEnv() Config {
 			OfflineGrace:            envDuration("QITS_SYSTEM_TARGETS_OFFLINE_GRACE", 5*time.Minute),
 			OfflineInterval:         envDuration("QITS_SYSTEM_TARGETS_OFFLINE_INTERVAL", 30*time.Second),
 			MaintenanceInterval:     envDuration("QITS_SYSTEM_TARGETS_MAINTENANCE_CHECK_INTERVAL", 30*time.Second),
-			DialbackThreshold:       envInt("QITS_SYSTEM_TARGETS_DIALBACK_THRESHOLD", 2),
-			DialbackCoolOff:         envDuration("QITS_SYSTEM_TARGETS_DIALBACK_COOL_OFF", 5*time.Minute),
 			NodeMemoryReserve:       envOr("QITS_SYSTEM_TARGETS_NODE_MEMORY_RESERVE", "2g"),
 			ReleaseIdleMemory:       envOr("QITS_SYSTEM_TARGETS_RELEASE_IDLE_MEMORY", "128m"),
 			ReleaseCheckoutMemory:   envOr("QITS_SYSTEM_TARGETS_RELEASE_CHECKOUT_MEMORY", "512m"),
@@ -298,7 +292,6 @@ func FromEnv() Config {
 			WorkspaceImageVersion:   wsVersion,
 			WarmImagePackages: map[string]string{
 				"qits/qits-workspace": "WORKSPACE",
-				"qits/qits-ci-runner": "CI",
 			},
 			ProbeImageFallback:     probeFallback,
 			ProjectsURL:            projectsURL,

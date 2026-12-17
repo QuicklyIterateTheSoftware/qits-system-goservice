@@ -29,26 +29,26 @@ func TestParseDockerSize(t *testing.T) {
 }
 
 func TestSlotAllocatorReservationsAndMaximums(t *testing.T) {
-	maxCI := 2
+	maxDesk := 2
 	t1 := targets.TargetSlots{
 		ID:           "t1",
 		Name:         "lab",
 		Total:        4,
 		Connected:    true,
 		SignedIn:     true,
-		Reservations: map[targets.SlotType]int{targets.SlotCI: 2, targets.SlotWorkspace: 1},
-		Maximums:     map[targets.SlotType]*int{targets.SlotCI: &maxCI},
-		Used:         map[targets.SlotType]int{targets.SlotCI: 1},
+		Reservations: map[targets.SlotType]int{targets.SlotDesk: 2, targets.SlotWorkspace: 1},
+		Maximums:     map[targets.SlotType]*int{targets.SlotDesk: &maxDesk},
+		Used:         map[targets.SlotType]int{targets.SlotDesk: 1},
 	}
 
-	// 1 CI already used; maxCI=2; reservedWS=1 leaves 3 total for non-WS -> 1 more CI fits.
-	if !targets.SlotsFit(t1, targets.SlotCI) {
-		t.Fatal("expected CI slot to fit (used 1, max 2, reservedWS 1, total 4)")
+	// 1 DESK already used; maxDesk=2; reservedWS=1 leaves 3 total for non-WS -> 1 more DESK fits.
+	if !targets.SlotsFit(t1, targets.SlotDesk) {
+		t.Fatal("expected DESK slot to fit (used 1, max 2, reservedWS 1, total 4)")
 	}
-	// If 2 CIs are used, maxCI=2 refuses a 3rd CI.
-	t1.Used[targets.SlotCI] = 2
-	if targets.SlotsFit(t1, targets.SlotCI) {
-		t.Fatal("expected 3rd CI slot to be refused by maxCI=2")
+	// If 2 DESKs are used, maxDesk=2 refuses a 3rd DESK.
+	t1.Used[targets.SlotDesk] = 2
+	if targets.SlotsFit(t1, targets.SlotDesk) {
+		t.Fatal("expected 3rd DESK slot to be refused by maxDesk=2")
 	}
 	// A WORKSPACE lease fits when signed in and fails when not signed in.
 	res := targets.Allocate(
@@ -70,33 +70,48 @@ func TestSlotAllocatorReservationsAndMaximums(t *testing.T) {
 	}
 }
 
-func TestSlotAllocatorMemoryAndBuilderHeadroom(t *testing.T) {
+func TestSlotAllocatorMemoryHonoursReservations(t *testing.T) {
 	gib := int64(1024 * 1024 * 1024)
 	memTotal := 32 * gib
 	capBytes := targets.Capacity(2*gib, &memTotal) // 30 GiB
-	// Available after 8 GiB builder = 22 GiB.
-	// With 1 CI lease (6g) + 1 reserved WS (4g) -> free = 22 - 6 - 4 = 12 GiB.
+	// With 1 DESK lease (6g) used + 1 reserved WS (4g) -> free = 30 - 6 - 4 = 20 GiB.
+	// No builder is charged any more (qits-4010): the CI slot type, which carried it, is gone.
 	t1 := targets.TargetSlots{
 		ID:           "t1",
 		Name:         "mem-box",
 		Total:        6,
 		Connected:    true,
 		SignedIn:     true,
-		Reservations: map[targets.SlotType]int{targets.SlotCI: 1, targets.SlotWorkspace: 1},
-		Used:         map[targets.SlotType]int{targets.SlotCI: 1},
+		Reservations: map[targets.SlotType]int{targets.SlotDesk: 1, targets.SlotWorkspace: 1},
+		Used:         map[targets.SlotType]int{targets.SlotDesk: 1},
 		Memory: targets.MemoryState{
 			CapacityBytes:  capBytes,
 			CommittedBytes: 6 * gib,
-			LastCharge:     map[targets.SlotType]int64{targets.SlotCI: 6 * gib, targets.SlotWorkspace: 4 * gib},
-			BuilderBytes:   8 * gib,
+			LastCharge:     map[targets.SlotType]int64{targets.SlotDesk: 6 * gib, targets.SlotWorkspace: 4 * gib},
 		},
 	}
-	// Another 6 GiB CI lease fits inside 12 GiB free.
-	if !targets.MemoryFits(t1, targets.SlotCI, 6*gib) {
-		t.Fatal("expected 6 GiB CI lease to fit inside 12 GiB free memory")
+	if !targets.MemoryFits(t1, targets.SlotDesk, 20*gib) {
+		t.Fatal("expected a 20 GiB DESK lease to fit inside 20 GiB free memory")
 	}
-	// A 14 GiB CI lease exceeds 12 GiB free (would eat into WS reservation).
-	if targets.MemoryFits(t1, targets.SlotCI, 14*gib) {
-		t.Fatal("expected 14 GiB CI lease to be refused by memory + reserved WS")
+	if targets.MemoryFits(t1, targets.SlotDesk, 21*gib) {
+		t.Fatal("expected a 21 GiB DESK lease to be refused by memory + reserved WS")
+	}
+}
+
+func TestSlotsByMemoryChargesNoBuilder(t *testing.T) {
+	gib := int64(1024 * 1024 * 1024)
+	capBytes := int64(29.2 * float64(gib))
+	got := targets.SlotsByMemory(&capBytes, nil, map[targets.SlotType]int64{targets.SlotWorkspace: 6 * gib})
+	if got == nil || *got != 4 {
+		t.Fatalf("SlotsByMemory = %v, want 4", got)
+	}
+}
+
+func TestParseSlotTypeRefusesCI(t *testing.T) {
+	if _, ok := targets.ParseSlotType("CI"); ok {
+		t.Fatal("CI is no slot type any more (qits-4010)")
+	}
+	if _, ok := targets.ParseSlotType("ci"); ok {
+		t.Fatal("ci is no slot type any more (qits-4010)")
 	}
 }

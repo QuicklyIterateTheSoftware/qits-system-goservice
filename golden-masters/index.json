@@ -437,6 +437,7 @@
           "frozen": {
             "ids": [
               "$[*].id",
+              "$[*].ownerRef",
               "$[*].targetId"
             ],
             "instants": [
@@ -1145,113 +1146,6 @@
           "publishes": [
             "TargetLeaseChanged"
           ]
-        }
-      ]
-    },
-    {
-      "name": "a queued lease",
-      "slug": "a-queued-lease",
-      "params": {
-        "authorization": "Bearer qits_tok_contract-qits-ci",
-        "leaseId": "00000000-0000-4000-8000-000000000002"
-      },
-      "dependsOn": [],
-      "operations": [
-        {
-          "operationId": "endLease",
-          "method": "DELETE",
-          "path": "/system/api/leases/{leaseId}",
-          "headers": {
-            "Authorization": "{authorization}"
-          },
-          "status": 200,
-          "file": "a-queued-lease/endLease.json",
-          "frozen": {
-            "ids": [
-              "$.id"
-            ],
-            "instants": [
-              "$.requestedAt",
-              "$.endedAt"
-            ],
-            "strings": [],
-            "listFilteredTo": null
-          },
-          "publishes": [
-            "TargetLeaseChanged"
-          ]
-        },
-        {
-          "operationId": "getLease",
-          "method": "GET",
-          "path": "/system/api/leases/{leaseId}",
-          "headers": {
-            "Authorization": "{authorization}"
-          },
-          "status": 200,
-          "file": "a-queued-lease/getLease.json",
-          "frozen": {
-            "ids": [
-              "$.id"
-            ],
-            "instants": [
-              "$.requestedAt"
-            ],
-            "strings": [],
-            "listFilteredTo": null
-          }
-        },
-        {
-          "operationId": "listLeases",
-          "method": "GET",
-          "path": "/system/api/leases",
-          "headers": {
-            "Authorization": "{authorization}"
-          },
-          "status": 200,
-          "file": "a-queued-lease/listLeases.json",
-          "frozen": {
-            "ids": [
-              "$[*].id"
-            ],
-            "instants": [
-              "$[*].requestedAt"
-            ],
-            "strings": [],
-            "listFilteredTo": null
-          }
-        },
-        {
-          "operationId": "replaceLeaseSpec",
-          "method": "PUT",
-          "path": "/system/api/leases/{leaseId}/spec",
-          "headers": {
-            "Authorization": "{authorization}"
-          },
-          "body": {
-            "spec": {
-              "image": "registry.qits.wohlben.eu/qits/build-images/ci-slot:2026.1",
-              "env": {
-                "QITS_TOKEN": "qits_tok_run"
-              },
-              "user": "1001",
-              "limits": {
-                "memory": "8g"
-              }
-            }
-          },
-          "status": 200,
-          "file": "a-queued-lease/replaceLeaseSpec.json",
-          "frozen": {
-            "ids": [
-              "$.id"
-            ],
-            "instants": [
-              "$.requestedAt"
-            ],
-            "strings": [],
-            "listFilteredTo": null
-          }
         }
       ]
     },
@@ -2035,47 +1929,6 @@
             ],
             "listFilteredTo": null
           }
-        }
-      ]
-    },
-    {
-      "name": "a running CI lease",
-      "slug": "a-running-ci-lease",
-      "params": {
-        "authorization": "Bearer qits_tok_contract-qits-ci",
-        "leaseId": "00000000-0000-4000-8000-000000000002",
-        "targetId": "00000000-0000-4000-8000-000000000001"
-      },
-      "dependsOn": [],
-      "operations": [
-        {
-          "operationId": "endLease",
-          "method": "DELETE",
-          "path": "/system/api/leases/{leaseId}",
-          "query": {
-            "reason": "never-dialled-back"
-          },
-          "headers": {
-            "Authorization": "{authorization}"
-          },
-          "status": 200,
-          "file": "a-running-ci-lease/endLease.json",
-          "frozen": {
-            "ids": [
-              "$.id",
-              "$.targetId"
-            ],
-            "instants": [
-              "$.requestedAt",
-              "$.grantedAt",
-              "$.startedAt"
-            ],
-            "strings": [],
-            "listFilteredTo": null
-          },
-          "publishes": [
-            "TargetLeaseChanged"
-          ]
         }
       ]
     },
@@ -4825,45 +4678,6 @@
       "dependsOn": [],
       "operations": [
         {
-          "operationId": "createLease",
-          "method": "POST",
-          "path": "/system/api/leases",
-          "headers": {
-            "Authorization": "{authorization}"
-          },
-          "body": {
-            "slotType": "CI",
-            "ownerRef": "run-1",
-            "priority": 0,
-            "spec": {
-              "image": "registry.qits.wohlben.eu/qits/build-images/ci-slot:2026.1",
-              "env": {
-                "QITS_TOKEN": "qits_tok_run"
-              },
-              "user": "1001",
-              "limits": {
-                "memory": "4g",
-                "pidsLimit": 4096
-              }
-            }
-          },
-          "status": 201,
-          "file": "no-target/createLease.json",
-          "frozen": {
-            "ids": [
-              "$.id"
-            ],
-            "instants": [
-              "$.requestedAt"
-            ],
-            "strings": [],
-            "listFilteredTo": null
-          },
-          "publishes": [
-            "TargetLeaseChanged"
-          ]
-        },
-        {
           "operationId": "createTarget",
           "method": "POST",
           "path": "/system/api/targets",
@@ -4871,7 +4685,6 @@
             "name": "lab",
             "description": "the lab box",
             "reservations": {
-              "ci": 2,
               "workspace": 2,
               "desk": 1
             }

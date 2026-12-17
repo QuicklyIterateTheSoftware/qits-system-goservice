@@ -19,7 +19,6 @@ type Lease struct {
 	WorkKey                  *string
 	PinTargetID              *string
 	AvoidTargetID            *string
-	Builds                   bool
 	TargetID                 *string
 	Priority                 int32
 	State                    string
@@ -118,11 +117,9 @@ type Target struct {
 	Name                               string
 	Description                        *string
 	SlotsTotal                         int32
-	ReservedCi                         int32
 	ReservedWorkspace                  int32
 	ReservedDesk                       int32
 	ReservedAgent                      int32
-	MaxCi                              *int32
 	MaxWorkspace                       *int32
 	MaxDesk                            *int32
 	MaxAgent                           *int32
@@ -147,8 +144,6 @@ type Target struct {
 	LastSeenAt                         *time.Time
 	CreatedAt                          time.Time
 	CausationID                        *string
-	DialbackFailures                   int32
-	DialbackFailedAt                   *time.Time
 	NodeOomKills                       *int64
 	KernelOomKills                     *int64
 	MemoryMaxBytes                     *int64

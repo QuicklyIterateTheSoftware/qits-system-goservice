@@ -123,14 +123,12 @@ func (s *Service) sendAckTo(ctx context.Context, t store.Target, sess *runner.Se
 	}
 	regHost := s.addresses.RegistryHost()
 	slotImages := map[string]any{
-		"ci":        "",
 		"workspace": "",
 		"desk":      "",
 		"agent":     "",
 		"release":   "",
 	}
 	if regHost != "" {
-		slotImages["ci"] = regHost + "/qits/build-images/ci-slot"
 		slotImages["workspace"] = regHost + "/qits/workspace"
 		slotImages["desk"] = regHost + "/qits/project-agent"
 		slotImages["agent"] = regHost + "/qits/agent"
@@ -231,8 +229,6 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 	}
 	var changed []store.Lease
 	var credited []string
-	var startFailures []store.Lease
-	beforeMap := map[string]LeaseState{}
 
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		tid := targetID
@@ -247,7 +243,6 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 				cp := rep
 				repPtr = &cp
 			}
-			beforeMap[l.ID] = LeaseState(l.State)
 			killed := applyLeaseMemory(&l, repPtr)
 			if killed {
 				credited = append(credited, l.ID)
@@ -261,9 +256,6 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 					return uerr
 				}
 				changed = append(changed, upd)
-				if upd.SlotType == string(SlotCI) && beforeMap[l.ID] == LeaseGranted && upd.State == string(LeaseFailed) {
-					startFailures = append(startFailures, upd)
-				}
 			} else if repPtr != nil {
 				_, _ = q.UpdateLease(ctx, leaseToUpdateParams(l))
 			}
@@ -295,9 +287,6 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 
 	for _, l := range changed {
 		s.publishLeaseChanged(ctx, l)
-	}
-	for _, sf := range startFailures {
-		s.handleDialback(ctx, sf, true, "failed to start on this target")
 	}
 
 	// 3. Apply node memory & CPU facts
@@ -482,10 +471,7 @@ func (s *Service) OnHealthChecked(ctx context.Context, targetID string, rep prot
 		return
 	}
 	if rep.OK && targetQuarantined(updated) {
-		// Lift quarantine on passing health check if past dialback cool-off.
-		if updated.DialbackFailedAt == nil || now.Sub(*updated.DialbackFailedAt) >= s.cfg.Targets.DialbackCoolOff {
-			_, _ = s.GreenlightTarget(ctx, targetID, "health-check")
-		}
+		_, _ = s.GreenlightTarget(ctx, targetID, "health-check")
 	} else if !rep.OK && !targetQuarantined(updated) {
 		reason := "health check failed"
 		if rep.Detail != nil && *rep.Detail != "" {
@@ -737,7 +723,7 @@ func (s *Service) EndingDeadlineTick(ctx context.Context, now time.Time) {
 		}
 	}
 
-	// 4. Absent targets past AbsentDeadline: abandon RUNNING CI/RELEASE/IMAGE_BUILD, GRANTED with workKey, ENDING.
+	// 4. Absent targets past AbsentDeadline: abandon RUNNING RELEASE/IMAGE_BUILD, GRANTED with workKey, ENDING.
 	if onTargets, err := s.q.ListOnTargetsForAbsentDeadline(ctx); err == nil {
 		for _, l := range onTargets {
 			if l.TargetID == nil {
@@ -816,7 +802,7 @@ func (s *Service) abandonLease(ctx context.Context, targetLease store.Lease, now
 		}
 		switch LeaseState(l.State) {
 		case LeaseRunning:
-			if (l.SlotType != string(SlotCI) && l.SlotType != string(SlotRelease) && l.SlotType != string(SlotImageBuild)) || isPreparer(l) {
+			if (l.SlotType != string(SlotRelease) && l.SlotType != string(SlotImageBuild)) || isPreparer(l) {
 				return nil
 			}
 			l.State = string(LeaseFailed)
