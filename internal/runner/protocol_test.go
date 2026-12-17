@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
+	"qits.wohlben.eu/qits-system-goservice/internal/runner"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/testkit"
 )
@@ -209,6 +211,30 @@ func TestRunnerWebSocketProtocol(t *testing.T) {
 	}
 	if err := <-hcDone; err != nil {
 		t.Fatalf("healthCheck RPC failed: %v", err)
+	}
+}
+
+func TestAddressesMatchNodeMirrorContract(t *testing.T) {
+	cfg := config.FromEnv()
+	cfg.Domain = "wohlben.eu"
+	cfg.EventsURL = "https://events.qits.wohlben.eu/events"
+	cfg.Targets.ProjectsURL = "https://projects.qits.wohlben.eu/projects"
+	cfg.Targets.RunnerRegistry = ""
+
+	a := runner.NewAddresses(cfg)
+	checks := map[string][2]string{
+		"tokenUrl":       {a.TokenURL(), "https://idp.qits.wohlben.eu/idp/token"},
+		"githostUrl":     {a.GithostURL(), "https://githost.qits.wohlben.eu/git"},
+		"eventsUrl":      {a.EventsURL(), "https://events.qits.wohlben.eu"},
+		"projectsUrl":    {a.ProjectsURL(), "https://projects.qits.wohlben.eu"},
+		"registryHost":   {a.RegistryHost(), "registry.qits.wohlben.eu"},
+		"mirrorUrl":      {a.MirrorURL(), "https://mirror.qits.wohlben.eu"},
+		"goModulePrefix": {a.GoModulePrefix(), "qits.wohlben.eu"},
+	}
+	for name, pair := range checks {
+		if pair[0] != pair[1] {
+			t.Errorf("%s = %q, want %q", name, pair[0], pair[1])
+		}
 	}
 }
 

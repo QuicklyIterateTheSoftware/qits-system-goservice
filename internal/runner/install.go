@@ -58,13 +58,15 @@ func NewAddresses(cfg config.Config) *Addresses {
 		domain:       d,
 		registryHost: strings.TrimSpace(cfg.Targets.RunnerRegistry),
 		idpURL:       strings.TrimRight(strings.TrimSpace(cfg.IdpURL), "/"),
-		eventsURL:    strings.TrimRight(strings.TrimSpace(cfg.EventsURL), "/"),
-		projectsURL:  strings.TrimRight(strings.TrimSpace(cfg.Targets.ProjectsURL), "/"),
+		eventsURL:    strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(cfg.EventsURL), "/"), "/events"),
+		projectsURL:  strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(cfg.Targets.ProjectsURL), "/"), "/projects"),
 	}
 	if d != "" {
 		a.serviceBase = "https://system.qits." + d
 		a.networkAccess = "https://network-access.qits." + d + "/network-access"
-		a.githostURL = "https://githost.qits." + d
+		a.githostURL = "https://githost.qits." + d + "/git"
+		a.eventsURL = "https://events.qits." + d
+		a.projectsURL = "https://projects.qits." + d
 		a.artifactsURL = "https://artifacts.qits." + d
 		if a.registryHost == "" {
 			a.registryHost = "registry.qits." + d
