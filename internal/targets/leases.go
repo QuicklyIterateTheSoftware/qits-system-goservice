@@ -824,8 +824,11 @@ func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, 
 			if terr != nil {
 				return syserr.NotFound("No target " + *targetID)
 			}
-			if excluded[t.ID] || !s.registry.Connected(t.ID) || targetQuarantined(t) || t.MaxReleaseMemory == nil || *t.MaxReleaseMemory <= 0 {
-				return syserr.Conflict(syserr.ReleaseTargetUnavailable, "Target "+t.Name+" is unknown, not available, offers no release memory or still holds this request's lost volume")
+			if !s.registry.Connected(t.ID) || targetQuarantined(t) || t.MaxReleaseMemory == nil || *t.MaxReleaseMemory <= 0 {
+				return syserr.Conflict(syserr.ReleaseTargetUnavailable, "Target "+t.Name+" is not available for release work")
+			}
+			if excluded[t.ID] {
+				return syserr.Conflict(syserr.ReleaseTargetUnavailable, "Target "+t.Name+" still holds this request's lost volume")
 			}
 			if !force {
 				// qits-4022, qits-4049: a move is placed by the same bound as
