@@ -633,9 +633,13 @@ func (p *providerStates) aConnectedTargetWithLeases() map[string]string {
 	p.aDeclaredTarget()
 	p.connectRunner(6)
 	p.seedRunningLease(gmAgentLeaseID, tenantAgents.slotType, tenantAgents.app, tenantAgents.ownerRef, "", tenantAgents.image, "1000")
-	p.seedRunningLease(gmWorkspaceLeaseID, tenantWorkspaces.slotType, tenantWorkspaces.app, tenantWorkspaces.ownerRef, tenantWorkspaces.workKey, tenantWorkspaces.image, "1000")
+	p.seedRunningLease(gmWorkspaceLeaseID, tenantWorkspaces.slotType, tenantWorkspaces.app, gmListedWorkspaceRef, tenantWorkspaces.workKey, tenantWorkspaces.image, "1000")
 	return map[string]string{"targetId": gmTargetID}
 }
+
+// gmListedWorkspaceRef is the workspace lease's ownerRef where the qits CLI lists a target's leases:
+// its pact holds every listed ownerRef to a uuid, and the workspaces tenant's "17" is none.
+const gmListedWorkspaceRef = "00000000-0000-4000-8000-0000000000c2"
 
 func (p *providerStates) seedRunningLease(id, slotType, app, ownerRef, workKey, image, user string) {
 	tid := gmTargetID
