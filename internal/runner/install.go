@@ -93,6 +93,36 @@ func (a *Addresses) EventsURL() string        { return a.eventsURL }
 func (a *Addresses) ProjectsURL() string      { return a.projectsURL }
 func (a *Addresses) GithostURL() string       { return a.githostURL }
 func (a *Addresses) ArtifactsURL() string     { return a.artifactsURL }
+func (a *Addresses) Domain() string           { return a.domain }
+func (a *Addresses) MirrorHost() string {
+	if a.domain == "" {
+		return ""
+	}
+	return "mirror.qits." + a.domain
+}
+func (a *Addresses) MirrorURL() string {
+	if h := a.MirrorHost(); h != "" {
+		return "https://" + h
+	}
+	return ""
+}
+func (a *Addresses) GoModulePrefix() string {
+	if a.domain == "" {
+		return ""
+	}
+	return "qits." + a.domain
+}
+func (a *Addresses) RegistryMirrors() map[string]string {
+	m := map[string]string{}
+	mirror := a.MirrorHost()
+	if mirror == "" {
+		return m
+	}
+	m["quay.io"] = mirror + "/quay"
+	m["registry.access.redhat.com"] = mirror + "/redhat"
+	m["docker.io"] = mirror + "/hub"
+	return m
+}
 
 // Pins reports the pinned runner version and full image coordinate.
 type Pins struct {

@@ -1147,6 +1147,7 @@ func (s *Service) StartLeaseExec(ctx context.Context, leaseID, ownerApp string, 
 		wk = l.WorkKey
 	}
 
+	secretEnv := in.SecretEnv || hasSecretEnvKey(in.Env)
 	now := time.Now().UTC()
 	execID := ids.New().String()
 	row, err := s.q.CreateLeaseExec(ctx, store.CreateLeaseExecParams{
@@ -1155,7 +1156,7 @@ func (s *Service) StartLeaseExec(ctx context.Context, leaseID, ownerApp string, 
 		WorkKey:   wk,
 		Argv:      argvJSON,
 		EnvKeys:   envKeysJSON,
-		SecretEnv: in.SecretEnv,
+		SecretEnv: secretEnv,
 		Workdir:   in.Workdir,
 		StartKey:  in.Key,
 		State:     "RUNNING",
@@ -1173,7 +1174,7 @@ func (s *Service) StartLeaseExec(ctx context.Context, leaseID, ownerApp string, 
 		return LeaseExecView{}, false, err
 	}
 
-	se := in.SecretEnv
+	se := secretEnv
 	res, rerr := s.execs.Call(ctx, *l.TargetID, "START", leaseID, &execID, argv, in.Env, in.Workdir, nil, wk, &se, nil, in.SecretFiles, s.cfg.Targets.ExecStartTimeout)
 	if rerr != nil || res.Status != "OK" {
 		det := "failed to start command"
@@ -1212,18 +1213,33 @@ func (s *Service) ReadLeaseExecLog(ctx context.Context, leaseID, execID, ownerAp
 	if !isOperator && l.OwnerApp != ownerApp {
 		return LeaseExecLogPageView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", leaseID, l.OwnerApp))
 	}
-	if _, err := s.GetLeaseExecView(ctx, leaseID, execID); err != nil {
+	execRow, err := s.q.GetLeaseExec(ctx, execID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return LeaseExecLogPageView{}, syserr.NotFound("No exec " + execID)
+		}
 		return LeaseExecLogPageView{}, err
 	}
-	if l.TargetID == nil {
-		return LeaseExecLogPageView{}, syserr.NotFound("Lease is on no target")
+	if execRow.LeaseID != leaseID {
+		return LeaseExecLogPageView{}, syserr.NotFound("No exec " + execID + " in lease " + leaseID)
 	}
-	res, err := s.execs.Call(ctx, *l.TargetID, "LOG_PAGE", leaseID, &execID, nil, nil, nil, &cursor, nil, nil, nil, false, s.cfg.Targets.ExecTimeout)
+	if l.TargetID == nil || l.State != string(LeaseRunning) {
+		return LeaseExecLogPageView{}, syserr.Conflict(syserr.LeaseNotRunning, fmt.Sprintf("Lease %s is %s; its commands' logs went with its container", leaseID, l.State))
+	}
+	se := execRow.SecretEnv
+	res, err := s.execs.Call(ctx, *l.TargetID, "LOG_PAGE", leaseID, &execID, nil, nil, nil, &cursor, nil, &se, nil, false, s.cfg.Targets.ExecTimeout)
 	if err != nil {
 		return LeaseExecLogPageView{}, err
 	}
+	if res.Status == "REFUSED" && res.Detail != nil && strings.Contains(*res.Detail, "withheld") {
+		return LeaseExecLogPageView{}, syserr.Conflict(syserr.ExecLogWithheld, *res.Detail)
+	}
 	if res.Status == "NOT_FOUND" {
-		return LeaseExecLogPageView{}, syserr.NotFound("No log for exec " + execID)
+		detail := strOrEmpty(res.Detail)
+		if strings.HasPrefix(detail, "no exec ") {
+			return LeaseExecLogPageView{}, syserr.Conflict(syserr.ExecLogGone, fmt.Sprintf("Command %s ran in lease %s, but its runner holds no log for it (%s)", execID, leaseID, detail))
+		}
+		return LeaseExecLogPageView{}, syserr.Conflict(syserr.TargetUnavailable, fmt.Sprintf("Runner for lease %s does not hold its container right now (%s)", leaseID, detail))
 	}
 	if res.Status != "OK" {
 		return LeaseExecLogPageView{}, syserr.BadGateway(syserr.ExecFailed, strOrEmpty(res.Detail))

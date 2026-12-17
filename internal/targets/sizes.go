@@ -368,3 +368,49 @@ func parseInt32(v int) *int32 {
 	x := int32(v)
 	return &x
 }
+
+// hasSecretEnvKey reports whether any env key names a secret, matching
+// qits-system-runner-daemon's SecretKeys.isSecret().
+func hasSecretEnvKey(env map[string]string) bool {
+	for k := range env {
+		if isSecretEnvKey(k) {
+			return true
+		}
+	}
+	return false
+}
+
+func isSecretEnvKey(key string) bool {
+	upper := strings.ToUpper(key)
+	var segments []string
+	start := -1
+	for i := 0; i <= len(upper); i++ {
+		isAlnum := i < len(upper) && ((upper[i] >= 'A' && upper[i] <= 'Z') || (upper[i] >= '0' && upper[i] <= '9'))
+		if isAlnum {
+			if start < 0 {
+				start = i
+			}
+		} else if start >= 0 {
+			segments = append(segments, upper[start:i])
+			start = -1
+		}
+	}
+	if len(segments) == 0 {
+		return false
+	}
+	for i, seg := range segments {
+		switch seg {
+		case "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "CREDENTIALS", "APIKEY", "AUTHORIZATION":
+			return true
+		case "KEY":
+			if i > 0 && (segments[i-1] == "API" || segments[i-1] == "PRIVATE") {
+				return true
+			}
+		case "HEADER":
+			if i > 0 && segments[i-1] == "AUTH" {
+				return true
+			}
+		}
+	}
+	return segments[len(segments)-1] == "AUTH"
+}

@@ -121,26 +121,34 @@ func (s *Service) sendAckTo(ctx context.Context, t store.Target, sess *runner.Se
 	if targetQuarantined(t) || draining {
 		slots = 0
 	}
+	regHost := s.addresses.RegistryHost()
+	slotImages := map[string]any{
+		"ci":        "",
+		"workspace": "",
+		"desk":      "",
+		"agent":     "",
+		"release":   "",
+	}
+	if regHost != "" {
+		slotImages["ci"] = regHost + "/qits/build-images/ci-slot"
+		slotImages["workspace"] = regHost + "/qits/workspace"
+		slotImages["desk"] = regHost + "/qits/project-agent"
+		slotImages["agent"] = regHost + "/qits/agent"
+		slotImages["release"] = regHost + "/qits/build-images"
+	}
 	ext := map[string]any{
-		"slotImages": map[string]any{
-			"ci":        s.cfg.Targets.SlotImages,
-			"workspace": s.cfg.Targets.SlotImages,
-			"desk":      s.cfg.Targets.SlotImages,
-			"agent":     s.cfg.Targets.SlotImages,
-			"release":   s.cfg.Targets.SlotImages,
-		},
+		"slotImages":      slotImages,
+		"registryMirrors": s.addresses.RegistryMirrors(),
 	}
 	if probe := s.probeImage(); probe != "" {
 		ext["probeImage"] = probe
 	}
 	if t.MaxReleaseMemory != nil && *t.MaxReleaseMemory > 0 {
-		ext["builderMemory"] = int64(*t.MaxReleaseMemory) * MBBytes
+		ext["builderMemory"] = int(*t.MaxReleaseMemory)
 	}
 	if (t.GitMirror || t.ArtifactsMirror || t.ImageMirror) && t.NodeMirrorClientID != nil && t.NodeMirrorClientSecret != nil {
-		ext["nodeMirror"] = map[string]any{
+		nm := map[string]any{
 			"git":          t.GitMirror,
-			"artifacts":    t.ArtifactsMirror,
-			"images":       t.ImageMirror,
 			"image":        s.cfg.MirrorNodeImageRef(),
 			"clientId":     *t.NodeMirrorClientID,
 			"clientSecret": *t.NodeMirrorClientSecret,
@@ -148,8 +156,28 @@ func (s *Service) sendAckTo(ctx context.Context, t store.Target, sess *runner.Se
 			"githostUrl":   s.addresses.GithostURL(),
 			"eventsUrl":    s.addresses.EventsURL(),
 			"projectsUrl":  s.addresses.ProjectsURL(),
-			"registryUrl":  "https://" + s.addresses.RegistryHost(),
 		}
+		if t.ArtifactsMirror {
+			nm["artifacts"] = true
+			if mURL := s.addresses.MirrorURL(); mURL != "" {
+				nm["mirrorUrl"] = mURL
+			}
+			if goPrefix := s.addresses.GoModulePrefix(); goPrefix != "" {
+				nm["goModulePrefix"] = goPrefix
+			}
+		}
+		if t.ImageMirror {
+			nm["images"] = true
+			if mURL := s.addresses.MirrorURL(); mURL != "" {
+				nm["imageMirrorUrl"] = mURL
+			}
+		}
+		if (t.ArtifactsMirror || t.ImageMirror) && regHost != "" {
+			nm["registryUrl"] = "https://" + regHost
+		}
+		ext["nodeMirror"] = nm
+	} else {
+		ext["nodeMirror"] = map[string]any{"git": false}
 	}
 	if t.NodeMirrorGitResetGeneration > 0 || t.NodeMirrorArtifactsResetGeneration > 0 || t.NodeMirrorImagesResetGeneration > 0 {
 		ext["nodeMirrorResets"] = map[string]any{
