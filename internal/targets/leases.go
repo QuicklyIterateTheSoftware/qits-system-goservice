@@ -1080,12 +1080,128 @@ type StartExecInput struct {
 	SecretFiles bool              `json:"secretFiles"`
 }
 
+const (
+	// execUnconfirmedGrace matches Java LeaseCommands.UNCONFIRMED: how long a start
+	// the runner never confirmed stays RUNNING before it is settled FAILED.
+	execUnconfirmedGrace = 2 * time.Minute
+
+	runnerMissingExecDetail = "its runner no longer has it: its container was recreated, or it never started"
+)
+
+// refreshRunningExecs brings a lease's RUNNING commands up to date from its runner
+// while the lease runs (failing any the runner no longer reports), or fails all of
+// them once the lease stopped running. A runner that does not answer changes nothing.
+// Matches Java LeaseCommands.refresh(leaseId).
+func (s *Service) refreshRunningExecs(ctx context.Context, l store.Lease) {
+	running, err := s.q.ListRunningLeaseExecs(ctx, l.ID)
+	if err != nil || len(running) == 0 {
+		return
+	}
+	now := time.Now().UTC()
+	if l.State != string(LeaseRunning) || l.TargetID == nil {
+		s.settleRunningExecs(ctx, l, running, nil, "its lease is "+l.State, false, now)
+		return
+	}
+	ids := make([]string, 0, len(running))
+	for _, r := range running {
+		if r.StartedAt != nil {
+			ids = append(ids, r.ID)
+		}
+	}
+	reports := make(map[string]protocol.ExecReport, len(ids))
+	if len(ids) > 0 {
+		if s.execs == nil {
+			return
+		}
+		res, cerr := s.execs.Call(ctx, *l.TargetID, "STATES", l.ID, nil, nil, nil, nil, nil, nil, nil, ids, false, s.cfg.Targets.ExecTimeout)
+		if cerr != nil || res.Status != "OK" {
+			return
+		}
+		for _, rep := range res.Execs {
+			reports[rep.ExecID] = rep
+		}
+	}
+	s.settleRunningExecs(ctx, l, running, reports, runnerMissingExecDetail, true, now)
+}
+
+func (s *Service) settleRunningExecs(
+	ctx context.Context,
+	l store.Lease,
+	running []store.LeaseExec,
+	reports map[string]protocol.ExecReport,
+	missing string,
+	fromRunner bool,
+	now time.Time,
+) {
+	var finished []store.LeaseExec
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		for _, stale := range running {
+			row, gerr := q.GetLeaseExecForUpdate(ctx, stale.ID)
+			if gerr != nil {
+				if errors.Is(gerr, pgx.ErrNoRows) {
+					continue
+				}
+				return gerr
+			}
+			if row.State != "RUNNING" {
+				continue
+			}
+			if rep, ok := reports[row.ID]; ok {
+				state := rep.State
+				if state == "" {
+					state = "RUNNING"
+				}
+				if state == "RUNNING" {
+					continue
+				}
+				updated, uerr := q.UpdateLeaseExec(ctx, store.UpdateLeaseExecParams{
+					ID:        row.ID,
+					State:     state,
+					ExitCode:  intPtrToInt32Ptr(rep.ExitCode),
+					OomKilled: rep.OomKilled,
+					Detail:    rep.Detail,
+					StartedAt: row.StartedAt,
+					EndedAt:   &now,
+				})
+				if uerr != nil {
+					return uerr
+				}
+				finished = append(finished, updated)
+			} else if row.StartedAt != nil || row.CreatedAt.Add(execUnconfirmedGrace).Before(now) || !fromRunner {
+				det := missing
+				updated, uerr := q.UpdateLeaseExec(ctx, store.UpdateLeaseExecParams{
+					ID:        row.ID,
+					State:     "FAILED",
+					Detail:    &det,
+					StartedAt: row.StartedAt,
+					EndedAt:   &now,
+				})
+				if uerr != nil {
+					return uerr
+				}
+				finished = append(finished, updated)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		if s.log != nil {
+			s.log.Warn("failed settling running lease execs", "leaseId", l.ID, "error", err)
+		}
+		return
+	}
+	for _, done := range finished {
+		s.events.ExecChanged(ctx, l, done)
+	}
+}
+
 func (s *Service) ListLeaseExecs(ctx context.Context, leaseID string, startKey *string) ([]LeaseExecView, error) {
-	if _, err := s.GetLease(ctx, leaseID); err != nil {
+	l, err := s.GetLease(ctx, leaseID)
+	if err != nil {
 		return nil, err
 	}
+	s.refreshRunningExecs(ctx, l)
 	var rows []store.LeaseExec
-	var err error
 	if startKey != nil && strings.TrimSpace(*startKey) != "" {
 		k := strings.TrimSpace(*startKey)
 		rows, err = s.q.ListLeaseExecsByStartKey(ctx, store.ListLeaseExecsByStartKeyParams{
@@ -1112,6 +1228,14 @@ func (s *Service) GetLeaseExecView(ctx context.Context, leaseID, execID string) 
 	row, err := s.q.GetLeaseExec(ctx, execID)
 	if err != nil || row.LeaseID != leaseID {
 		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
+	}
+	if row.State == "RUNNING" {
+		if l, lerr := s.q.GetLease(ctx, leaseID); lerr == nil {
+			s.refreshRunningExecs(ctx, l)
+			if refreshed, rerr := s.q.GetLeaseExec(ctx, execID); rerr == nil && refreshed.LeaseID == leaseID {
+				row = refreshed
+			}
+		}
 	}
 	return LeaseExecToView(row), nil
 }
