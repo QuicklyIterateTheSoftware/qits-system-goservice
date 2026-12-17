@@ -334,10 +334,10 @@ func TestOfflineTargetGivesUpItsReleaseWork(t *testing.T) {
 	queued := f.lease("RELEASE", admitRelease, "rel-rr-1-big", &wk, nil, nil, "QUEUED")
 	preparer := f.lease("RELEASE", "qits-preparer", "preparer", nil, &f.lab, &preparerRole, "RUNNING")
 	// Another type's lease on the same target is the absent deadline's, not this sweep's.
-	ci := f.lease("CI", "qits-ci", "ci-1", nil, &f.lab, nil, "RUNNING")
+	ws := f.lease("WORKSPACE", "qits-workspaces", "ws-1", nil, &f.lab, nil, "RUNNING")
 	stepCmd := f.command(step, wk)
 	preparerCmd := f.command(preparer, wk)
-	foreignCmd := f.command(ci, wk)
+	foreignCmd := f.command(ws, wk)
 	dropped := f.drop(f.lab)
 
 	swept := f.svc.OfflineTargetsTick(f.ctx, dropped.Add(offlineGrace+time.Second))
@@ -372,7 +372,7 @@ func TestOfflineTargetGivesUpItsReleaseWork(t *testing.T) {
 			t.Fatalf("no TargetLeaseChanged ENDED for %s", l.OwnerRef)
 		}
 	}
-	for _, id := range []string{preparer, ci} {
+	for _, id := range []string{preparer, ws} {
 		if l := f.leaseRow(id); l.State != "RUNNING" {
 			t.Fatalf("lease %s = %s, want RUNNING", l.OwnerRef, l.State)
 		}
