@@ -24,8 +24,8 @@ import (
 func TestMain(m *testing.M) { testkit.Main(m) }
 
 const (
-	mtCIImage     = "registry.qits.wohlben.eu/qits/build-images/ci-slot:2026.1"
-	mtCIBearer    = "Bearer qits_tok_maintenance-qits-ci"
+	mtAgentImage  = "registry.qits.wohlben.eu/qits/agent:2026.1"
+	mtAgentBearer = "Bearer qits_tok_maintenance-qits-agents"
 	mtRelBearer   = "Bearer qits_tok_maintenance-qits-release"
 	mtRunnerToken = "Bearer qits_tok_maintenance-runner-lab"
 )
@@ -90,8 +90,8 @@ func connectedLab(t *testing.T) *maintenanceSuite {
 	s := &maintenanceSuite{t: t, env: env, bus: bus, lab: ids.New().String()}
 	s.alice = "Bearer " + env.Idp.MintSub(t, "alice", "qits:admin")
 	now := time.Now().UTC()
-	s.sql(`insert into target (id, name, slots_total, slots_reported, client_id, registered_at, created_at)
-		values ($1, 'lab', 4, 4, 'client-lab', $2, $2)`, s.lab, now)
+	s.sql(`insert into target (id, name, slots_total, slots_reported, client_id, registered_at, created_at, login_claude)
+		values ($1, 'lab', 4, 4, 'client-lab', $2, $2, 'PRESENT')`, s.lab, now)
 	env.Idp.GrantBearer(mtRunnerToken, "client-lab", "qits:target-runner")
 	s.runner = env.DialRunner(t, mtRunnerToken)
 	if err := s.runner.Hello(4, "qits-system-runner-dot-claude-lab"); err != nil {
@@ -99,7 +99,7 @@ func connectedLab(t *testing.T) *maintenanceSuite {
 	}
 	s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeAck })
 	s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeEstate })
-	env.Idp.GrantBearer(mtCIBearer, "dev-qits-ci", "qits:system")
+	env.Idp.GrantBearer(mtAgentBearer, "dev-qits-agents", "qits:system")
 	return s
 }
 
@@ -175,10 +175,10 @@ func (s *maintenanceSuite) want(body map[string]any, path string, want any) {
 	}
 }
 
-func (s *maintenanceSuite) ciLease(ownerRef string) string {
+func (s *maintenanceSuite) agentLease(ownerRef string) string {
 	s.t.Helper()
-	status, body, _ := s.call(mtCIBearer, "POST", "/system/api/leases",
-		`{"slotType":"CI","ownerRef":"`+ownerRef+`","spec":{"image":"`+mtCIImage+`","user":"1001"}}`)
+	status, body, _ := s.call(mtAgentBearer, "POST", "/system/api/leases",
+		`{"slotType":"AGENT","ownerRef":"`+ownerRef+`","spec":{"image":"`+mtAgentImage+`","user":"1000"}}`)
 	s.expect(status, 201, body)
 	return body["id"].(string)
 }
@@ -188,7 +188,7 @@ func (s *maintenanceSuite) runningOnLab(ownerRef string) string {
 	id := ids.New().String()
 	now := time.Now().UTC()
 	s.sql(`insert into lease (id, slot_type, owner_app, owner_ref, target_id, state, spec, requested_at, granted_at, started_at)
-		values ($1, 'CI', 'qits-ci', $2, $3, 'RUNNING', '{}'::jsonb, $4, $4, $4)`, id, ownerRef, s.lab, now)
+		values ($1, 'AGENT', 'qits-agents', $2, $3, 'RUNNING', '{}'::jsonb, $4, $4, $4)`, id, ownerRef, s.lab, now)
 	return id
 }
 
@@ -289,17 +289,17 @@ func TestMaintenanceATargetInMaintenanceTakesNoNewLeaseSaysWhyAndTakesThemAgainW
 		t.Errorf("started = %+v", ev)
 	}
 
-	queued := s.ciLease("run-1")
+	queued := s.agentLease("run-1")
 	s.pass()
 	state, detail := s.lease(queued)
 	if state != "QUEUED" {
 		t.Errorf("lease is %s", state)
 	}
-	if !strings.HasPrefix(detail, "no target has a free CI slot; target lab is in maintenance until ") ||
+	if !strings.HasPrefix(detail, "no target has a free AGENT slot; target lab is in maintenance until ") ||
 		!strings.HasSuffix(detail, " (kernel upgrade)") {
 		t.Errorf("detail = %q", detail)
 	}
-	status, body, _ = s.call(s.alice, "GET", "/system/api/targets/capacity?slotType=CI", "")
+	status, body, _ = s.call(s.alice, "GET", "/system/api/targets/capacity?slotType=AGENT", "")
 	s.expect(status, 200, body)
 	first := body["targets"].([]any)[0]
 	if at(first, "grantable") != float64(0) || !strings.Contains(fmt.Sprint(at(first, "detail")), "target lab is in maintenance until ") {
@@ -474,7 +474,7 @@ func TestMaintenanceAScheduleActiveNowHoldsTheTargetUntilItIsRemoved(t *testing.
 		t.Errorf("an agent lists %d: %v", status, list)
 	}
 
-	queued := s.ciLease("run-1")
+	queued := s.agentLease("run-1")
 	s.pass()
 	if _, detail := s.lease(queued); !strings.Contains(detail, "target lab is in maintenance until ") {
 		t.Errorf("detail = %q", detail)

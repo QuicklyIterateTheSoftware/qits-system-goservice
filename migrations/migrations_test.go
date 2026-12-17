@@ -69,13 +69,13 @@ func TestAdoptFlywaySystemAndEventstreamSchemas(t *testing.T) {
 		t.Fatalf("insert existing target: %v", err)
 	}
 
-	// Apply must adopt V0001 and run V0002 and V0003 without losing the existing target row.
+	// Apply must adopt V0001 and run V0002, V0003 and V0004 without losing the existing target row.
 	n, err := migrations.Apply(ctx, pool)
 	if err != nil {
 		t.Fatalf("migrations.Apply on flyway db: %v", err)
 	}
-	if n != 2 {
-		t.Fatalf("applied %d migrations, want 2 (V0002 and V0003)", n)
+	if n != 3 {
+		t.Fatalf("applied %d migrations, want 3 (V0002, V0003 and V0004)", n)
 	}
 
 	var name string
@@ -126,5 +126,83 @@ func TestAdoptFlywaySystemAndEventstreamSchemas(t *testing.T) {
 	var evID string
 	if err := esPool.QueryRow(ctx, `SELECT event_id FROM consumer_watermark WHERE listener_id = 'system.targets.warm-images'`).Scan(&evID); err != nil || evID != "ev-1" {
 		t.Fatalf("preserved watermark = %q, err=%v", evID, err)
+	}
+}
+
+// TestNoCISlotTypeClearsStoredCIState is qits-4010: V0004 removes the CI slot type. A database
+// handed over with CI leases (and their execs), a CI warm image and CI reservations and maximums
+// keeps everything else, and no CI lease can be stored again.
+func TestNoCISlotTypeClearsStoredCIState(t *testing.T) {
+	ctx := context.Background()
+	pool := openEmptyDB(t, "no_ci")
+	migs, err := db.Load(migrations.FS)
+	if err != nil {
+		t.Fatalf("load migrations: %v", err)
+	}
+	if _, err := pool.Exec(ctx, migs[0].SQL); err != nil {
+		t.Fatalf("seed V0001 schema: %v", err)
+	}
+	const (
+		target    = "d2616b57-95a8-4e1b-865f-c10d8225ce5d"
+		ciLease   = "11111111-1111-4111-8111-111111111111"
+		ciExec    = "22222222-2222-4222-8222-222222222222"
+		workspace = "33333333-3333-4333-8333-333333333333"
+	)
+	for _, stmt := range []string{
+		`INSERT INTO target (id, name, created_at, reserved_ci, max_ci, reserved_workspace, max_workspace, dialback_failures)
+			VALUES ('` + target + `', 'lab', now(), 2, 3, 1, 2, 1)`,
+		`INSERT INTO lease (id, slot_type, owner_app, owner_ref, target_id, state, spec, requested_at, builds)
+			VALUES ('` + ciLease + `', 'CI', 'qits-ci', 'run-1', '` + target + `', 'RUNNING', '{}'::jsonb, now(), true)`,
+		`INSERT INTO lease_exec (id, lease_id, argv, env_keys, secret_env, state, created_at)
+			VALUES ('` + ciExec + `', '` + ciLease + `', '[]'::jsonb, '[]'::jsonb, false, 'RUNNING', now())`,
+		`INSERT INTO lease (id, slot_type, owner_app, owner_ref, target_id, state, spec, requested_at)
+			VALUES ('` + workspace + `', 'WORKSPACE', 'qits-workspaces-goservice', '17', '` + target + `', 'RUNNING', '{}'::jsonb, now())`,
+		`INSERT INTO warm_image (slot_type, package_name, version, image, updated_at)
+			VALUES ('CI', 'qits/qits-ci-runner', '1', 'registry/qits/qits-ci-runner:1', now()),
+			       ('WORKSPACE', 'qits/qits-workspace', '1', 'registry/qits/qits-workspace:1', now())`,
+	} {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("seed: %v\n%s", err, stmt)
+		}
+	}
+
+	if _, err := migrations.Apply(ctx, pool); err != nil {
+		t.Fatalf("migrations.Apply: %v", err)
+	}
+
+	count := func(query string) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, query).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		return n
+	}
+	if n := count(`SELECT count(*) FROM lease WHERE slot_type = 'CI'`); n != 0 {
+		t.Errorf("CI leases left: %d", n)
+	}
+	if n := count(`SELECT count(*) FROM lease_exec WHERE id = '` + ciExec + `'`); n != 0 {
+		t.Errorf("CI lease execs left: %d", n)
+	}
+	if n := count(`SELECT count(*) FROM lease WHERE id = '` + workspace + `'`); n != 1 {
+		t.Errorf("workspace leases left: %d, want 1", n)
+	}
+	if n := count(`SELECT count(*) FROM warm_image WHERE slot_type = 'CI'`); n != 0 {
+		t.Errorf("CI warm images left: %d", n)
+	}
+	if n := count(`SELECT count(*) FROM warm_image WHERE slot_type = 'WORKSPACE'`); n != 1 {
+		t.Errorf("workspace warm images left: %d, want 1", n)
+	}
+	if n := count(`SELECT count(*) FROM information_schema.columns
+			WHERE (table_name = 'target' AND column_name IN ('reserved_ci', 'max_ci', 'dialback_failures', 'dialback_failed_at'))
+			   OR (table_name = 'lease' AND column_name = 'builds')`); n != 0 {
+		t.Errorf("CI columns left: %d", n)
+	}
+	if n := count(`SELECT reserved_workspace + coalesce(max_workspace, 0) FROM target WHERE id = '` + target + `'`); n != 3 {
+		t.Errorf("workspace reservation + maximum = %d, want 3", n)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO lease (id, slot_type, owner_app, owner_ref, state, spec, requested_at)
+			VALUES ('44444444-4444-4444-8444-444444444444', 'CI', 'qits-ci', 'run-2', 'QUEUED', '{}'::jsonb, now())`); err == nil {
+		t.Error("a CI lease was stored after V0004")
 	}
 }

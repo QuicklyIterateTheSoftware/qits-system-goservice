@@ -184,8 +184,8 @@ components:
       properties:
         slotType:
           type: string
-          description: "CI, WORKSPACE, DESK, AGENT, RELEASE or IMAGE_BUILD; must be\
-            \ the caller's"
+          description: "WORKSPACE, DESK, AGENT, RELEASE or IMAGE_BUILD; must be the\
+            \ caller's"
         ownerRef:
           type: string
           description: "The owner's own key for the work (a run id, a row id)"
@@ -224,11 +224,6 @@ components:
           description: Prefer any other target; this one only when no other can take
             the lease
           type: string
-        builds:
-          type: boolean
-          description: The lease sends image builds to the target's shared builder
-            (qits-2568); placement caps such leases per target at the builder gate's
-            width plus one. Kept only on a CI lease; default false
         releaseMemory:
           type: integer
           format: int32
@@ -510,11 +505,6 @@ components:
           $ref: "#/components/schemas/UUID"
         avoidTargetId:
           $ref: "#/components/schemas/UUID"
-        builds:
-          type: boolean
-          description: The lease sends image builds to the target's shared builder
-            (qits-2568); placement caps such leases per target at the builder gate's
-            width plus one
         targetId:
           $ref: "#/components/schemas/UUID"
         priority:
@@ -891,9 +881,6 @@ components:
         maximums:
           type: object
           properties:
-            ci:
-              type: integer
-              format: int32
             workspace:
               type: integer
               format: int32
@@ -1175,9 +1162,6 @@ components:
     SlotCounts:
       type: object
       properties:
-        ci:
-          type: integer
-          format: int32
         workspace:
           type: integer
           format: int32
@@ -1190,7 +1174,6 @@ components:
     SlotType:
       type: string
       enum:
-      - CI
       - WORKSPACE
       - DESK
       - AGENT
@@ -1648,15 +1631,14 @@ components:
           type: integer
           format: int64
           description: "The memory cap of the target's shared buildkitd (qits-2503);\
-            \ null from an older runner. Image builds run there, outside a CI lease's\
-            \ own limit, so placement charges it on a target that takes CI"
+            \ null from an older runner. Since qits-3957 it is the target's release\
+            \ memory, which its IMAGE_BUILD leases share"
         builderConcurrentBuilds:
           type: integer
           format: int32
           description: How many image builds the target's builder gate lets onto its
-            buildkitd at once (qits-2568); null from an older runner. Placement grants
-            a CI lease that builds only while fewer than this plus one such leases
-            occupy the target
+            buildkitd at once (qits-2568); null from an older runner. Shown only;
+            placement does not read it
         memoryAvailableBytes:
           type: integer
           format: int64
@@ -1839,10 +1821,9 @@ components:
           type: integer
           format: int32
           description: "The most leases of one type the target's memory holds at the\
-            \ last recalculation: its capacity less its node memory reserve (and its\
-            \ builder for CI, or for every type once CI is reserved) over each type's\
-            \ last charge there, else the estate's newest; null when it reported no\
-            \ memory or no type has a price"
+            \ last recalculation: its capacity less its node memory reserve over each\
+            \ type's last charge there, else the estate's newest; null when it reported\
+            \ no memory or no type has a price"
         reported:
           type: integer
           format: int32
@@ -2213,9 +2194,7 @@ paths:
         schema:
           type: string
       - description: "Why; it lands in the lease's detail, and an operator's in the\
-          \ audit too. An owner's never-dialled-back on a RUNNING CI lease, or on\
-          \ an EXITED one that ran, counts toward its target's dial-back quarantine\
-          \ (qits-1809, qits-2382)"
+          \ audit too"
         name: reason
         in: query
         schema:

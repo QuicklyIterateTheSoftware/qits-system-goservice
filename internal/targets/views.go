@@ -13,20 +13,18 @@ import (
 // Wire view structs matching TargetViews.java and TargetUsageViews.java verbatim.
 
 type SlotCounts struct {
-	CI        *int `json:"ci"`
 	Workspace *int `json:"workspace"`
 	Desk      *int `json:"desk"`
 	Agent     *int `json:"agent"`
 }
 
 func slotCountsOf(m map[SlotType]int) SlotCounts {
-	ci, ws, dk, ag := m[SlotCI], m[SlotWorkspace], m[SlotDesk], m[SlotAgent]
-	return SlotCounts{CI: &ci, Workspace: &ws, Desk: &dk, Agent: &ag}
+	ws, dk, ag := m[SlotWorkspace], m[SlotDesk], m[SlotAgent]
+	return SlotCounts{Workspace: &ws, Desk: &dk, Agent: &ag}
 }
 
 func slotCountsNullable(m map[SlotType]*int) SlotCounts {
 	return SlotCounts{
-		CI:        m[SlotCI],
 		Workspace: m[SlotWorkspace],
 		Desk:      m[SlotDesk],
 		Agent:     m[SlotAgent],
@@ -250,7 +248,6 @@ type LeaseView struct {
 	WorkKey                *string        `json:"workKey"`
 	PinTargetID            *string        `json:"pinTargetId"`
 	AvoidTargetID          *string        `json:"avoidTargetId"`
-	Builds                 bool           `json:"builds"`
 	TargetID               *string        `json:"targetId"`
 	Priority               int32          `json:"priority"`
 	State                  string         `json:"state"`
@@ -425,7 +422,6 @@ func LeaseToView(l store.Lease) LeaseView {
 		WorkKey:                l.WorkKey,
 		PinTargetID:            l.PinTargetID,
 		AvoidTargetID:          l.AvoidTargetID,
-		Builds:                 l.Builds,
 		TargetID:               l.TargetID,
 		Priority:               l.Priority,
 		State:                  l.State,
@@ -553,7 +549,6 @@ func capabilityText(caps []byte, key string) *string {
 
 func targetReservations(t store.Target) map[SlotType]int {
 	return map[SlotType]int{
-		SlotCI:        int(t.ReservedCi),
 		SlotWorkspace: int(t.ReservedWorkspace),
 		SlotDesk:      int(t.ReservedDesk),
 		SlotAgent:     int(t.ReservedAgent),
@@ -562,10 +557,6 @@ func targetReservations(t store.Target) map[SlotType]int {
 
 func targetMaximums(t store.Target) map[SlotType]*int {
 	m := map[SlotType]*int{}
-	if t.MaxCi != nil {
-		v := int(*t.MaxCi)
-		m[SlotCI] = &v
-	}
 	if t.MaxWorkspace != nil {
 		v := int(*t.MaxWorkspace)
 		m[SlotWorkspace] = &v
@@ -601,7 +592,7 @@ func targetQuarantined(t store.Target) bool {
 }
 
 func targetReservationsSum(t store.Target) int {
-	return int(t.ReservedCi + t.ReservedWorkspace + t.ReservedDesk + t.ReservedAgent)
+	return int(t.ReservedWorkspace + t.ReservedDesk + t.ReservedAgent)
 }
 
 func loginOrUnknown(v *string) *string {

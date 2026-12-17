@@ -45,6 +45,8 @@ const (
 	ExecFailed                  = "EXEC_FAILED"
 	ExecLogWithheld             = "EXEC_LOG_WITHHELD"
 	ExecLogGone                 = "EXEC_LOG_GONE"
+	ExecRefused                 = "EXEC_REFUSED"
+	NoSuchExec                  = "NO_SUCH_EXEC"
 	TargetUnavailable           = "TARGET_UNAVAILABLE"
 	DockerUnavailable           = "DOCKER_UNAVAILABLE"
 	DockerFailed                = "DOCKER_FAILED"

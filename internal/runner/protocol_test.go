@@ -57,6 +57,14 @@ func TestRunnerWebSocketProtocol(t *testing.T) {
 	if ack.Raw["slots"] != float64(6) {
 		t.Fatalf("ack slots = %v, want 6", ack.Raw["slots"])
 	}
+	// qits-4010: the ack names no CI image, so no runner starts a CI lease.
+	slotImages, _ := ack.Raw["slotImages"].(map[string]any)
+	if slotImages == nil || slotImages["workspace"] == nil {
+		t.Fatalf("ack slotImages = %v, want the slot types' images", ack.Raw["slotImages"])
+	}
+	if _, has := slotImages["ci"]; has {
+		t.Fatalf("ack slotImages still names ci: %v", slotImages)
+	}
 	_ = fr.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeEstate })
 
 	if !env.Registry.Connected(targetID) {
@@ -88,12 +96,12 @@ func TestRunnerWebSocketProtocol(t *testing.T) {
 	h1 := "h1"
 	_, err = env.Q.CreateLease(ctx, store.CreateLeaseParams{
 		ID:          leaseID,
-		SlotType:    "CI",
-		OwnerApp:    "qits-ci",
+		SlotType:    "AGENT",
+		OwnerApp:    "qits-agents",
 		OwnerRef:    "run-proto-1",
 		State:       "GRANTED",
 		TargetID:    &targetID,
-		Spec:        []byte(`{"image":"registry.qits.wohlben.eu/qits/build-images/ci-slot:2026.1","limits":{"memory":"4g"}}`),
+		Spec:        []byte(`{"image":"registry.qits.wohlben.eu/qits/agent:2026.1","limits":{"memory":"4g"}}`),
 		SpecHash:    &h1,
 		RequestedAt: now,
 	})

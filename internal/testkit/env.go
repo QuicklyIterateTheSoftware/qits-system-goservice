@@ -416,7 +416,6 @@ func Start(t *testing.T) *Env {
 
 	cfg.Targets.RunnerRegistry = "registry.qits.wohlben.eu"
 	cfg.Targets.SlotImages = []string{
-		"registry.qits.wohlben.eu/qits/build-images/ci-slot",
 		"registry.qits.wohlben.eu/qits/workspace",
 		"registry.qits.wohlben.eu/qits/project-agent",
 		"registry.qits.wohlben.eu/qits/agent",

@@ -1,16 +1,16 @@
 -- name: CreateLease :one
 insert into lease (
     id, slot_type, owner_app, owner_ref, project_id, work_key,
-    pin_target_id, avoid_target_id, builds, target_id, priority, state,
+    pin_target_id, avoid_target_id, target_id, priority, state,
     spec, spec_hash, adopt, detail,
     requested_at, causation_id,
     release_memory, role, repository, image_build
 ) values (
     $1, $2, $3, $4, $5, $6,
-    $7, $8, $9, $10, $11, $12,
-    $13, $14, $15, $16,
-    $17, $18,
-    $19, $20, $21, $22
+    $7, $8, $9, $10, $11,
+    $12, $13, $14, $15,
+    $16, $17,
+    $18, $19, $20, $21
 ) returning *;
 
 -- name: GetLease :one
@@ -69,7 +69,7 @@ order by granted_at, id;
 select * from lease
 where target_id is not null
   and (
-      (state = 'RUNNING' and slot_type in ('CI', 'RELEASE', 'IMAGE_BUILD') and (role is null or role <> 'PREPARER'))
+      (state = 'RUNNING' and slot_type in ('RELEASE', 'IMAGE_BUILD') and (role is null or role <> 'PREPARER'))
       or (state = 'GRANTED' and work_key is not null)
       or state = 'ENDING'
   )
@@ -110,11 +110,6 @@ where target_id = $1 and state <> 'ENDED';
 select count(*)::bigint from lease
 where owner_app = $1 and work_key = $2
   and state in ('GRANTED', 'RUNNING', 'EXITED', 'FAILED', 'ENDING');
-
--- name: CountRunningCiOnTarget :one
-select count(*)::bigint from lease
-where target_id = $1 and slot_type = 'CI'
-  and state in ('GRANTED', 'RUNNING', 'ENDING');
 
 -- name: NewestImageBySlotType :one
 select coalesce(spec->>'image', '')::text as image from lease

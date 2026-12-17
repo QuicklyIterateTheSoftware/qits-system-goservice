@@ -1,14 +1,13 @@
 [
   {
     "id": "00000000-0000-4000-8000-000000000003",
-    "slotType": "CI",
-    "ownerApp": "qits-ci",
-    "ownerRef": "run-1",
+    "slotType": "AGENT",
+    "ownerApp": "qits-agents",
+    "ownerRef": "00000000-0000-4000-8000-000000000004",
     "projectId": null,
     "workKey": null,
     "pinTargetId": null,
     "avoidTargetId": null,
-    "builds": false,
     "targetId": "00000000-0000-4000-8000-000000000001",
     "priority": 0,
     "state": "RUNNING",
@@ -16,8 +15,8 @@
       "env": {
         "QITS_TOKEN": "<redacted>"
       },
-      "user": "1001",
-      "image": "registry.qits.wohlben.eu/qits/build-images/ci-slot:2026.1",
+      "user": "1000",
+      "image": "registry.qits.wohlben.eu/qits/agent:2026.1",
       "limits": {
         "memory": "4g"
       }
@@ -46,7 +45,7 @@
     "digest": null
   },
   {
-    "id": "00000000-0000-4000-8000-000000000004",
+    "id": "00000000-0000-4000-8000-000000000005",
     "slotType": "WORKSPACE",
     "ownerApp": "qits-workspaces-goservice",
     "ownerRef": "17",
@@ -54,7 +53,6 @@
     "workKey": "ws-17",
     "pinTargetId": null,
     "avoidTargetId": null,
-    "builds": false,
     "targetId": "00000000-0000-4000-8000-000000000001",
     "priority": 0,
     "state": "RUNNING",
