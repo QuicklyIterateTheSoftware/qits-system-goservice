@@ -187,11 +187,12 @@ func FromEnv() Config {
 		telemetryURL = fmt.Sprintf("https://observability.qits.%s/observability/api/otel", domain)
 	}
 
+	// Cutover proxy is disabled unless QITS_SYSTEM_JAVA_ORIGIN is explicitly set
+	// (under renamed_from: qits-system with aliases: <env>-qits-system, dialing
+	// <env>-qits-system would self-loop).
 	javaOrigin := strings.TrimSpace(os.Getenv("QITS_SYSTEM_JAVA_ORIGIN"))
-	if javaOrigin == "" {
-		if _, set := os.LookupEnv("QITS_SYSTEM_JAVA_ORIGIN"); !set {
-			javaOrigin = fmt.Sprintf("http://%s-qits-system:8080", env)
-		}
+	if strings.EqualFold(javaOrigin, "off") || strings.EqualFold(javaOrigin, "false") || strings.EqualFold(javaOrigin, "none") {
+		javaOrigin = ""
 	}
 
 	glancesRepo := strings.TrimSpace(os.Getenv("QITS_SYSTEM_GLANCES_IMAGE_REPO"))
@@ -241,7 +242,7 @@ func FromEnv() Config {
 		TogglesURL:             togglesURL,
 		JavaOrigin:             javaOrigin,
 		ToggleSlug:             envOr("QITS_SYSTEM_TOGGLE_SLUG", "system-go"),
-		DefaultUseGo:           envBool("QITS_SYSTEM_USE_GO", false),
+		DefaultUseGo:           envBool("QITS_SYSTEM_USE_GO", true),
 		IngressAuth:            envBool("QITS_INGRESS_AUTH_ENABLED", true),
 		IngressCORS:            envBool("QITS_INGRESS_CORS_ENABLED", true),
 		ShutdownDelay:          envDuration("QITS_SHUTDOWN_DELAY", 0),

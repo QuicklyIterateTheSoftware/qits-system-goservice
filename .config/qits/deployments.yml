@@ -1,14 +1,17 @@
-# How qits-deployments deploys qits-system-goservice (qits-4040, cutover phase).
+# How qits-deployments deploys qits-system-go (qits-4040).
 #
-# Runs beside legacy Java qits-system during cutover (`takes_host_from: qits-system`),
-# with its own fresh Postgres databases (`qits_system_goservice` and
-# `qits_system_goservice_eventstream`), own `idp:client`, host docker socket bind, and
-# temporary cutover proxy (`QITS_SYSTEM_JAVA_ORIGIN`, default `http://<env>-qits-system:8080`)
-# gated by the `system-go` toggle in qits-toggles.
+# Replaces legacy Java qits-system in place via `renamed_from: qits-system`:
+# - Transfers existing `qits_system` and `qits_system_eventstream` database claims and
+#   credentials in place (preserving target.client_id, node_mirror_client_secret,
+#   unredacted lease.spec.env tokens, work_volume, warm_image, and release_request_peak).
+# - Preserves the `${QITS_ENVIRONMENT}-qits-system` Swarm alias so internal peers continue
+#   reaching it seamlessly.
+# - Uses stop-first ordering so Java and Go never contend on qits_system or runner sockets.
 
-application: qits-system-goservice
+application: qits-system-go
 host: system
-takes_host_from: qits-system
+renamed_from: qits-system
+aliases: ${QITS_ENVIRONMENT}-qits-system
 routes: /system
 exposure: private
 
@@ -19,10 +22,10 @@ tls: wildcard
 ingress: direct
 certificate_reload: memory
 
-update_order: start-first
+update_order: stop-first
 
 memory: 256m
 
 binds: /var/run/docker.sock:/var/run/docker.sock
 
-resources: postgresql:db, postgresql:eventstream:qits_system_goservice_eventstream, idp:client
+resources: postgresql:db:qits_system, postgresql:eventstream:qits_system_eventstream, idp:client

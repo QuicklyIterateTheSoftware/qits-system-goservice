@@ -103,6 +103,9 @@ func run(ctx context.Context) error {
 			if p, oerr := db.Open(ctx, esCfg); oerr == nil {
 				esdb = p
 				defer esdb.Close()
+				if aerr := migrations.AdoptV1(ctx, esdb, eventstream.Migrations, "public.outbox_event"); aerr != nil {
+					log.Warn("eventstream schema adoption failed", "error", aerr)
+				}
 				if _, merr := db.Migrate(ctx, esdb, eventstream.Migrations, db.MigrateOptions{}); merr != nil {
 					log.Warn("eventstream migrations failed", "error", merr)
 				}
