@@ -1,0 +1,90 @@
+{
+  "id": "00000000-0000-4000-8000-000000000001",
+  "name": "lab",
+  "description": "the lab box",
+  "slotsTotal": 6,
+  "slots": {
+    "setting": null,
+    "byMemory": null,
+    "reported": 6,
+    "source": "REPORTED"
+  },
+  "reservations": {
+    "ci": 2,
+    "workspace": 2,
+    "desk": 1,
+    "agent": 0
+  },
+  "maximums": {
+    "ci": null,
+    "workspace": null,
+    "desk": null,
+    "agent": null
+  },
+  "used": {
+    "ci": 0,
+    "workspace": 0,
+    "desk": 0,
+    "agent": 0
+  },
+  "login": {
+    "claude": "PRESENT",
+    "kimi": "ABSENT",
+    "checkedAt": "2026-01-01T00:00:00Z"
+  },
+  "credentialVolume": "qits-system-runner-dot-claude-00000000",
+  "loginCommand": null,
+  "kimiLoginCommand": null,
+  "connected": false,
+  "connectedSince": null,
+  "connectionState": "DISCONNECTED",
+  "upgradingFrom": null,
+  "upgradingTo": null,
+  "upgradingSince": null,
+  "quarantined": false,
+  "quarantineReason": null,
+  "quarantinedAt": null,
+  "runnerVersion": "2026.1023.1",
+  "hostname": "lab-host",
+  "engineId": "ENGINE-LAB",
+  "registered": true,
+  "registeredAt": "2026-01-01T00:00:00Z",
+  "lastSeenAt": "2026-01-01T00:00:00Z",
+  "lastHealthCheckAt": "2026-01-01T00:00:00Z",
+  "lastHealthCheckOk": true,
+  "createdAt": "2026-01-01T00:00:00Z",
+  "memory": {
+    "nodeOomKills": null,
+    "kernelOomKills": null,
+    "memoryMaxBytes": null,
+    "memoryTotalBytes": null,
+    "builderMemoryBytes": null,
+    "builderConcurrentBuilds": null,
+    "memoryAvailableBytes": null,
+    "swapTotalBytes": null,
+    "swapFreeBytes": null,
+    "memoryPressureFullAvg300": null,
+    "nodeMemoryReserveBytes": 2147483648,
+    "nodeMemoryReserveSource": "GLOBAL",
+    "reportedAt": null
+  },
+  "gitMirror": false,
+  "artifactsMirror": false,
+  "imageMirror": false,
+  "mirrorResets": {
+    "git": {
+      "generation": 1,
+      "requestedAt": "2026-01-01T00:00:00Z"
+    },
+    "artifacts": {
+      "generation": 0,
+      "requestedAt": null
+    },
+    "images": {
+      "generation": 0,
+      "requestedAt": null
+    }
+  },
+  "releaseMemory": null,
+  "unstartedLease": null
+}

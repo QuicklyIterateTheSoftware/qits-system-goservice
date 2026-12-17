@@ -1,0 +1,457 @@
+// Package config loads runtime configuration for qits-system-goservice from
+// environment variables, matching the defaults of qits-system-service.
+package config
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Pinned platform image / binary versions (matching qits-system-service pom.xml).
+const (
+	PinnedSystemRunnerVersion    = "2026.1217.110530"
+	PinnedWorkspaceImageVersion  = "2026.1216.171628"
+	PinnedMirrorNodeImageVersion = "2026.1217.93235"
+)
+
+// Config holds all runtime settings for qits-system-goservice.
+type Config struct {
+	AppName     string
+	Environment string
+	Domain      string
+	HTTPPort    int
+	HTTPSPort   int
+
+	// Database & eventstream
+	DatabaseURL            string
+	EventstreamDatabaseURL string
+	EventsURL              string
+	EventstreamEnabled     bool
+
+	// IdP / Auth
+	IdpURL          string
+	IdpClientID     string
+	IdpClientSecret string
+	AuthRequired    bool
+
+	// Certificates (memory TLS reload)
+	CertificatesURL string
+
+	// Cutover toggle & legacy Java proxy
+	TogglesURL       string
+	JavaOrigin       string
+	ToggleSlug       string
+	DefaultUseGo     bool
+	IngressAuth      bool
+	IngressCORS      bool
+	ShutdownDelay    time.Duration
+	TelemetryEnabled bool
+	TelemetryURL     string
+
+	// Local Docker & Glances terminals
+	DockerBinary           string
+	DockerTimeout          time.Duration
+	GlancesImageRepo       string
+	GlancesImageTag        string
+	TerminalOwner          string
+	TerminalOriginDomain   string
+	TerminalMaxSessions    int
+	TerminalIdleTimeout    time.Duration
+	TerminalLingerTimeout  time.Duration
+	TerminalReplayBytes    int
+	TerminalWriteQueueSize int
+	TerminalCloseTimeout   time.Duration
+
+	// Targets control plane
+	Targets TargetsConfig
+}
+
+// TargetsConfig holds target-control-plane settings matching TargetsConfig.java.
+type TargetsConfig struct {
+	// Pin & upgrade
+	RunnerPin      string
+	RunnerRegistry string
+	RunnerImage    string
+
+	// Timing
+	ReconnectGrace       time.Duration
+	HealthInterval       time.Duration
+	HealthTimeout        time.Duration
+	HealthStartupDelay   time.Duration
+	EstateInterval       time.Duration
+	DockerTimeout        time.Duration
+	ExecTimeout          time.Duration
+	ExecStartTimeout     time.Duration
+	SignInTimeout        time.Duration
+	CommissionInterval   time.Duration
+	HeartbeatInterval    time.Duration
+	HeartbeatStaleAfter  time.Duration
+	DrainGrace           time.Duration
+	UsagePublishInterval time.Duration
+
+	// Leases deadlines & retention
+	EndingNudgeAfter       time.Duration
+	EndingDeadline         time.Duration
+	EndingCheckInterval    time.Duration
+	AbsentDeadline         time.Duration
+	GrantedDeadline        time.Duration
+	LeaseRetention         time.Duration
+	LeaseRetentionInterval time.Duration
+	LeaseRetentionBatch    int
+	LeaseExecRetention     time.Duration
+	LeaseExecKeepPerLease  int
+	LeaseExecRetentionInt  time.Duration
+	LeaseExecBatch         int
+
+	// Offline targets
+	OfflineGrace    time.Duration
+	OfflineInterval time.Duration
+
+	// Dialback streak
+	DialbackThreshold int
+	DialbackCoolOff   time.Duration
+
+	// Memory & release
+	NodeMemoryReserve        string
+	ReleaseIdleMemory        string
+	ReleaseCheckoutMemory    string
+	ReleaseImageBuildMemory  int
+	ReleaseProvisionGrace    time.Duration
+	ReleaseKeepGrace         time.Duration
+	ReleaseEstimateRequests  int
+	ReleaseEstimatePct       int
+	ReleaseCoresPerBuild     int
+	ReleasePreparerInterval  time.Duration
+	MirrorNodeImage          string
+	MirrorNodeImageVersion   string
+	SlotImages               []string
+	WorkspaceImage           string
+	WorkspaceImageVersion    string
+	WarmImagePackages        map[string]string // packageName -> slotType
+	ProbeImageFallback       string
+
+	// External peers for targets
+	ProjectsURL            string
+	EgressURL              string
+	LoginIssuesEnabled     bool
+	LoginIssuesConfirm     time.Duration
+	LoginIssuesRecheck     time.Duration
+	LoginIssuesProjectSlug string
+	LoginIssuesInterval    time.Duration
+}
+
+// FromEnv constructs Config from environment variables with platform defaults.
+func FromEnv() Config {
+	env := envOr("QITS_ENVIRONMENT", "dev")
+	domain := strings.TrimSpace(os.Getenv("QITS_DOMAIN"))
+	appName := envOr("QITS_APPLICATION_NAME", "qits-system")
+
+	idpURL := strings.TrimSpace(os.Getenv("QITS_RESOURCE_IDP_URL"))
+	if idpURL == "" {
+		idpURL = strings.TrimSpace(os.Getenv("QITS_IDP_URL"))
+	}
+	if idpURL == "" && domain != "" {
+		idpURL = fmt.Sprintf("https://idp.qits.%s/idp", domain)
+	}
+
+	eventsURL := strings.TrimSpace(os.Getenv("QITS_EVENTS_URL"))
+	if eventsURL == "" && domain != "" {
+		eventsURL = fmt.Sprintf("https://events.qits.%s/events", domain)
+	}
+
+	certsURL := strings.TrimSpace(os.Getenv("QITS_CERTIFICATES_URL"))
+	if certsURL == "" && domain != "" {
+		certsURL = fmt.Sprintf("https://certificates.qits.%s", domain)
+	}
+
+	togglesURL := strings.TrimSpace(os.Getenv("QITS_TOGGLES_URL"))
+	if togglesURL == "" && domain != "" {
+		togglesURL = fmt.Sprintf("https://toggles.qits.%s/toggles", domain)
+	}
+
+	projectsURL := strings.TrimSpace(os.Getenv("QITS_PROJECTS_URL"))
+	if projectsURL == "" && domain != "" {
+		projectsURL = fmt.Sprintf("https://projects.qits.%s/projects", domain)
+	}
+
+	egressURL := strings.TrimSpace(os.Getenv("QITS_EGRESS_URL"))
+	if egressURL == "" && domain != "" {
+		egressURL = fmt.Sprintf("https://egress.qits.%s/egress", domain)
+	}
+
+	telemetryURL := strings.TrimSpace(os.Getenv("QITS_TELEMETRY_ENDPOINT"))
+	if telemetryURL == "" && domain != "" {
+		telemetryURL = fmt.Sprintf("https://observability.qits.%s/observability/api/otel", domain)
+	}
+
+	javaOrigin := strings.TrimSpace(os.Getenv("QITS_SYSTEM_JAVA_ORIGIN"))
+	if javaOrigin == "" {
+		if _, set := os.LookupEnv("QITS_SYSTEM_JAVA_ORIGIN"); !set {
+			javaOrigin = fmt.Sprintf("http://%s-qits-system:8080", env)
+		}
+	}
+
+	glancesRepo := strings.TrimSpace(os.Getenv("QITS_SYSTEM_GLANCES_IMAGE_REPO"))
+	if glancesRepo == "" && domain != "" {
+		glancesRepo = fmt.Sprintf("artifacts.qits.%s/qits/glances", domain)
+	}
+
+	originDomain := strings.TrimSpace(os.Getenv("QITS_SYSTEM_TERMINALS_ORIGIN_DOMAIN"))
+	if originDomain == "" && domain != "" {
+		originDomain = "qits." + domain
+	}
+
+	runnerRegistry := strings.TrimSpace(os.Getenv("QITS_SYSTEM_TARGETS_RUNNER_REGISTRY"))
+	if runnerRegistry == "" && domain != "" {
+		runnerRegistry = "artifacts.qits." + domain
+	}
+
+	slotImages := []string{"qits/"}
+	if raw := strings.TrimSpace(os.Getenv("QITS_SYSTEM_TARGETS_SLOT_IMAGES")); raw != "" {
+		slotImages = splitCSV(raw)
+	}
+
+	runnerPin := envOr("QITS_SYSTEM_TARGETS_RUNNER_PIN", PinnedSystemRunnerVersion)
+	wsVersion := envOr("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE_VERSION", PinnedWorkspaceImageVersion)
+	mirrorVer := envOr("QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE_VERSION", PinnedMirrorNodeImageVersion)
+
+	probeFallback := ""
+	if runnerRegistry != "" {
+		probeFallback = fmt.Sprintf("%s/qits/qits-workspace:%s", strings.TrimRight(runnerRegistry, "/"), wsVersion)
+	}
+
+	return Config{
+		AppName:                appName,
+		Environment:            env,
+		Domain:                 domain,
+		HTTPPort:               envInt("QITS_HTTP_PORT", 8080),
+		HTTPSPort:              envInt("QITS_HTTPS_PORT", 443),
+		DatabaseURL:            strings.TrimSpace(os.Getenv("QITS_RESOURCE_POSTGRESQL_DB_URL")),
+		EventstreamDatabaseURL: strings.TrimSpace(os.Getenv("QITS_RESOURCE_POSTGRESQL_EVENTSTREAM_URL")),
+		EventsURL:              eventsURL,
+		EventstreamEnabled:     envBool("QITS_EVENTSTREAM_ENABLED", true),
+		IdpURL:                 idpURL,
+		IdpClientID:            strings.TrimSpace(os.Getenv("QITS_RESOURCE_IDP_CLIENT_ID")),
+		IdpClientSecret:        strings.TrimSpace(os.Getenv("QITS_RESOURCE_IDP_CLIENT_SECRET")),
+		AuthRequired:           envBool("QITS_AUTH_MACHINE_REQUIRED", true),
+		CertificatesURL:        certsURL,
+		TogglesURL:             togglesURL,
+		JavaOrigin:             javaOrigin,
+		ToggleSlug:             envOr("QITS_SYSTEM_TOGGLE_SLUG", "system-go"),
+		DefaultUseGo:           envBool("QITS_SYSTEM_USE_GO", false),
+		IngressAuth:            envBool("QITS_INGRESS_AUTH_ENABLED", true),
+		IngressCORS:            envBool("QITS_INGRESS_CORS_ENABLED", true),
+		ShutdownDelay:          envDuration("QITS_SHUTDOWN_DELAY", 0),
+		TelemetryEnabled:       envBool("QITS_TELEMETRY_ENABLED", true),
+		TelemetryURL:           telemetryURL,
+
+		DockerBinary:           envOr("QITS_SYSTEM_DOCKER_BINARY", "docker"),
+		DockerTimeout:          envDuration("QITS_SYSTEM_DOCKER_TIMEOUT", 10*time.Second),
+		GlancesImageRepo:       glancesRepo,
+		GlancesImageTag:        envOr("QITS_SYSTEM_GLANCES_IMAGE_TAG", "4.5.3.2-full"),
+		TerminalOwner:          envOr("QITS_SYSTEM_TERMINALS_OWNER", appName),
+		TerminalOriginDomain:   originDomain,
+		TerminalMaxSessions:    envInt("QITS_SYSTEM_TERMINALS_MAX_SESSIONS", 4),
+		TerminalIdleTimeout:    envDuration("QITS_SYSTEM_TERMINALS_IDLE_TIMEOUT", 15*time.Minute),
+		TerminalLingerTimeout:  envDuration("QITS_SYSTEM_TERMINALS_LINGER_TIMEOUT", 30*time.Second),
+		TerminalReplayBytes:    envInt("QITS_SYSTEM_TERMINALS_REPLAY_BYTES", 65536),
+		TerminalWriteQueueSize: envInt("QITS_SYSTEM_TERMINALS_WRITE_QUEUE_SIZE", 64),
+		TerminalCloseTimeout:   envDuration("QITS_SYSTEM_TERMINALS_CLOSE_TIMEOUT", 5*time.Second),
+
+		Targets: TargetsConfig{
+			RunnerPin:               runnerPin,
+			RunnerRegistry:          runnerRegistry,
+			RunnerImage:             envOr("QITS_SYSTEM_TARGETS_RUNNER_IMAGE", "qits/qits-system-runner"),
+			ReconnectGrace:          envDuration("QITS_SYSTEM_TARGETS_RECONNECT_GRACE", 60*time.Second),
+			HealthInterval:          envDuration("QITS_SYSTEM_TARGETS_HEALTH_INTERVAL", 5*time.Minute),
+			HealthTimeout:           envDuration("QITS_SYSTEM_TARGETS_HEALTH_TIMEOUT", 45*time.Second),
+			HealthStartupDelay:      envDuration("QITS_SYSTEM_TARGETS_HEALTH_STARTUP_DELAY", 15*time.Second),
+			EstateInterval:          envDuration("QITS_SYSTEM_TARGETS_ESTATE_INTERVAL", 30*time.Second),
+			DockerTimeout:           envDuration("QITS_SYSTEM_TARGETS_DOCKER_TIMEOUT", 15*time.Second),
+			ExecTimeout:             envDuration("QITS_SYSTEM_TARGETS_EXEC_TIMEOUT", 60*time.Second),
+			ExecStartTimeout:        envDuration("QITS_SYSTEM_TARGETS_EXEC_START_TIMEOUT", 15*time.Second),
+			SignInTimeout:           envDuration("QITS_SYSTEM_TARGETS_SIGN_IN_TIMEOUT", 5*time.Minute),
+			CommissionInterval:      envDuration("QITS_SYSTEM_TARGETS_COMMISSION_INTERVAL", 10*time.Minute),
+			HeartbeatInterval:       envDuration("QITS_SYSTEM_TARGETS_HEARTBEAT_INTERVAL", 20*time.Second),
+			HeartbeatStaleAfter:     envDuration("QITS_SYSTEM_TARGETS_HEARTBEAT_STALE_AFTER", 60*time.Second),
+			DrainGrace:              envDuration("QITS_SYSTEM_TARGETS_DRAIN_GRACE", 30*time.Second),
+			UsagePublishInterval:    envDuration("QITS_SYSTEM_TARGETS_USAGE_PUBLISH_INTERVAL", 5*time.Second),
+			EndingNudgeAfter:        envDuration("QITS_SYSTEM_LEASES_ENDING_NUDGE_AFTER", 2*time.Minute),
+			EndingDeadline:          envDuration("QITS_SYSTEM_LEASES_ENDING_DEADLINE", 5*time.Minute),
+			EndingCheckInterval:     envDuration("QITS_SYSTEM_LEASES_ENDING_CHECK_INTERVAL", 30*time.Second),
+			AbsentDeadline:          envDuration("QITS_SYSTEM_LEASES_ABSENT_DEADLINE", 5*time.Minute),
+			GrantedDeadline:         envDuration("QITS_SYSTEM_LEASES_GRANTED_DEADLINE", 10*time.Minute),
+			LeaseRetention:          envDuration("QITS_SYSTEM_LEASES_RETENTION", 30*24*time.Hour),
+			LeaseRetentionInterval:  envDuration("QITS_SYSTEM_LEASES_RETENTION_INTERVAL", 1*time.Hour),
+			LeaseRetentionBatch:     envInt("QITS_SYSTEM_LEASES_RETENTION_BATCH", 1000),
+			LeaseExecRetention:      envDuration("QITS_SYSTEM_LEASE_EXECS_RETENTION", 7*24*time.Hour),
+			LeaseExecKeepPerLease:   envInt("QITS_SYSTEM_LEASE_EXECS_KEEP_PER_LEASE", 20),
+			LeaseExecRetentionInt:   envDuration("QITS_SYSTEM_LEASE_EXECS_RETENTION_INTERVAL", 1*time.Hour),
+			LeaseExecBatch:          envInt("QITS_SYSTEM_LEASE_EXECS_BATCH", 1000),
+			OfflineGrace:            envDuration("QITS_SYSTEM_TARGETS_OFFLINE_GRACE", 5*time.Minute),
+			OfflineInterval:         envDuration("QITS_SYSTEM_TARGETS_OFFLINE_INTERVAL", 30*time.Second),
+			DialbackThreshold:       envInt("QITS_SYSTEM_TARGETS_DIALBACK_THRESHOLD", 2),
+			DialbackCoolOff:         envDuration("QITS_SYSTEM_TARGETS_DIALBACK_COOL_OFF", 5*time.Minute),
+			NodeMemoryReserve:       envOr("QITS_SYSTEM_TARGETS_NODE_MEMORY_RESERVE", "2g"),
+			ReleaseIdleMemory:       envOr("QITS_SYSTEM_TARGETS_RELEASE_IDLE_MEMORY", "128m"),
+			ReleaseCheckoutMemory:   envOr("QITS_SYSTEM_TARGETS_RELEASE_CHECKOUT_MEMORY", "512m"),
+			ReleaseImageBuildMemory: envInt("QITS_SYSTEM_TARGETS_RELEASE_IMAGE_BUILD_MEMORY", 4000),
+			ReleaseProvisionGrace:   envDuration("QITS_SYSTEM_TARGETS_RELEASE_PROVISION_GRACE", 10*time.Minute),
+			ReleaseKeepGrace:        envDuration("QITS_SYSTEM_TARGETS_RELEASE_KEEP_GRACE", 3*time.Minute),
+			ReleaseEstimateRequests: envInt("QITS_SYSTEM_TARGETS_RELEASE_ESTIMATE_REQUESTS", 20),
+			ReleaseEstimatePct:      envInt("QITS_SYSTEM_TARGETS_RELEASE_ESTIMATE_PERCENTILE", 75),
+			ReleaseCoresPerBuild:    envInt("QITS_SYSTEM_TARGETS_RELEASE_CORES_PER_BUILD", 4),
+			ReleasePreparerInterval: envDuration("QITS_SYSTEM_TARGETS_RELEASE_PREPARER_INTERVAL", 30*time.Second),
+			MirrorNodeImage:         envOr("QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE", "qits/qits-mirror-node"),
+			MirrorNodeImageVersion:  mirrorVer,
+			SlotImages:              slotImages,
+			WorkspaceImage:          envOr("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE", "qits/qits-workspace"),
+			WorkspaceImageVersion:   wsVersion,
+			WarmImagePackages: map[string]string{
+				"qits/qits-workspace": "WORKSPACE",
+				"qits/qits-ci-runner": "CI",
+			},
+			ProbeImageFallback:     probeFallback,
+			ProjectsURL:            projectsURL,
+			EgressURL:              egressURL,
+			LoginIssuesEnabled:     envBool("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_ENABLED", true),
+			LoginIssuesConfirm:     envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_CONFIRM", 5*time.Minute),
+			LoginIssuesRecheck:     envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_RECHECK", 15*time.Minute),
+			LoginIssuesProjectSlug: envOr("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_PROJECT", "qits"),
+			LoginIssuesInterval:    envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_INTERVAL", 60*time.Second),
+		},
+	}
+}
+
+// MirrorNodeImageRef returns the full image coordinate for qits-mirror-node.
+func (c Config) MirrorNodeImageRef() string {
+	reg := strings.TrimRight(c.Targets.RunnerRegistry, "/")
+	img := strings.TrimLeft(c.Targets.MirrorNodeImage, "/")
+	ver := c.Targets.MirrorNodeImageVersion
+	if reg == "" {
+		return img + ":" + ver
+	}
+	return reg + "/" + img + ":" + ver
+}
+
+// GlancesImage returns the full glances image reference.
+func (c Config) GlancesImage() string {
+	return c.GlancesImageRepo + ":" + c.GlancesImageTag
+}
+
+func envOr(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func envInt(key string, fallback int) int {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return fallback
+	}
+	return n
+}
+
+func envBool(key string, fallback bool) bool {
+	v := strings.TrimSpace(strings.ToLower(os.Getenv(key)))
+	switch v {
+	case "true", "1", "yes":
+		return true
+	case "false", "0", "no":
+		return false
+	default:
+		return fallback
+	}
+}
+
+func envDuration(key string, fallback time.Duration) time.Duration {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback
+	}
+	if d, err := time.ParseDuration(v); err == nil {
+		return d
+	}
+	// Support simple ISO-8601 durations like PT30S, PT5M, P30D.
+	if d, ok := parseISO8601Duration(v); ok {
+		return d
+	}
+	return fallback
+}
+
+func parseISO8601Duration(s string) (time.Duration, bool) {
+	s = strings.ToUpper(strings.TrimSpace(s))
+	if !strings.HasPrefix(s, "P") {
+		return 0, false
+	}
+	rest := s[1:]
+	var total time.Duration
+	inTime := false
+	num := 0
+	hasDigit := false
+	for i := 0; i < len(rest); i++ {
+		ch := rest[i]
+		if ch == 'T' {
+			inTime = true
+			continue
+		}
+		if ch >= '0' && ch <= '9' {
+			num = num*10 + int(ch-'0')
+			hasDigit = true
+			continue
+		}
+		if !hasDigit {
+			return 0, false
+		}
+		switch ch {
+		case 'D':
+			if inTime {
+				return 0, false
+			}
+			total += time.Duration(num) * 24 * time.Hour
+		case 'H':
+			if !inTime {
+				return 0, false
+			}
+			total += time.Duration(num) * time.Hour
+		case 'M':
+			if !inTime {
+				return 0, false
+			}
+			total += time.Duration(num) * time.Minute
+		case 'S':
+			if !inTime {
+				return 0, false
+			}
+			total += time.Duration(num) * time.Second
+		default:
+			return 0, false
+		}
+		num = 0
+		hasDigit = false
+	}
+	if hasDigit {
+		return 0, false
+	}
+	return total, true
+}
+
+func splitCSV(s string) []string {
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}

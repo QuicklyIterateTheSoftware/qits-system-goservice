@@ -1,0 +1,90 @@
+-- name: CreateWorkVolume :one
+insert into work_volume (
+    owner_app, work_key, target_id, volume_name, created_at, peak_release_memory
+) values (
+    $1, $2, $3, $4, $5, $6
+) returning *;
+
+-- name: GetWorkVolume :one
+select * from work_volume where owner_app = $1 and work_key = $2;
+
+-- name: GetWorkVolumeForUpdate :one
+select * from work_volume where owner_app = $1 and work_key = $2 for update;
+
+-- name: ListWorkVolumesFiltered :many
+select * from work_volume
+where (sqlc.narg('owner_app')::text is null or owner_app = sqlc.narg('owner_app')::text)
+  and (sqlc.narg('target_id')::uuid is null or target_id = sqlc.narg('target_id')::uuid)
+order by owner_app, work_key;
+
+-- name: ListAllWorkVolumes :many
+select * from work_volume order by owner_app, work_key;
+
+-- name: ListHeldWorkVolumesByTarget :many
+select * from work_volume
+where target_id = $1 and purge_requested_at is null and lost_at is null
+order by work_key;
+
+-- name: ListPurgingWorkVolumesByTarget :many
+select * from work_volume
+where target_id = $1 and purge_requested_at is not null
+order by work_key;
+
+-- name: ListReleaseWorkVolumesByTargetForUpdate :many
+select * from work_volume
+where target_id = $1 and lost_at is null and work_key like 'rel-%'
+order by work_key
+for update;
+
+-- name: UpdateWorkVolumePurgeRequested :one
+update work_volume
+set purge_requested_at = $3
+where owner_app = $1 and work_key = $2
+returning *;
+
+-- name: UpdateWorkVolumeLost :one
+update work_volume
+set lost_at = $3, lost_detail = $4
+where owner_app = $1 and work_key = $2
+returning *;
+
+-- name: UpdateWorkVolumePeakMemory :exec
+update work_volume
+set peak_release_memory = greatest(peak_release_memory, $3)
+where owner_app = $1 and work_key = $2;
+
+-- name: DeleteWorkVolume :exec
+delete from work_volume where owner_app = $1 and work_key = $2;
+
+-- name: DeleteWorkVolumesByTarget :exec
+delete from work_volume where target_id = $1;
+
+-- name: UpsertLostWorkVolume :exec
+insert into lost_work_volume (target_id, volume_name, owner_app, work_key, lost_at)
+values ($1, $2, $3, $4, $5)
+on conflict (target_id, volume_name) do nothing;
+
+-- name: ListLostWorkVolumesByTarget :many
+select * from lost_work_volume where target_id = $1;
+
+-- name: ListLostWorkVolumesByOwnerAndWorkKey :many
+select * from lost_work_volume where owner_app = $1 and work_key = $2;
+
+-- name: DeleteLostWorkVolume :exec
+delete from lost_work_volume where target_id = $1 and volume_name = $2;
+
+-- name: UpsertReleaseRequestPeak :exec
+insert into release_request_peak (owner_app, work_key, target_id, peak_release_memory, purged_at)
+values ($1, $2, $3, $4, $5)
+on conflict (owner_app, work_key) do update set
+    target_id = excluded.target_id,
+    peak_release_memory = excluded.peak_release_memory,
+    purged_at = excluded.purged_at;
+
+-- name: ListNewestReleaseRequestPeaks :many
+select peak_release_memory from release_request_peak
+order by purged_at desc, owner_app, work_key
+limit $1;
+
+-- name: DeleteOldReleaseRequestPeaks :exec
+delete from release_request_peak where purged_at < $1;

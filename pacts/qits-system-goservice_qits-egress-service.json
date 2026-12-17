@@ -1,0 +1,119 @@
+{
+  "consumer": {
+    "name": "qits-system-goservice"
+  },
+  "interactions": [
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-egress-service",
+            "operationId": "getClaudeCredential"
+          },
+          "qits-trigger": {
+            "app": "qits-system-goservice",
+            "kind": "schedule",
+            "schedule": "qits.system.targets.login-issues.sweep"
+          }
+        }
+      },
+      "description": "qits.system.targets.login-issues.sweep: getClaudeCredential",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a claude credential is held",
+          "params": {
+            "authorization": "Bearer contract-qits-target-runner"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "header": {
+            "Authorization": {
+              "expression": "${authorization}",
+              "type": "ProviderState"
+            }
+          }
+        },
+        "headers": {
+          "Authorization": [
+            "Bearer contract-qits-target-runner"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/egress/api/claude-credential"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "held": true,
+            "lastRefreshError": null,
+            "usable": true
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.held": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.usable": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    }
+  ],
+  "metadata": {
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "qits-egress-service"
+  }
+}

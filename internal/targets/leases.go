@@ -1,0 +1,1290 @@
+package targets
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
+	"qits.wohlben.eu/qits-system-goservice/internal/store"
+	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
+)
+
+// --- Leases ---
+
+type RepositoryInput struct {
+	ProjectID string `json:"projectId"`
+	Name      string `json:"name"`
+}
+
+type CreateLeaseInput struct {
+	SlotType      string            `json:"slotType"`
+	OwnerRef      string            `json:"ownerRef"`
+	ProjectID     *string           `json:"projectId"`
+	WorkKey       *string           `json:"workKey"`
+	Priority      int               `json:"priority"`
+	Spec          map[string]any    `json:"spec"`
+	PinTargetID   *string           `json:"pinTargetId"`
+	Adopt         map[string]string `json:"adopt"`
+	AvoidTargetID *string           `json:"avoidTargetId"`
+	Builds        bool              `json:"builds"`
+	ReleaseMemory *int              `json:"releaseMemory"`
+	Repository    *RepositoryInput  `json:"repository"`
+	ImageBuild    map[string]any    `json:"imageBuild"`
+}
+
+type LeaseFilter struct {
+	State    *string
+	SlotType *string
+	TargetID *string
+	OwnerApp *string
+}
+
+func (s *Service) ListLeases(ctx context.Context, f LeaseFilter) ([]LeaseView, error) {
+	rows, err := s.q.ListLeasesFiltered(ctx, store.ListLeasesFilteredParams{
+		State:    f.State,
+		SlotType: f.SlotType,
+		TargetID: f.TargetID,
+		OwnerApp: f.OwnerApp,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LeaseView, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, LeaseToView(r))
+	}
+	return out, nil
+}
+
+func (s *Service) GetLease(ctx context.Context, id string) (store.Lease, error) {
+	l, err := s.q.GetLease(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return store.Lease{}, syserr.NotFound("No lease " + id)
+		}
+		return store.Lease{}, err
+	}
+	return l, nil
+}
+
+func (s *Service) GetLeaseView(ctx context.Context, id string) (LeaseView, error) {
+	l, err := s.GetLease(ctx, id)
+	if err != nil {
+		return LeaseView{}, err
+	}
+	return LeaseToView(l), nil
+}
+
+func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLeaseInput) (LeaseView, error) {
+	st, ok := ParseSlotType(in.SlotType)
+	if !ok {
+		return LeaseView{}, syserr.BadRequest("A lease needs a slotType: CI, WORKSPACE, DESK or AGENT")
+	}
+	if strings.TrimSpace(in.OwnerRef) == "" || len(in.OwnerRef) > OwnerRefMax {
+		return LeaseView{}, syserr.BadRequest(fmt.Sprintf("A lease needs an ownerRef of at most %d characters", OwnerRefMax))
+	}
+	if in.WorkKey != nil && !reWorkKey.MatchString(*in.WorkKey) {
+		return LeaseView{}, syserr.BadRequest("A work key is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'")
+	}
+	if st == SlotCI && in.WorkKey != nil {
+		return LeaseView{}, syserr.BadRequest("A CI lease keeps no work volume, so it takes no workKey")
+	}
+
+	// Release memory validation
+	if !st.UsesReleaseMemory() {
+		if in.ReleaseMemory != nil {
+			return LeaseView{}, syserr.BadRequest("Only a RELEASE or IMAGE_BUILD lease takes releaseMemory")
+		}
+	} else {
+		if (in.ReleaseMemory == nil && st != SlotImageBuild) || (in.ReleaseMemory != nil && *in.ReleaseMemory < 0) {
+			return LeaseView{}, syserr.BadRequest(fmt.Sprintf("A %s lease needs releaseMemory: the MB it takes, or 0", st))
+		}
+		if in.WorkKey == nil {
+			return LeaseView{}, syserr.BadRequest(fmt.Sprintf("A %s lease needs a workKey: the work volume of its release request", st))
+		}
+		if err := requireReleaseWorkKey(*in.WorkKey); err != nil {
+			return LeaseView{}, err
+		}
+	}
+	var releaseMem *int32
+	if st == SlotImageBuild {
+		if in.ReleaseMemory == nil || *in.ReleaseMemory <= 0 {
+			v := int32(maxInt(1, s.cfg.Targets.ReleaseImageBuildMemory))
+			releaseMem = &v
+		} else {
+			v := int32(*in.ReleaseMemory)
+			releaseMem = &v
+		}
+	} else if in.ReleaseMemory != nil {
+		v := int32(*in.ReleaseMemory)
+		releaseMem = &v
+	}
+
+	// Repository validation
+	var repoName *string
+	if in.Repository != nil {
+		if st == SlotImageBuild {
+			if err := validateGitBuild(in); err != nil {
+				return LeaseView{}, err
+			}
+		} else if st != SlotRelease {
+			return LeaseView{}, syserr.BadRequest("Only a RELEASE or IMAGE_BUILD lease names a repository")
+		}
+		if !reRepoName.MatchString(in.Repository.Name) || strings.HasSuffix(in.Repository.Name, ".git") {
+			return LeaseView{}, syserr.BadRequest("Invalid repository name: " + in.Repository.Name)
+		}
+		if in.ProjectID == nil || *in.ProjectID == "" || in.Repository.ProjectID != *in.ProjectID {
+			return LeaseView{}, syserr.Forbidden(syserr.RepositoryNotInProject,
+				fmt.Sprintf("A lease names only a repository of its own project: the lease's project is %s, the repository's %s",
+					strOrEmpty(in.ProjectID), in.Repository.ProjectID))
+		}
+		rn := in.Repository.Name
+		repoName = &rn
+	}
+
+	// ImageBuild validation
+	var imageBuildBytes []byte
+	if st != SlotImageBuild {
+		if in.ImageBuild != nil {
+			return LeaseView{}, syserr.BadRequest("Only an IMAGE_BUILD lease takes imageBuild")
+		}
+	} else {
+		if in.ImageBuild == nil {
+			return LeaseView{}, syserr.BadRequest("An IMAGE_BUILD lease needs an imageBuild object")
+		}
+		var err error
+		imageBuildBytes, err = CanonicalJSON(in.ImageBuild)
+		if err != nil {
+			return LeaseView{}, syserr.BadRequest("imageBuild could not be encoded")
+		}
+	}
+
+	// Adopt validation
+	var adoptBytes []byte
+	if len(in.Adopt) > 0 {
+		c, v := in.Adopt["container"], in.Adopt["volume"]
+		if !reDockerName.MatchString(c) || !reDockerName.MatchString(v) {
+			return LeaseView{}, syserr.BadRequest("adopt names a container and a volume, both docker names")
+		}
+		if in.WorkKey == nil {
+			return LeaseView{}, syserr.BadRequest("An adopted volume becomes the work volume: adopt needs a workKey")
+		}
+		adoptBytes, _ = CanonicalJSON(map[string]string{"container": c, "volume": v})
+	}
+
+	specMap, _, _, err := ValidateSpec(in.Spec, st, s.cfg.Targets.SlotImages)
+	if err != nil {
+		return LeaseView{}, err
+	}
+	specMap = s.applyReleaseLimit(specMap, st, releaseMem)
+	canonSpec, err := CanonicalJSON(specMap)
+	if err != nil {
+		return LeaseView{}, syserr.BadRequest("spec could not be encoded")
+	}
+	hash := SpecHash(canonSpec)
+
+	if err := s.requireIsolationWhereKnown(ctx, canonSpec, ownerApp, in.WorkKey, in.PinTargetID, nil); err != nil {
+		return LeaseView{}, err
+	}
+
+	now := time.Now().UTC()
+	var created store.Lease
+	err = s.withTx(ctx, func(q *store.Queries) error {
+		if in.WorkKey != nil {
+			if vol, verr := q.GetWorkVolume(ctx, store.GetWorkVolumeParams{OwnerApp: ownerApp, WorkKey: *in.WorkKey}); verr == nil {
+				if vol.LostAt != nil {
+					return syserr.Conflict(syserr.WorkVolumeLost,
+						fmt.Sprintf("Work volume %s was lost (%s); purge it and hold it again before asking for its leases",
+							*in.WorkKey, strOrEmpty(vol.LostDetail)))
+				}
+			}
+		}
+		var cerr error
+		created, cerr = q.CreateLease(ctx, store.CreateLeaseParams{
+			ID:            ids.New().String(),
+			SlotType:      string(st),
+			OwnerApp:      ownerApp,
+			OwnerRef:      in.OwnerRef,
+			ProjectID:     in.ProjectID,
+			WorkKey:       in.WorkKey,
+			PinTargetID:   in.PinTargetID,
+			AvoidTargetID: in.AvoidTargetID,
+			Builds:        in.Builds && st == SlotCI,
+			Priority:      int32(in.Priority),
+			State:         string(LeaseQueued),
+			Spec:          canonSpec,
+			SpecHash:      &hash,
+			Adopt:         adoptBytes,
+			RequestedAt:   now,
+			ReleaseMemory: releaseMem,
+			Repository:    repoName,
+			ImageBuild:    imageBuildBytes,
+		})
+		return cerr
+	})
+	if err != nil {
+		if isUniqueViolation(err) {
+			return LeaseView{}, syserr.Conflict(syserr.LeaseExists, ownerApp+" holds a live lease for "+in.OwnerRef+" already")
+		}
+		return LeaseView{}, err
+	}
+	s.events.LeaseChanged(ctx, created, nil)
+	s.RequestPass()
+	return LeaseToView(created), nil
+}
+
+func validateGitBuild(in CreateLeaseInput) error {
+	if in.ImageBuild != nil {
+		if wt, _ := in.ImageBuild["worktree"].(string); strings.TrimSpace(wt) != "" {
+			return syserr.BadRequest("An image build from the git host names no worktree and no outputDir: no volume holds them")
+		}
+		if od, _ := in.ImageBuild["outputDir"].(string); strings.TrimSpace(od) != "" {
+			return syserr.BadRequest("An image build from the git host names no worktree and no outputDir: no volume holds them")
+		}
+	}
+	env, _ := in.Spec["env"].(map[string]any)
+	urlStr, _ := env["QITS_IMAGE_BUILD_GIT_URL"].(string)
+	shaStr, _ := env["QITS_IMAGE_BUILD_GIT_SHA"].(string)
+	tokStr, _ := env["QITS_IMAGE_BUILD_GIT_TOKEN"].(string)
+	if !strings.HasPrefix(urlStr, "https://") || !reCommitSHA.MatchString(shaStr) || strings.TrimSpace(tokStr) == "" {
+		return syserr.BadRequest("An image build from the git host names an https address, a commit and a token in QITS_IMAGE_BUILD_GIT_URL, QITS_IMAGE_BUILD_GIT_SHA and QITS_IMAGE_BUILD_GIT_TOKEN")
+	}
+	return nil
+}
+
+func (s *Service) applyReleaseLimit(spec map[string]any, st SlotType, releaseMem *int32) map[string]any {
+	if releaseMem == nil {
+		return spec
+	}
+	mem := s.cfg.Targets.ReleaseCheckoutMemory
+	if st == SlotRelease {
+		if *releaseMem > 0 {
+			mem = fmt.Sprintf("%dm", *releaseMem)
+		} else {
+			mem = s.cfg.Targets.ReleaseIdleMemory
+		}
+	}
+	cp := make(map[string]any, len(spec)+1)
+	for k, v := range spec {
+		cp[k] = v
+	}
+	limits := map[string]any{}
+	if existing, ok := cp["limits"].(map[string]any); ok {
+		for k, v := range existing {
+			limits[k] = v
+		}
+	}
+	limits["memory"] = mem
+	cp["limits"] = limits
+	return cp
+}
+
+func (s *Service) requireIsolationWhereKnown(ctx context.Context, specBytes []byte, ownerApp string, workKey, pinTargetID, placedOn *string) error {
+	if MountPolicyOf(specBytes) == "" {
+		return nil
+	}
+	targetID := strOrEmpty(placedOn)
+	if targetID == "" && workKey != nil {
+		if vol, err := s.q.GetWorkVolume(ctx, store.GetWorkVolumeParams{OwnerApp: ownerApp, WorkKey: *workKey}); err == nil {
+			targetID = vol.TargetID
+		}
+	}
+	if targetID == "" {
+		targetID = strOrEmpty(pinTargetID)
+	}
+	if targetID == "" {
+		return nil
+	}
+	t, err := s.q.GetTarget(ctx, targetID)
+	if err != nil {
+		return nil
+	}
+	if !SupportsReleaseIsolation(t.Capabilities) {
+		return syserr.Conflict(syserr.ReleaseIsolationUnsupported,
+			fmt.Sprintf("A lease with spec.mountPolicy requires releaseIsolation, which target %s's runner does not support", t.Name))
+	}
+	return nil
+}
+
+func (s *Service) ResizeLease(ctx context.Context, id, ownerApp string, memoryMB *int) (LeaseView, error) {
+	if memoryMB == nil || *memoryMB < 0 {
+		return LeaseView{}, syserr.BadRequest("memoryMb is the MB of release memory the lease takes, 0 or more")
+	}
+	existing, err := s.GetLease(ctx, id)
+	if err != nil {
+		return LeaseView{}, err
+	}
+	if ownerApp == "" || existing.OwnerApp != ownerApp {
+		return LeaseView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", id, existing.OwnerApp))
+	}
+
+	var resized store.Lease
+	var applied bool
+	now := time.Now().UTC()
+	err = s.withTx(ctx, func(q *store.Queries) error {
+		l, gerr := q.GetLeaseForUpdate(ctx, id)
+		if gerr != nil {
+			if errors.Is(gerr, pgx.ErrNoRows) {
+				return syserr.NotFound("No lease " + id)
+			}
+			return gerr
+		}
+		if l.SlotType != string(SlotRelease) {
+			return syserr.Conflict(syserr.NotAReleaseLease, fmt.Sprintf("Lease %s is %s; only RELEASE memory is resized", id, l.SlotType))
+		}
+		mb := int32(*memoryMB)
+		switch LeaseState(l.State) {
+		case LeaseQueued:
+			l.ReleaseMemory = &mb
+			var specMap map[string]any
+			_ = json.Unmarshal(l.Spec, &specMap)
+			specMap = s.applyReleaseLimit(specMap, SlotRelease, &mb)
+			canon, _ := CanonicalJSON(specMap)
+			h := SpecHash(canon)
+			l.Spec = canon
+			l.SpecHash = &h
+		case LeaseGranted, LeaseRunning:
+			wanted := s.poolHoldAt(*memoryMB)
+			curHold := s.poolHoldOf(l)
+			if wanted > curHold && l.TargetID != nil {
+				if t, terr := q.GetTarget(ctx, *l.TargetID); terr == nil {
+					offered := int32OrZero(t.MaxReleaseMemory)
+					floor := s.poolHoldAt(0)
+					if isPreparer(l) {
+						floor = 0
+					}
+					if wanted+floor > offered {
+						return syserr.Conflict(syserr.ReleaseMemoryNeverFits,
+							fmt.Sprintf("target %s offers %d MB of release memory, less than the %d MB asked: it never runs there; raise the target's release memory",
+								t.Name, offered, wanted))
+					}
+				}
+			}
+			if wanted <= curHold {
+				applied = int32OrZero(l.ReleaseMemory) != *memoryMB
+				l.ReleaseMemory = &mb
+				l.ReleaseMemoryRequested = nil
+				l.ReleaseMemoryRequestedAt = nil
+				if l.Detail != nil && strings.HasPrefix(*l.Detail, "waits to grow") {
+					l.Detail = nil
+				}
+			} else if l.ReleaseMemoryRequested == nil || *l.ReleaseMemoryRequested != mb {
+				if l.ReleaseMemoryRequested == nil {
+					l.ReleaseMemoryRequestedAt = &now
+				}
+				l.ReleaseMemoryRequested = &mb
+			}
+		default:
+			return syserr.Conflict(syserr.LeaseNotRunning, fmt.Sprintf("Lease %s is %s; its memory is not resized", id, l.State))
+		}
+		var uerr error
+		resized, uerr = q.UpdateLease(ctx, leaseToUpdateParams(l))
+		return uerr
+	})
+	if err != nil {
+		return LeaseView{}, err
+	}
+	s.publishLeaseChanged(ctx, resized)
+	if applied && resized.TargetID != nil {
+		s.PushEstate(ctx, *resized.TargetID)
+	}
+	s.RequestPass()
+	return LeaseToView(resized), nil
+}
+
+func (s *Service) ReplaceLeaseSpec(ctx context.Context, id, ownerApp string, given map[string]any) (LeaseView, error) {
+	current, err := s.GetLease(ctx, id)
+	if err != nil {
+		return LeaseView{}, err
+	}
+	if ownerApp == "" || current.OwnerApp != ownerApp {
+		return LeaseView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", id, current.OwnerApp))
+	}
+	if isPreparer(current) {
+		return LeaseView{}, syserr.Conflict(syserr.LeaseIsPreparer, fmt.Sprintf("Lease %s is a release preparer; its spec is PUT /release-preparer's", id))
+	}
+	st, _ := ParseSlotType(current.SlotType)
+	specMap, _, _, err := ValidateSpec(given, st, s.cfg.Targets.SlotImages)
+	if err != nil {
+		return LeaseView{}, err
+	}
+	specMap = s.applyReleaseLimit(specMap, st, current.ReleaseMemory)
+	canon, err := CanonicalJSON(specMap)
+	if err != nil {
+		return LeaseView{}, syserr.BadRequest("spec could not be encoded")
+	}
+	hash := SpecHash(canon)
+	if err := s.requireIsolationWhereKnown(ctx, canon, ownerApp, current.WorkKey, current.PinTargetID, current.TargetID); err != nil {
+		return LeaseView{}, err
+	}
+
+	var rolled store.Lease
+	err = s.withTx(ctx, func(q *store.Queries) error {
+		l, gerr := q.GetLeaseForUpdate(ctx, id)
+		if gerr != nil {
+			if errors.Is(gerr, pgx.ErrNoRows) {
+				return syserr.NotFound("No lease " + id)
+			}
+			return gerr
+		}
+		if l.State == string(LeaseEnding) || l.State == string(LeaseEnded) {
+			return syserr.Conflict(syserr.LeaseEnding, fmt.Sprintf("Lease %s is %s; it takes no spec", id, l.State))
+		}
+		l.Spec = canon
+		l.SpecHash = &hash
+		var uerr error
+		rolled, uerr = q.UpdateLease(ctx, leaseToUpdateParams(l))
+		return uerr
+	})
+	if err != nil {
+		return LeaseView{}, err
+	}
+	if rolled.TargetID != nil {
+		s.PushEstate(ctx, *rolled.TargetID)
+	}
+	s.RequestPass()
+	return LeaseToView(rolled), nil
+}
+
+func (s *Service) EndLeaseByOwner(ctx context.Context, id, ownerApp, reason string) (LeaseView, error) {
+	current, err := s.GetLease(ctx, id)
+	if err != nil {
+		return LeaseView{}, err
+	}
+	if ownerApp == "" || current.OwnerApp != ownerApp {
+		return LeaseView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", id, current.OwnerApp))
+	}
+	why := strings.TrimSpace(reason)
+	var detailPtr *string
+	if why != "" {
+		detailPtr = &why
+	}
+	ended, before, err := s.endOneLease(ctx, id, false, detailPtr)
+	if err != nil {
+		return LeaseView{}, err
+	}
+
+	// Dial-back streak tracking (qits-1809, qits-2382)
+	if ended.SlotType == string(SlotCI) && ended.State != string(before) && ended.TargetID != nil {
+		neverDialled := why == NeverDialledBack
+		ranThenExited := before == LeaseExited && ended.StartedAt != nil
+		if before == LeaseRunning || (ranThenExited && neverDialled) {
+			s.handleDialback(ctx, ended, neverDialled, "never dialled back")
+		}
+	}
+	return LeaseToView(ended), nil
+}
+
+func (s *Service) EndLeaseByOperator(ctx context.Context, id string, op Operator, reason string) (LeaseView, error) {
+	why := strings.TrimSpace(reason)
+	detail := "ended by " + op.Actor
+	var args any
+	if why != "" {
+		detail += ": " + why
+		args = map[string]string{"reason": why}
+	}
+	ended, before, err := s.endOneLease(ctx, id, true, &detail)
+	if err != nil {
+		outcome := "ERROR"
+		var se *syserr.Error
+		if errors.As(err, &se) {
+			if se.Status == 404 {
+				outcome = "NOT_FOUND"
+			} else if se.Code != "" {
+				outcome = se.Code
+			}
+		}
+		lid := id
+		s.RecordAudit(ctx, op.Actor, op.Roles, nil, &lid, "LEASE_END", nil, args, outcome, err.Error())
+		return LeaseView{}, err
+	}
+	moved := ended.State != string(before)
+	outcome := "NOOP"
+	auditDetail := "already " + ended.State
+	if moved {
+		outcome = ended.State
+		auditDetail = detail
+	}
+	lid := ended.ID
+	s.RecordAudit(ctx, op.Actor, op.Roles, ended.TargetID, &lid, "LEASE_END", nil, args, outcome, auditDetail)
+	return LeaseToView(ended), nil
+}
+
+func (s *Service) endOneLease(ctx context.Context, id string, byOperator bool, detail *string) (store.Lease, LeaseState, error) {
+	var ended store.Lease
+	var before LeaseState
+	now := time.Now().UTC()
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		l, gerr := q.GetLeaseForUpdate(ctx, id)
+		if gerr != nil {
+			if errors.Is(gerr, pgx.ErrNoRows) {
+				return syserr.NotFound("No lease " + id)
+			}
+			return gerr
+		}
+		before = LeaseState(l.State)
+		if before == LeaseEnded || (before == LeaseEnding && !byOperator) {
+			ended = l
+			return nil
+		}
+		targetAbsent := l.TargetID == nil || s.registry.AbsentSince(ctx, *l.TargetID) != nil
+		if before == LeaseEnding || before == LeaseQueued || before == LeaseExited || before == LeaseFailed || targetAbsent {
+			l.State = string(LeaseEnded)
+			l.EndedAt = &now
+		} else {
+			l.State = string(LeaseEnding)
+			l.EndingSince = &now
+			l.EndingNudgedAt = nil
+		}
+		if detail != nil {
+			l.Detail = detail
+		}
+		var uerr error
+		ended, uerr = q.UpdateLease(ctx, leaseToUpdateParams(l))
+		return uerr
+	})
+	if err != nil {
+		return store.Lease{}, "", err
+	}
+	if ended.State != string(before) {
+		s.publishLeaseChanged(ctx, ended)
+		if ended.TargetID != nil {
+			s.PushEstate(ctx, *ended.TargetID)
+		}
+		s.RequestPass()
+	}
+	return ended, before, nil
+}
+
+func (s *Service) RefreshLeaseByOwner(ctx context.Context, id, ownerApp string) (LeaseView, error) {
+	current, err := s.GetLease(ctx, id)
+	if err != nil {
+		return LeaseView{}, err
+	}
+	if ownerApp == "" || current.OwnerApp != ownerApp {
+		return LeaseView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", id, current.OwnerApp))
+	}
+	refreshed, err := s.refreshOneLease(ctx, id)
+	if err != nil {
+		return LeaseView{}, err
+	}
+	return LeaseToView(refreshed), nil
+}
+
+func (s *Service) RefreshLeaseByOperator(ctx context.Context, id string, op Operator) (LeaseView, error) {
+	refreshed, err := s.refreshOneLease(ctx, id)
+	if err != nil {
+		outcome := "ERROR"
+		var se *syserr.Error
+		if errors.As(err, &se) {
+			if se.Status == 404 {
+				outcome = "NOT_FOUND"
+			} else if se.Code != "" {
+				outcome = se.Code
+			}
+		}
+		lid := id
+		s.RecordAudit(ctx, op.Actor, op.Roles, nil, &lid, "LEASE_REFRESH", nil, nil, outcome, err.Error())
+		return LeaseView{}, err
+	}
+	lid := refreshed.ID
+	s.RecordAudit(ctx, op.Actor, op.Roles, refreshed.TargetID, &lid, "LEASE_REFRESH", nil, nil, "REFRESHED", fmt.Sprintf("generation %d", refreshed.Generation))
+	return LeaseToView(refreshed), nil
+}
+
+func (s *Service) refreshOneLease(ctx context.Context, id string) (store.Lease, error) {
+	var refreshed store.Lease
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		l, gerr := q.GetLeaseForUpdate(ctx, id)
+		if gerr != nil {
+			if errors.Is(gerr, pgx.ErrNoRows) {
+				return syserr.NotFound("No lease " + id)
+			}
+			return gerr
+		}
+		if l.State != string(LeaseRunning) {
+			return syserr.Conflict(syserr.LeaseNotRunning, fmt.Sprintf("Lease %s is %s; only a RUNNING lease is refreshed", id, l.State))
+		}
+		l.Generation++
+		var uerr error
+		refreshed, uerr = q.UpdateLease(ctx, leaseToUpdateParams(l))
+		return uerr
+	})
+	if err != nil {
+		return store.Lease{}, err
+	}
+	if refreshed.TargetID != nil {
+		s.PushEstate(ctx, *refreshed.TargetID)
+	}
+	return refreshed, nil
+}
+
+func (s *Service) ReprioritizeLease(ctx context.Context, id, ownerApp string, priority *int) (LeaseView, error) {
+	if priority == nil {
+		return LeaseView{}, syserr.BadRequest("priority is the lease's priority, higher first")
+	}
+	current, err := s.GetLease(ctx, id)
+	if err != nil {
+		return LeaseView{}, err
+	}
+	if ownerApp == "" || current.OwnerApp != ownerApp {
+		return LeaseView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", id, current.OwnerApp))
+	}
+	var moved bool
+	err = s.withTx(ctx, func(q *store.Queries) error {
+		l, gerr := q.GetLeaseForUpdate(ctx, id)
+		if gerr != nil {
+			if errors.Is(gerr, pgx.ErrNoRows) {
+				return syserr.NotFound("No lease " + id + " that waits or runs")
+			}
+			return gerr
+		}
+		ls := LeaseState(l.State)
+		if ls != LeaseQueued && ls != LeaseGranted && ls != LeaseRunning {
+			return syserr.NotFound("No lease " + id + " that waits or runs")
+		}
+		st, _ := ParseSlotType(l.SlotType)
+		if !st.UsesReleaseMemory() {
+			return syserr.Conflict(syserr.NotAReleaseLease, fmt.Sprintf("Lease %s is %s; only release work is re-ranked", id, l.SlotType))
+		}
+		if l.WorkKey != nil && strings.HasPrefix(*l.WorkKey, ReleaseWorkKeyPrefix) && !isPreparer(l) {
+			if uerr := q.UpdateRequestLeasesPriority(ctx, store.UpdateRequestLeasesPriorityParams{
+				Priority: int32(*priority),
+				OwnerApp: ownerApp,
+				WorkKey:  l.WorkKey,
+			}); uerr != nil {
+				return uerr
+			}
+			moved = true
+		} else if int(l.Priority) != *priority {
+			l.Priority = int32(*priority)
+			if _, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr != nil {
+				return uerr
+			}
+			moved = true
+		}
+		return nil
+	})
+	if err != nil {
+		return LeaseView{}, err
+	}
+	if moved {
+		s.RequestPass()
+	}
+	return s.GetLeaseView(ctx, id)
+}
+
+func (s *Service) handleDialback(ctx context.Context, lease store.Lease, failed bool, what string) {
+	if lease.TargetID == nil {
+		return
+	}
+	now := time.Now().UTC()
+	var updated store.Target
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		t, gerr := q.GetTargetForUpdate(ctx, *lease.TargetID)
+		if gerr != nil {
+			return gerr
+		}
+		failures := int32(0)
+		var failedAt *time.Time
+		if failed {
+			failures = t.DialbackFailures + 1
+			failedAt = &now
+		} else {
+			failedAt = t.DialbackFailedAt
+		}
+		var uerr error
+		updated, uerr = q.UpdateTargetDialback(ctx, store.UpdateTargetDialbackParams{
+			ID:               t.ID,
+			DialbackFailures: failures,
+			DialbackFailedAt: failedAt,
+		})
+		return uerr
+	})
+	if err != nil || !failed {
+		return
+	}
+	if int(updated.DialbackFailures) >= s.cfg.Targets.DialbackThreshold {
+		detail := fmt.Sprintf("dial-back: %d CI leases in a row %s; last lease %s (%s)",
+			updated.DialbackFailures, what, lease.ID, lease.OwnerRef)
+		if qt, began, qerr := s.quarantineFor(ctx, updated.ID, detail, nil); qerr == nil && began {
+			s.notifyQuarantined(ctx, qt)
+		}
+	}
+}
+
+func (s *Service) publishLeaseChanged(ctx context.Context, lease store.Lease) {
+	var tname *string
+	if lease.TargetID != nil {
+		if t, err := s.q.GetTarget(ctx, *lease.TargetID); err == nil {
+			n := t.Name
+			tname = &n
+		}
+	}
+	s.events.LeaseChanged(ctx, lease, tname)
+}
+
+// --- Work Volumes ---
+
+func requireReleaseWorkKey(workKey string) error {
+	if !strings.HasPrefix(workKey, ReleaseWorkKeyPrefix) || len(workKey) == len(ReleaseWorkKeyPrefix) {
+		return syserr.BadRequestCode(syserr.NotAReleaseWorkKey,
+			fmt.Sprintf("A release work key is %s<request>, such as rel-qits-ci-rr-1; not %s", ReleaseWorkKeyPrefix, workKey))
+	}
+	return nil
+}
+
+func (s *Service) ListWorkVolumes(ctx context.Context, ownerApp *string, targetID *string) ([]WorkVolumeView, error) {
+	rows, err := s.q.ListWorkVolumesFiltered(ctx, store.ListWorkVolumesFilteredParams{
+		OwnerApp: ownerApp,
+		TargetID: targetID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]WorkVolumeView, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, WorkVolumeToView(r))
+	}
+	return out, nil
+}
+
+func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, targetID *string, force bool) (WorkVolumeView, bool, error) {
+	if !reWorkKey.MatchString(workKey) {
+		return WorkVolumeView{}, false, syserr.BadRequest("Invalid workKey: " + workKey)
+	}
+	if err := requireReleaseWorkKey(workKey); err != nil {
+		return WorkVolumeView{}, false, err
+	}
+	now := time.Now().UTC()
+	var vol store.WorkVolume
+	var created bool
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		existing, gerr := q.GetWorkVolumeForUpdate(ctx, store.GetWorkVolumeForUpdateParams{
+			OwnerApp: ownerApp,
+			WorkKey:  workKey,
+		})
+		if gerr == nil {
+			if existing.PurgeRequestedAt != nil {
+				return syserr.Conflict(syserr.WorkVolumeInUse, "Work volume "+workKey+" is being purged")
+			}
+			if existing.LostAt != nil {
+				return syserr.Conflict(syserr.WorkVolumeLost, "Work volume "+workKey+" was lost; purge it first")
+			}
+			if targetID != nil && *targetID != "" && existing.TargetID != *targetID {
+				return syserr.Conflict(syserr.WorkVolumeTargetMismatch,
+					fmt.Sprintf("Work volume %s is already held on target %s, not %s", workKey, existing.TargetID, *targetID))
+			}
+			vol = existing
+			return nil
+		}
+		if !errors.Is(gerr, pgx.ErrNoRows) {
+			return gerr
+		}
+
+		lostList, _ := q.ListLostWorkVolumesByOwnerAndWorkKey(ctx, store.ListLostWorkVolumesByOwnerAndWorkKeyParams{
+			OwnerApp: ownerApp,
+			WorkKey:  workKey,
+		})
+		excluded := map[string]bool{}
+		for _, lv := range lostList {
+			excluded[lv.TargetID] = true
+		}
+
+		chosen := ""
+		if targetID != nil && *targetID != "" {
+			t, terr := q.GetTarget(ctx, *targetID)
+			if terr != nil {
+				return syserr.NotFound("No target " + *targetID)
+			}
+			if !s.registry.Connected(t.ID) || targetQuarantined(t) || t.MaxReleaseMemory == nil || *t.MaxReleaseMemory <= 0 {
+				return syserr.Conflict(syserr.ReleaseTargetUnavailable, "Target "+t.Name+" is not available for release work")
+			}
+			chosen = t.ID
+		} else {
+			var verr error
+			chosen, verr = s.volumeTargetInTx(ctx, q, excluded)
+			if verr != nil {
+				return verr
+			}
+			if chosen == "" {
+				return syserr.Conflict(syserr.ReleaseTargetUnavailable, NoReleaseTarget)
+			}
+		}
+
+		var cerr error
+		vol, cerr = q.CreateWorkVolume(ctx, store.CreateWorkVolumeParams{
+			OwnerApp:   ownerApp,
+			WorkKey:    workKey,
+			TargetID:   chosen,
+			VolumeName: WorkVolumeName(workKey, chosen),
+			CreatedAt:  now,
+		})
+		created = true
+		return cerr
+	})
+	if err != nil {
+		return WorkVolumeView{}, false, err
+	}
+	if created {
+		s.PushEstate(ctx, vol.TargetID)
+	}
+	return WorkVolumeToView(vol), created, nil
+}
+
+func (s *Service) PurgeWorkVolume(ctx context.Context, ownerApp, workKey string, isOperator bool) (WorkVolumeView, bool, error) {
+	now := time.Now().UTC()
+	var vol store.WorkVolume
+	var deleted bool
+	var targetID string
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		v, gerr := q.GetWorkVolumeForUpdate(ctx, store.GetWorkVolumeForUpdateParams{
+			OwnerApp: ownerApp,
+			WorkKey:  workKey,
+		})
+		if gerr != nil {
+			if errors.Is(gerr, pgx.ErrNoRows) {
+				return syserr.NotFound("No work volume " + workKey)
+			}
+			return gerr
+		}
+		if !isOperator && v.OwnerApp != ownerApp {
+			return syserr.Forbidden(syserr.NotYourWorkVolume, "Work volume "+workKey+" is "+v.OwnerApp+"'s")
+		}
+		wk := workKey
+		inUse, cerr := q.CountInUseWorkVolumeLeases(ctx, store.CountInUseWorkVolumeLeasesParams{
+			OwnerApp: v.OwnerApp,
+			WorkKey:  &wk,
+		})
+		if cerr != nil {
+			return cerr
+		}
+		if inUse > 0 {
+			return syserr.Conflict(syserr.WorkVolumeInUse, fmt.Sprintf("Work volume %s is mounted by %d live lease(s)", workKey, inUse))
+		}
+		// Record peak memory for release requests before purge.
+		if strings.HasPrefix(v.WorkKey, ReleaseWorkKeyPrefix) && v.PeakReleaseMemory > 0 {
+			_ = q.UpsertReleaseRequestPeak(ctx, store.UpsertReleaseRequestPeakParams{
+				OwnerApp:          v.OwnerApp,
+				WorkKey:           v.WorkKey,
+				TargetID:          v.TargetID,
+				PeakReleaseMemory: v.PeakReleaseMemory,
+				PurgedAt:          now,
+			})
+		}
+		targetID = v.TargetID
+		if v.LostAt != nil {
+			_ = q.UpsertLostWorkVolume(ctx, store.UpsertLostWorkVolumeParams{
+				TargetID:   v.TargetID,
+				VolumeName: v.VolumeName,
+				OwnerApp:   v.OwnerApp,
+				WorkKey:    v.WorkKey,
+				LostAt:     *v.LostAt,
+			})
+			if derr := q.DeleteWorkVolume(ctx, store.DeleteWorkVolumeParams{OwnerApp: v.OwnerApp, WorkKey: v.WorkKey}); derr != nil {
+				return derr
+			}
+			deleted = true
+			vol = v
+			return nil
+		}
+		var uerr error
+		vol, uerr = q.UpdateWorkVolumePurgeRequested(ctx, store.UpdateWorkVolumePurgeRequestedParams{
+			OwnerApp:         v.OwnerApp,
+			WorkKey:          v.WorkKey,
+			PurgeRequestedAt: &now,
+		})
+		return uerr
+	})
+	if err != nil {
+		return WorkVolumeView{}, false, err
+	}
+	if targetID != "" {
+		s.PushEstate(ctx, targetID)
+	}
+	return WorkVolumeToView(vol), deleted, nil
+}
+
+// --- Release Preparers ---
+
+func (s *Service) GetReleasePreparer(ctx context.Context) (ReleasePreparerView, error) {
+	row, err := s.q.GetReleasePreparer(ctx)
+	hasRow := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return ReleasePreparerView{}, err
+	}
+	leases, err := s.q.ListPreparerLeases(ctx)
+	if err != nil {
+		return ReleasePreparerView{}, err
+	}
+	views := make([]LeaseView, 0, len(leases))
+	for _, l := range leases {
+		views = append(views, LeaseToView(l))
+	}
+	if !hasRow {
+		return ReleasePreparerView{Leases: views}, nil
+	}
+	owner := row.OwnerApp
+	hash := row.SpecHash
+	upd := row.UpdatedAt
+	return ReleasePreparerView{
+		OwnerApp:  &owner,
+		Spec:      RedactSpec(row.Spec),
+		SpecHash:  &hash,
+		UpdatedAt: &upd,
+		Leases:    views,
+	}, nil
+}
+
+func (s *Service) PutReleasePreparer(ctx context.Context, ownerApp string, spec map[string]any) (ReleasePreparerView, error) {
+	specMap, _, _, err := ValidateSpec(spec, SlotRelease, s.cfg.Targets.SlotImages)
+	if err != nil {
+		return ReleasePreparerView{}, err
+	}
+	zero := int32(0)
+	specMap = s.applyReleaseLimit(specMap, SlotRelease, &zero)
+	canon, err := CanonicalJSON(specMap)
+	if err != nil {
+		return ReleasePreparerView{}, syserr.BadRequest("spec could not be encoded")
+	}
+	hash := SpecHash(canon)
+
+	if existing, gerr := s.q.GetReleasePreparer(ctx); gerr == nil && existing.OwnerApp != ownerApp {
+		return ReleasePreparerView{}, syserr.Forbidden(syserr.PreparerNotOwned, "Release preparer is owned by "+existing.OwnerApp)
+	}
+	if _, err := s.q.UpsertReleasePreparer(ctx, store.UpsertReleasePreparerParams{
+		OwnerApp:  ownerApp,
+		Spec:      canon,
+		SpecHash:  hash,
+		UpdatedAt: time.Now().UTC(),
+	}); err != nil {
+		return ReleasePreparerView{}, err
+	}
+	s.ReconcileReleasePreparers(ctx)
+	return s.GetReleasePreparer(ctx)
+}
+
+func (s *Service) DeleteReleasePreparer(ctx context.Context, ownerApp string, isOperator bool) error {
+	existing, err := s.q.GetReleasePreparer(ctx)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	if !isOperator && existing.OwnerApp != ownerApp {
+		return syserr.Forbidden(syserr.PreparerNotOwned, "Release preparer is owned by "+existing.OwnerApp)
+	}
+	if err := s.q.DeleteReleasePreparer(ctx); err != nil {
+		return err
+	}
+	s.ReconcileReleasePreparers(ctx)
+	return nil
+}
+
+func (s *Service) ReconcileReleasePreparers(ctx context.Context) {
+	prep, err := s.q.GetReleasePreparer(ctx)
+	hasPrep := err == nil
+	leases, lerr := s.q.ListPreparerLeases(ctx)
+	if lerr != nil {
+		return
+	}
+	byPin := map[string]store.Lease{}
+	for _, l := range leases {
+		if !hasPrep {
+			det := "the release preparers were removed"
+			_, _, _ = s.endOneLease(ctx, l.ID, false, &det)
+			continue
+		}
+		pin := strOrEmpty(l.PinTargetID)
+		if pin != "" {
+			byPin[pin] = l
+		}
+		if strOrEmpty(l.SpecHash) != prep.SpecHash {
+			l.Spec = prep.Spec
+			h := prep.SpecHash
+			l.SpecHash = &h
+			if _, uerr := s.q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr == nil && l.TargetID != nil {
+				s.PushEstate(ctx, *l.TargetID)
+			}
+		}
+	}
+	if !hasPrep {
+		return
+	}
+	targetRows, terr := s.q.ListTargets(ctx)
+	if terr != nil {
+		return
+	}
+	now := time.Now().UTC()
+	for _, t := range targetRows {
+		offers := t.MaxReleaseMemory != nil && *t.MaxReleaseMemory > 0
+		existing, has := byPin[t.ID]
+		if !offers && has {
+			det := "target offers no release memory"
+			_, _, _ = s.endOneLease(ctx, existing.ID, false, &det)
+			continue
+		}
+		if offers && !has {
+			zero := int32(0)
+			role := protocol.RolePreparer
+			pin := t.ID
+			h := prep.SpecHash
+			created, cerr := s.q.CreateLease(ctx, store.CreateLeaseParams{
+				ID:            ids.New().String(),
+				SlotType:      string(SlotRelease),
+				OwnerApp:      prep.OwnerApp,
+				OwnerRef:      PreparerOwnerRefPrefix + t.ID,
+				PinTargetID:   &pin,
+				Priority:      0,
+				State:         string(LeaseQueued),
+				Spec:          prep.Spec,
+				SpecHash:      &h,
+				RequestedAt:   now,
+				ReleaseMemory: &zero,
+				Role:          &role,
+			})
+			if cerr == nil {
+				s.events.LeaseChanged(ctx, created, nil)
+				s.RequestPass()
+			}
+		}
+	}
+}
+
+// --- Lease Execs ---
+
+type StartExecInput struct {
+	Argv        []string          `json:"argv"`
+	Script      string            `json:"script"`
+	Env         map[string]string `json:"env"`
+	Workdir     *string           `json:"workdir"`
+	WorkKey     *string           `json:"workKey"`
+	Key         *string           `json:"key"`
+	SecretEnv   bool              `json:"secretEnv"`
+	SecretFiles bool              `json:"secretFiles"`
+}
+
+func (s *Service) ListLeaseExecs(ctx context.Context, leaseID string, startKey *string) ([]LeaseExecView, error) {
+	if _, err := s.GetLease(ctx, leaseID); err != nil {
+		return nil, err
+	}
+	var rows []store.LeaseExec
+	var err error
+	if startKey != nil && strings.TrimSpace(*startKey) != "" {
+		k := strings.TrimSpace(*startKey)
+		rows, err = s.q.ListLeaseExecsByStartKey(ctx, store.ListLeaseExecsByStartKeyParams{
+			LeaseID:  leaseID,
+			StartKey: &k,
+		})
+	} else {
+		rows, err = s.q.ListLeaseExecs(ctx, leaseID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LeaseExecView, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, LeaseExecToView(r))
+	}
+	return out, nil
+}
+
+func (s *Service) GetLeaseExecView(ctx context.Context, leaseID, execID string) (LeaseExecView, error) {
+	row, err := s.q.GetLeaseExec(ctx, execID)
+	if err != nil || row.LeaseID != leaseID {
+		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
+	}
+	return LeaseExecToView(row), nil
+}
+
+func (s *Service) StartLeaseExec(ctx context.Context, leaseID, ownerApp string, isOperator bool, in StartExecInput) (LeaseExecView, bool, error) {
+	l, err := s.GetLease(ctx, leaseID)
+	if err != nil {
+		return LeaseExecView{}, false, err
+	}
+	if !isOperator && l.OwnerApp != ownerApp {
+		return LeaseExecView{}, false, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", leaseID, l.OwnerApp))
+	}
+	if l.State != string(LeaseRunning) || l.TargetID == nil {
+		return LeaseExecView{}, false, syserr.Conflict(syserr.LeaseNotRunning, fmt.Sprintf("Lease %s is %s; commands run only in a RUNNING lease", leaseID, l.State))
+	}
+
+	argv := in.Argv
+	if len(argv) == 0 && strings.TrimSpace(in.Script) != "" {
+		argv = []string{
+			"/bin/sh", "-c",
+			`if command -v bash >/dev/null 2>&1; then exec bash -c "$1"; fi; exec sh -c "$1"`,
+			"qits-step", in.Script,
+		}
+	}
+	if len(argv) == 0 {
+		return LeaseExecView{}, false, syserr.BadRequest("An exec needs argv or script")
+	}
+
+	// Idempotent start by startKey
+	if in.Key != nil && strings.TrimSpace(*in.Key) != "" {
+		if existing, gerr := s.q.GetLeaseExecByStartKey(ctx, store.GetLeaseExecByStartKeyParams{
+			LeaseID:  leaseID,
+			StartKey: in.Key,
+		}); gerr == nil {
+			return LeaseExecToView(existing), false, nil
+		}
+	}
+
+	envKeysList := SortedKeys(in.Env)
+	argvJSON, _ := json.Marshal(argv)
+	envKeysJSON, _ := json.Marshal(envKeysList)
+	wk := in.WorkKey
+	if wk == nil {
+		wk = l.WorkKey
+	}
+
+	now := time.Now().UTC()
+	execID := ids.New().String()
+	row, err := s.q.CreateLeaseExec(ctx, store.CreateLeaseExecParams{
+		ID:        execID,
+		LeaseID:   leaseID,
+		WorkKey:   wk,
+		Argv:      argvJSON,
+		EnvKeys:   envKeysJSON,
+		SecretEnv: in.SecretEnv,
+		Workdir:   in.Workdir,
+		StartKey:  in.Key,
+		State:     "RUNNING",
+		CreatedAt: now,
+	})
+	if err != nil {
+		if isUniqueViolation(err) && in.Key != nil {
+			if existing, gerr := s.q.GetLeaseExecByStartKey(ctx, store.GetLeaseExecByStartKeyParams{
+				LeaseID:  leaseID,
+				StartKey: in.Key,
+			}); gerr == nil {
+				return LeaseExecToView(existing), false, nil
+			}
+		}
+		return LeaseExecView{}, false, err
+	}
+
+	se := in.SecretEnv
+	res, rerr := s.execs.Call(ctx, *l.TargetID, "START", leaseID, &execID, argv, in.Env, in.Workdir, nil, wk, &se, nil, in.SecretFiles, s.cfg.Targets.ExecStartTimeout)
+	if rerr != nil || res.Status != "OK" {
+		det := "failed to start command"
+		if rerr != nil {
+			det = rerr.Error()
+		} else if res.Detail != nil {
+			det = *res.Detail
+		}
+		endedAt := time.Now().UTC()
+		row, _ = s.q.UpdateLeaseExec(ctx, store.UpdateLeaseExecParams{
+			ID:      execID,
+			State:   "FAILED",
+			Detail:  &det,
+			EndedAt: &endedAt,
+		})
+		_ = s.q.ClearLeaseExecStartKey(ctx, execID)
+		if rerr != nil {
+			return LeaseExecView{}, false, rerr
+		}
+		return LeaseExecView{}, false, syserr.BadGateway(syserr.ExecFailed, det)
+	}
+	startedAt := time.Now().UTC()
+	row, _ = s.q.UpdateLeaseExec(ctx, store.UpdateLeaseExecParams{
+		ID:        execID,
+		State:     "RUNNING",
+		StartedAt: &startedAt,
+	})
+	return LeaseExecToView(row), true, nil
+}
+
+func (s *Service) ReadLeaseExecLog(ctx context.Context, leaseID, execID, ownerApp string, isOperator bool, cursor int64) (LeaseExecLogPageView, error) {
+	l, err := s.GetLease(ctx, leaseID)
+	if err != nil {
+		return LeaseExecLogPageView{}, err
+	}
+	if !isOperator && l.OwnerApp != ownerApp {
+		return LeaseExecLogPageView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", leaseID, l.OwnerApp))
+	}
+	if _, err := s.GetLeaseExecView(ctx, leaseID, execID); err != nil {
+		return LeaseExecLogPageView{}, err
+	}
+	if l.TargetID == nil {
+		return LeaseExecLogPageView{}, syserr.NotFound("Lease is on no target")
+	}
+	res, err := s.execs.Call(ctx, *l.TargetID, "LOG_PAGE", leaseID, &execID, nil, nil, nil, &cursor, nil, nil, nil, false, s.cfg.Targets.ExecTimeout)
+	if err != nil {
+		return LeaseExecLogPageView{}, err
+	}
+	if res.Status == "NOT_FOUND" {
+		return LeaseExecLogPageView{}, syserr.NotFound("No log for exec " + execID)
+	}
+	if res.Status != "OK" {
+		return LeaseExecLogPageView{}, syserr.BadGateway(syserr.ExecFailed, strOrEmpty(res.Detail))
+	}
+	nextCursor := cursor
+	if res.Offset != nil {
+		nextCursor = *res.Offset
+	}
+	return LeaseExecLogPageView{
+		ExecID:    execID,
+		Text:      strOrEmpty(res.Text),
+		Cursor:    nextCursor,
+		Truncated: res.More,
+	}, nil
+}
+
+func (s *Service) CancelLeaseExec(ctx context.Context, leaseID, execID, ownerApp string, isOperator bool) (LeaseExecView, error) {
+	l, err := s.GetLease(ctx, leaseID)
+	if err != nil {
+		return LeaseExecView{}, err
+	}
+	if !isOperator && l.OwnerApp != ownerApp {
+		return LeaseExecView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", leaseID, l.OwnerApp))
+	}
+	row, err := s.q.GetLeaseExec(ctx, execID)
+	if err != nil || row.LeaseID != leaseID {
+		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
+	}
+	if row.State != "RUNNING" {
+		return LeaseExecToView(row), nil
+	}
+	now := time.Now().UTC()
+	det := "cancelled"
+	state := "CANCELLED"
+	var exitCode *int32
+	var oomKilled *bool
+	if l.TargetID != nil {
+		if res, cerr := s.execs.Call(ctx, *l.TargetID, "CANCEL", leaseID, &execID, nil, nil, nil, nil, nil, nil, nil, false, s.cfg.Targets.ExecStartTimeout); cerr == nil && len(res.Execs) > 0 {
+			rep := res.Execs[0]
+			if rep.State != "" {
+				state = rep.State
+			}
+			exitCode = intPtrToInt32Ptr(rep.ExitCode)
+			oomKilled = rep.OomKilled
+			if rep.Detail != nil && *rep.Detail != "" {
+				det = *rep.Detail
+			}
+		}
+	}
+	updated, uerr := s.q.UpdateLeaseExec(ctx, store.UpdateLeaseExecParams{
+		ID:        execID,
+		State:     state,
+		ExitCode:  exitCode,
+		OomKilled: oomKilled,
+		Detail:    &det,
+		StartedAt: row.StartedAt,
+		EndedAt:   &now,
+	})
+	if uerr != nil {
+		return LeaseExecView{}, uerr
+	}
+	s.events.ExecChanged(ctx, l, updated)
+	return LeaseExecToView(updated), nil
+}

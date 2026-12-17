@@ -1,0 +1,81 @@
+package contracts_test
+
+import (
+	"testing"
+
+	"qits.wohlben.eu/qits-integrations-golib/entitydocs"
+	"qits.wohlben.eu/qits-integrations-golib/pgtest"
+)
+
+var entityDocs = entitydocs.Options{
+	Units: []entitydocs.Unit{{Name: "system", Schema: "migrations"}},
+	Tables: map[string]entitydocs.Marking{
+		"lease": entitydocs.Domain(
+			"createLease", "deleteReleasePreparer", "endLease", "execInTargetContainer",
+			"getLease", "getReleasePreparer", "getTargetCapacity", "getTargetsUsage",
+			"leaseExecLogPage", "leaseLogPage", "leaseLogs", "listLeases",
+			"putReleasePreparer", "refreshLease", "removeTargetContainer",
+			"replaceLeaseSpec", "resizeLeaseMemory", "setLeasePriority",
+			"startLeaseExec", "stopTargetContainer", "targetContainerLogs",
+			"targetDiskUsage", "targetVolumeSizes",
+		),
+		"lease_exec": entitydocs.Domain(
+			"cancelLeaseExec", "getLeaseExec", "leaseExecLogPage",
+			"listLeaseExecs", "startLeaseExec",
+		),
+		"login_issue": entitydocs.Technical(
+			"Once-per-case ledger of the sign-in issues this service filed at qits-projects; " +
+				"the issue itself is what a person reads, and the row only tells a pass whether one is open.",
+		),
+		"login_issue_sighting": entitydocs.Technical(
+			"Restart-durable first-sighting timestamps for absent harness logins so the " +
+				"login-issues.confirm window survives service restarts without resetting (qits-4040).",
+		),
+		"lost_work_volume": entitydocs.Technical(
+			"Tombstone of a volume left on an offline node: the node's estate reads it as a purge, " +
+				"and the work volume a person reads is the work_volume row.",
+		),
+		"release_preparer": entitydocs.Domain(
+			"createLease", "deleteReleasePreparer", "endLease", "getLease",
+			"getReleasePreparer", "listLeases", "putReleasePreparer", "refreshLease",
+			"replaceLeaseSpec", "resizeLeaseMemory", "setLeasePriority",
+		),
+		"release_request_peak": entitydocs.Technical(
+			"History placement reads to size a release request; the request itself is qits-release's, " +
+				"and its live volume is the work_volume row.",
+		),
+		"target": entitydocs.Domain(
+			"cancelTargetSignIn", "checkTargetRegistration", "createLease", "createTarget",
+			"deleteReleasePreparer", "endLease", "execInTargetContainer", "getLease",
+			"getReleasePreparer", "getTarget", "getTargetCapacity", "getTargetSignIn",
+			"getTargetsUsage", "greenlightTarget", "leaseLogPage", "leaseLogs",
+			"listLeases", "listTargets", "patchTarget", "putReleasePreparer",
+			"recalculateTargetSlots", "refreshLease", "registerTarget",
+			"removeTargetContainer", "replaceLeaseSpec", "requestTargetHealthCheck",
+			"resetTargetNodeMirror", "resizeLeaseMemory", "rotateTargetRegistrationToken",
+			"setLeasePriority", "startLeaseExec", "startTargetSignIn",
+			"stopTargetContainer", "submitTargetSignInCode", "targetAudit",
+			"targetContainerLogs", "targetDiskUsage", "targetVolumeSizes",
+		),
+		"target_audit": entitydocs.Domain("targetAudit"),
+		"warm_image":   entitydocs.Domain("listWarmImages"),
+		"work_volume": entitydocs.Domain(
+			"getTargetCapacity", "getTargetsUsage", "holdWorkVolume",
+			"listWorkVolumes", "purgeWorkVolume", "purgeWorkVolumeAsOperator",
+		),
+	},
+}
+
+// TestEntityDiagram keeps docs/database/system.md current.
+func TestEntityDiagram(t *testing.T) {
+	o := entityDocs
+	o.DSN = pgtest.DSN(t)
+	entitydocs.CheckDiagrams(t, o)
+}
+
+// TestEntityExposure keeps docs/entities.json current and every table marked.
+func TestEntityExposure(t *testing.T) {
+	o := entityDocs
+	o.DSN = pgtest.DSN(t)
+	entitydocs.CheckExposure(t, o)
+}

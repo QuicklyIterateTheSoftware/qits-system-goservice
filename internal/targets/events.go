@@ -1,0 +1,337 @@
+package targets
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"qits.wohlben.eu/qits-eventstream-golib"
+	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/peers"
+	"qits.wohlben.eu/qits-system-goservice/internal/runner"
+	"qits.wohlben.eu/qits-system-goservice/internal/store"
+)
+
+// Outbox abstracts eventstream.Outbox.Publish so tests can inspect emitted events.
+type Outbox interface {
+	Publish(ctx context.Context, name string, payload any) error
+}
+
+// EventstreamOutbox adapts *eventstream.Bus to Outbox.
+type EventstreamOutbox struct {
+	Inner *eventstream.Bus
+}
+
+func (o EventstreamOutbox) Publish(ctx context.Context, name string, payload any) error {
+	if o.Inner == nil {
+		return nil
+	}
+	_, err := o.Inner.Publish(ctx, eventstream.Event{
+		Name:    name,
+		Payload: payload,
+	})
+	return err
+}
+
+// Events publishes all 7 qits-system domain events matching targets/events/*.java.
+type Events struct {
+	outbox   Outbox
+	projects *peers.ProjectsClient
+	log      *slog.Logger
+}
+
+func NewEvents(outbox Outbox, projects *peers.ProjectsClient, log *slog.Logger) *Events {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Events{outbox: outbox, projects: projects, log: log}
+}
+
+// SetOutbox installs or replaces the eventstream outbox after bootstrap.
+func (e *Events) SetOutbox(outbox Outbox) {
+	if e != nil {
+		e.outbox = outbox
+	}
+}
+
+type targetLeaseChangedEvent struct {
+	EventID    string    `json:"eventId"`
+	LeaseID    string    `json:"leaseId"`
+	OwnerApp   string    `json:"ownerApp"`
+	OwnerRef   string    `json:"ownerRef"`
+	SlotType   string    `json:"slotType"`
+	TargetID   *string   `json:"targetId"`
+	State      string    `json:"state"`
+	ExitCode   *int32    `json:"exitCode"`
+	Detail     *string   `json:"detail"`
+	OomKills   *int64    `json:"oomKills"`
+	OomScope   *string   `json:"oomScope"`
+	OccurredAt time.Time `json:"occurredAt"`
+	ProjectID  *string   `json:"projectId,omitempty"`
+	TargetName *string   `json:"targetName,omitempty"`
+	OomKilled  *bool     `json:"oomKilled,omitempty"`
+}
+
+type targetLoginChangedEvent struct {
+	EventID    string    `json:"eventId"`
+	TargetID   string    `json:"targetId"`
+	TargetName string    `json:"targetName"`
+	Claude     string    `json:"claude"`
+	Kimi       string    `json:"kimi"`
+	CheckedAt  *string   `json:"checkedAt"`
+	OccurredAt time.Time `json:"occurredAt"`
+}
+
+type targetConnectionChangedEvent struct {
+	EventID         string    `json:"eventId"`
+	TargetID        string    `json:"targetId"`
+	TargetName      string    `json:"targetName"`
+	Connected       bool      `json:"connected"`
+	ConnectionState string    `json:"connectionState"`
+	UpgradingTo     *string   `json:"upgradingTo"`
+	RunnerVersion   *string   `json:"runnerVersion"`
+	OccurredAt      time.Time `json:"occurredAt"`
+}
+
+type targetDeletedEvent struct {
+	EventID    string    `json:"eventId"`
+	TargetID   string    `json:"targetId"`
+	TargetName string    `json:"targetName"`
+	OccurredAt time.Time `json:"occurredAt"`
+}
+
+type targetOomKilledEvent struct {
+	EventID        string    `json:"eventId"`
+	TargetID       string    `json:"targetId"`
+	TargetName     string    `json:"targetName"`
+	NodeOomKills   *int64    `json:"nodeOomKills"`
+	KernelOomKills *int64    `json:"kernelOomKills"`
+	Delta          int64     `json:"delta"`
+	ProjectIDs     []string  `json:"projectIds"`
+	LeaseIDs       []string  `json:"leaseIds"`
+	OccurredAt     time.Time `json:"occurredAt"`
+}
+
+type targetExecChangedEvent struct {
+	EventID    string    `json:"eventId"`
+	LeaseID    string    `json:"leaseId"`
+	ExecID     string    `json:"execId"`
+	OwnerApp   string    `json:"ownerApp"`
+	OwnerRef   string    `json:"ownerRef"`
+	WorkKey    *string   `json:"workKey"`
+	State      string    `json:"state"`
+	ExitCode   *int32    `json:"exitCode"`
+	OomKilled  *bool     `json:"oomKilled"`
+	Detail     *string   `json:"detail"`
+	OccurredAt time.Time `json:"occurredAt"`
+}
+
+type targetUsageChangedEvent struct {
+	EventID          string    `json:"eventId"`
+	TargetID         string    `json:"targetId"`
+	TargetName       string    `json:"targetName"`
+	CPUBusyPercent   *float64  `json:"cpuBusyPercent"`
+	CPUCount         *int      `json:"cpuCount"`
+	MemoryUsedBytes  *int64    `json:"memoryUsedBytes"`
+	MemoryTotalBytes *int64    `json:"memoryTotalBytes"`
+	DiskUsedBytes    *int64    `json:"diskUsedBytes"`
+	DiskTotalBytes   *int64    `json:"diskTotalBytes"`
+	SampledAt        time.Time `json:"sampledAt"`
+	OccurredAt       time.Time `json:"occurredAt"`
+}
+
+// OomScope derives LEASE vs NODE oomScope matching Lease.oomScope().
+func OomScope(l store.Lease) *string {
+	if l.OomKills == nil || *l.OomKills <= 0 {
+		return nil
+	}
+	if l.OomEvents != nil && *l.OomEvents > 0 {
+		s := "LEASE"
+		return &s
+	}
+	if l.OomKilled != nil && *l.OomKilled {
+		s := "LEASE"
+		return &s
+	}
+	s := "NODE"
+	return &s
+}
+
+func (e *Events) LeaseChanged(ctx context.Context, lease store.Lease, targetName *string) {
+	if e == nil || e.outbox == nil {
+		return
+	}
+	var projectSlug *string
+	if lease.ProjectID != nil && *lease.ProjectID != "" {
+		if slug := e.projects.SlugOf(ctx, *lease.ProjectID); slug != "" {
+			projectSlug = &slug
+		}
+	} else if lease.SlotType == string(SlotDesk) && lease.OwnerApp == "qits-projects" && lease.OwnerRef != "" {
+		ref := lease.OwnerRef
+		projectSlug = &ref
+	}
+	ev := targetLeaseChangedEvent{
+		EventID:    ids.New().String(),
+		LeaseID:    lease.ID,
+		OwnerApp:   lease.OwnerApp,
+		OwnerRef:   lease.OwnerRef,
+		SlotType:   lease.SlotType,
+		TargetID:   lease.TargetID,
+		State:      lease.State,
+		ExitCode:   lease.ExitCode,
+		Detail:     lease.Detail,
+		OomKills:   lease.OomKills,
+		OomScope:   OomScope(lease),
+		OccurredAt: time.Now().UTC(),
+		ProjectID:  projectSlug,
+		TargetName: targetName,
+		OomKilled:  lease.OomKilled,
+	}
+	if err := e.outbox.Publish(ctx, "TargetLeaseChanged", ev); err != nil {
+		e.log.Warn("failed to publish TargetLeaseChanged", "leaseId", lease.ID, "error", err)
+	}
+}
+
+func (e *Events) LoginChanged(ctx context.Context, target store.Target) {
+	if e == nil || e.outbox == nil {
+		return
+	}
+	var checked *string
+	if target.LoginCheckedAt != nil {
+		s := target.LoginCheckedAt.UTC().Format(time.RFC3339Nano)
+		checked = &s
+	}
+	claude := strOrEmpty(target.LoginClaude)
+	if claude == "" {
+		claude = "UNKNOWN"
+	}
+	kimi := strOrEmpty(target.LoginKimi)
+	if kimi == "" {
+		kimi = "UNKNOWN"
+	}
+	ev := targetLoginChangedEvent{
+		EventID:    ids.New().String(),
+		TargetID:   target.ID,
+		TargetName: target.Name,
+		Claude:     claude,
+		Kimi:       kimi,
+		CheckedAt:  checked,
+		OccurredAt: time.Now().UTC(),
+	}
+	if err := e.outbox.Publish(ctx, "TargetLoginChanged", ev); err != nil {
+		e.log.Warn("failed to publish TargetLoginChanged", "targetId", target.ID, "error", err)
+	}
+}
+
+func (e *Events) ConnectionChanged(ctx context.Context, targetID, targetName string, connected bool, state runner.ConnectionState, upgradingTo, runnerVersion *string) {
+	if e == nil || e.outbox == nil {
+		return
+	}
+	ev := targetConnectionChangedEvent{
+		EventID:         ids.New().String(),
+		TargetID:        targetID,
+		TargetName:      targetName,
+		Connected:       connected,
+		ConnectionState: string(state),
+		UpgradingTo:     upgradingTo,
+		RunnerVersion:   runnerVersion,
+		OccurredAt:      time.Now().UTC(),
+	}
+	if err := e.outbox.Publish(ctx, "TargetConnectionChanged", ev); err != nil {
+		e.log.Warn("failed to publish TargetConnectionChanged", "targetId", targetID, "error", err)
+	}
+}
+
+func (e *Events) TargetDeleted(ctx context.Context, targetID, targetName string) {
+	if e == nil || e.outbox == nil {
+		return
+	}
+	ev := targetDeletedEvent{
+		EventID:    ids.New().String(),
+		TargetID:   targetID,
+		TargetName: targetName,
+		OccurredAt: time.Now().UTC(),
+	}
+	if err := e.outbox.Publish(ctx, "TargetDeleted", ev); err != nil {
+		e.log.Warn("failed to publish TargetDeleted", "targetId", targetID, "error", err)
+	}
+}
+
+func (e *Events) OomKilled(ctx context.Context, target store.Target, delta int64, projectIDs, leaseIDs []string) {
+	if e == nil || e.outbox == nil || delta <= 0 {
+		return
+	}
+	resolvedProjects := make([]string, 0, len(projectIDs))
+	for _, pid := range projectIDs {
+		if slug := e.projects.SlugOf(ctx, pid); slug != "" {
+			resolvedProjects = append(resolvedProjects, slug)
+		} else {
+			resolvedProjects = append(resolvedProjects, pid)
+		}
+	}
+	if leaseIDs == nil {
+		leaseIDs = []string{}
+	}
+	ev := targetOomKilledEvent{
+		EventID:        ids.New().String(),
+		TargetID:       target.ID,
+		TargetName:     target.Name,
+		NodeOomKills:   target.NodeOomKills,
+		KernelOomKills: target.KernelOomKills,
+		Delta:          delta,
+		ProjectIDs:     resolvedProjects,
+		LeaseIDs:       leaseIDs,
+		OccurredAt:     time.Now().UTC(),
+	}
+	if err := e.outbox.Publish(ctx, "TargetOomKilled", ev); err != nil {
+		e.log.Warn("failed to publish TargetOomKilled", "targetId", target.ID, "error", err)
+	}
+}
+
+func (e *Events) ExecChanged(ctx context.Context, lease store.Lease, exec store.LeaseExec) {
+	if e == nil || e.outbox == nil {
+		return
+	}
+	wk := exec.WorkKey
+	if wk == nil {
+		wk = lease.WorkKey
+	}
+	ev := targetExecChangedEvent{
+		EventID:    ids.New().String(),
+		LeaseID:    lease.ID,
+		ExecID:     exec.ID,
+		OwnerApp:   lease.OwnerApp,
+		OwnerRef:   lease.OwnerRef,
+		WorkKey:    wk,
+		State:      exec.State,
+		ExitCode:   exec.ExitCode,
+		OomKilled:  exec.OomKilled,
+		Detail:     exec.Detail,
+		OccurredAt: time.Now().UTC(),
+	}
+	if err := e.outbox.Publish(ctx, "TargetExecChanged", ev); err != nil {
+		e.log.Warn("failed to publish TargetExecChanged", "execId", exec.ID, "error", err)
+	}
+}
+
+func (e *Events) UsageChanged(ctx context.Context, targetID, targetName string, cpuBusy *float64, cpuCount *int, memUsed, memTotal, diskUsed, diskTotal *int64, sampledAt time.Time) {
+	if e == nil || e.outbox == nil {
+		return
+	}
+	ev := targetUsageChangedEvent{
+		EventID:          ids.New().String(),
+		TargetID:         targetID,
+		TargetName:       targetName,
+		CPUBusyPercent:   cpuBusy,
+		CPUCount:         cpuCount,
+		MemoryUsedBytes:  memUsed,
+		MemoryTotalBytes: memTotal,
+		DiskUsedBytes:    diskUsed,
+		DiskTotalBytes:   diskTotal,
+		SampledAt:        sampledAt,
+		OccurredAt:       time.Now().UTC(),
+	}
+	if err := e.outbox.Publish(ctx, "TargetUsageChanged", ev); err != nil {
+		e.log.Warn("failed to publish TargetUsageChanged", "targetId", targetID, "error", err)
+	}
+}

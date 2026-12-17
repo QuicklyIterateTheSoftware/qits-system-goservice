@@ -1,0 +1,97 @@
+{
+  "id": "00000000-0000-4000-8000-000000000001",
+  "name": "lab",
+  "description": null,
+  "slotsTotal": 6,
+  "slots": {
+    "setting": null,
+    "byMemory": null,
+    "reported": 6,
+    "source": "REPORTED"
+  },
+  "reservations": {
+    "ci": 0,
+    "workspace": 0,
+    "desk": 0,
+    "agent": 0
+  },
+  "maximums": {
+    "ci": null,
+    "workspace": null,
+    "desk": null,
+    "agent": null
+  },
+  "used": {
+    "ci": 0,
+    "workspace": 0,
+    "desk": 0,
+    "agent": 0
+  },
+  "login": {
+    "claude": "UNKNOWN",
+    "kimi": "UNKNOWN",
+    "checkedAt": null
+  },
+  "credentialVolume": "qits-system-runner-dot-claude-00000000",
+  "loginCommand": null,
+  "kimiLoginCommand": null,
+  "connected": true,
+  "connectedSince": "2026-01-01T00:00:00Z",
+  "connectionState": "CONNECTED",
+  "upgradingFrom": null,
+  "upgradingTo": null,
+  "upgradingSince": null,
+  "quarantined": false,
+  "quarantineReason": null,
+  "quarantinedAt": null,
+  "runnerVersion": "frozen-token-1",
+  "hostname": "node-1",
+  "engineId": "ENGINE-1",
+  "registered": true,
+  "registeredAt": "2026-01-01T00:00:00Z",
+  "lastSeenAt": "2026-01-01T00:00:00Z",
+  "lastHealthCheckAt": null,
+  "lastHealthCheckOk": null,
+  "createdAt": "2026-01-01T00:00:00Z",
+  "memory": {
+    "nodeOomKills": null,
+    "kernelOomKills": null,
+    "memoryMaxBytes": null,
+    "memoryTotalBytes": null,
+    "builderMemoryBytes": null,
+    "builderConcurrentBuilds": null,
+    "memoryAvailableBytes": null,
+    "swapTotalBytes": null,
+    "swapFreeBytes": null,
+    "memoryPressureFullAvg300": null,
+    "nodeMemoryReserveBytes": 2147483648,
+    "nodeMemoryReserveSource": "GLOBAL",
+    "reportedAt": null
+  },
+  "gitMirror": false,
+  "artifactsMirror": false,
+  "imageMirror": false,
+  "mirrorResets": {
+    "git": {
+      "generation": 0,
+      "requestedAt": null
+    },
+    "artifacts": {
+      "generation": 0,
+      "requestedAt": null
+    },
+    "images": {
+      "generation": 0,
+      "requestedAt": null
+    }
+  },
+  "releaseMemory": {
+    "total": 8000,
+    "used": 4000,
+    "free": 4000,
+    "requestsAtOnce": 2,
+    "provisioned": 1,
+    "requestsFree": 1
+  },
+  "unstartedLease": null
+}

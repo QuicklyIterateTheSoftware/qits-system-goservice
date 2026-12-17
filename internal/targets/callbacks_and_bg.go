@@ -1,0 +1,965 @@
+package targets
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"qits.wohlben.eu/qits-system-goservice/internal/peers"
+	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
+	"qits.wohlben.eu/qits-system-goservice/internal/runner"
+	"qits.wohlben.eu/qits-system-goservice/internal/store"
+)
+
+// --- runner.TargetCallbacks implementation ---
+
+func (s *Service) FindTargetIDByClientID(ctx context.Context, clientID string) (string, bool, error) {
+	cid := clientID
+	t, err := s.q.GetTargetByClientID(ctx, &cid)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	return t.ID, true, nil
+}
+
+func (s *Service) OnHello(ctx context.Context, targetID, connID string, hello protocol.Hello) {
+	pin := s.pins.Version()
+	upgradingTo := ""
+	if pin != "" && hello.RunnerVersion != "" && hello.RunnerVersion != pin {
+		upgradingTo = pin
+	}
+
+	globalReserve := s.globalNodeMemoryReserve()
+	now := time.Now().UTC()
+	var updated store.Target
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		t, gerr := q.GetTargetForUpdate(ctx, targetID)
+		if gerr != nil {
+			return gerr
+		}
+		repSlots := int32(maxInt(0, hello.Slots))
+		t.SlotsReported = &repSlots
+		_, _ = s.recalculateInTx(ctx, q, &t, globalReserve)
+		if hello.RunnerVersion != "" {
+			v := hello.RunnerVersion
+			t.RunnerVersion = &v
+		}
+		if hello.Capabilities != nil {
+			t.Capabilities = runner.MarshalCapabilities(hello.Capabilities)
+		}
+		if strings.TrimSpace(hello.CredentialVolume) != "" {
+			cv := hello.CredentialVolume
+			t.CredentialVolume = &cv
+		}
+		var uerr error
+		updated, uerr = q.UpdateTargetHello(ctx, store.UpdateTargetHelloParams{
+			ID:               t.ID,
+			SlotsReported:    t.SlotsReported,
+			SlotsByMemory:    t.SlotsByMemory,
+			SlotsTotal:       t.SlotsTotal,
+			RunnerVersion:    t.RunnerVersion,
+			Capabilities:     t.Capabilities,
+			CredentialVolume: t.CredentialVolume,
+			LastSeenAt:       &now,
+		})
+		return uerr
+	})
+	if err != nil {
+		s.log.Warn("failed recording runner hello", "targetId", targetID, "error", err)
+		return
+	}
+
+	sess, retired := s.registry.MarkGreeted(ctx, connID, hello.RunnerVersion, hello.Capabilities, upgradingTo)
+	if sess == nil {
+		return
+	}
+
+	// Send Ack (slots=0 while quarantined or draining)
+	s.sendAckTo(ctx, updated, sess, hello.HeldLeases, upgradingTo != "")
+
+	// If upgrading, send Upgrade frame right after Ack.
+	if upgradingTo != "" {
+		_ = sess.Sender.Send(protocol.BuildUpgrade(upgradingTo, s.pins.Image(), ""))
+	}
+
+	// Retire superseded connections on smooth handover.
+	for _, old := range retired {
+		_ = old.Sender.Send(protocol.BuildRetire("superseded by new runner connection", "SUPERSEDED"))
+		_ = old.Sender.Close(1000, "superseded")
+	}
+
+	// Push estate and trigger probe/health check if awaiting first check.
+	s.PushEstate(ctx, targetID)
+	if targetQuarantined(updated) && strOrEmpty(updated.QuarantineReason) == AwaitingFirstHealthCheck {
+		_, _ = s.TriggerHealthCheck(ctx, targetID)
+	}
+	s.RequestPass()
+}
+
+func (s *Service) SendAck(ctx context.Context, targetID string) {
+	t, err := s.q.GetTarget(ctx, targetID)
+	if err != nil {
+		return
+	}
+	sess := s.registry.AnyGreeted(targetID)
+	if sess == nil {
+		return
+	}
+	s.sendAckTo(ctx, t, sess, nil, sess.Draining)
+}
+
+func (s *Service) sendAckTo(ctx context.Context, t store.Target, sess *runner.Session, heldLeases []string, draining bool) {
+	slots := int(t.SlotsTotal)
+	if targetQuarantined(t) || draining {
+		slots = 0
+	}
+	ext := map[string]any{
+		"slotImages": map[string]any{
+			"ci":        s.cfg.Targets.SlotImages,
+			"workspace": s.cfg.Targets.SlotImages,
+			"desk":      s.cfg.Targets.SlotImages,
+			"agent":     s.cfg.Targets.SlotImages,
+			"release":   s.cfg.Targets.SlotImages,
+		},
+	}
+	if probe := s.probeImage(); probe != "" {
+		ext["probeImage"] = probe
+	}
+	if t.MaxReleaseMemory != nil && *t.MaxReleaseMemory > 0 {
+		ext["builderMemory"] = int64(*t.MaxReleaseMemory) * MBBytes
+	}
+	if (t.GitMirror || t.ArtifactsMirror || t.ImageMirror) && t.NodeMirrorClientID != nil && t.NodeMirrorClientSecret != nil {
+		ext["nodeMirror"] = map[string]any{
+			"git":          t.GitMirror,
+			"artifacts":    t.ArtifactsMirror,
+			"images":       t.ImageMirror,
+			"image":        s.cfg.MirrorNodeImageRef(),
+			"clientId":     *t.NodeMirrorClientID,
+			"clientSecret": *t.NodeMirrorClientSecret,
+			"tokenUrl":     s.addresses.TokenURL(),
+			"githostUrl":   s.addresses.GithostURL(),
+			"eventsUrl":    s.addresses.EventsURL(),
+			"projectsUrl":  s.addresses.ProjectsURL(),
+			"registryUrl":  "https://" + s.addresses.RegistryHost(),
+		}
+	}
+	if t.NodeMirrorGitResetGeneration > 0 || t.NodeMirrorArtifactsResetGeneration > 0 || t.NodeMirrorImagesResetGeneration > 0 {
+		ext["nodeMirrorResets"] = map[string]any{
+			"git":       t.NodeMirrorGitResetGeneration,
+			"artifacts": t.NodeMirrorArtifactsResetGeneration,
+			"images":    t.NodeMirrorImagesResetGeneration,
+		}
+	}
+
+	var adopted []string
+	if len(heldLeases) > 0 {
+		adopted = []string{}
+		tid := t.ID
+		if rows, err := s.q.ListTargetEstateLeases(ctx, &tid); err == nil {
+			liveSet := map[string]bool{}
+			for _, r := range rows {
+				liveSet[r.ID] = true
+			}
+			for _, hid := range heldLeases {
+				if liveSet[hid] {
+					adopted = append(adopted, hid)
+				}
+			}
+		}
+	}
+
+	_ = sess.Sender.Send(protocol.BuildAck(slots, adopted, ext))
+}
+
+func (s *Service) PushEstate(ctx context.Context, targetID string) {
+	sess := s.registry.AnyGreeted(targetID)
+	if sess == nil {
+		return
+	}
+	frame, err := s.EstateOf(ctx, targetID)
+	if err != nil {
+		s.log.Warn("failed building estate frame", "targetId", targetID, "error", err)
+		return
+	}
+	_ = sess.Sender.Send(frame)
+}
+
+func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol.Inventory) {
+	now := time.Now().UTC()
+	_ = s.q.UpdateTargetSeen(ctx, store.UpdateTargetSeenParams{ID: targetID, LastSeenAt: &now})
+
+	// 1. Apply lease reports
+	reported := make(map[string]protocol.LeaseReport, len(inv.Leases))
+	for _, r := range inv.Leases {
+		reported[r.LeaseID] = r
+	}
+	var changed []store.Lease
+	var credited []string
+	var startFailures []store.Lease
+	beforeMap := map[string]LeaseState{}
+
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		tid := targetID
+		mine, gerr := q.ListOccupyingLeasesByTarget(ctx, &tid)
+		if gerr != nil {
+			return gerr
+		}
+		for _, l := range mine {
+			rep, has := reported[l.ID]
+			var repPtr *protocol.LeaseReport
+			if has {
+				cp := rep
+				repPtr = &cp
+			}
+			beforeMap[l.ID] = LeaseState(l.State)
+			killed := applyLeaseMemory(&l, repPtr)
+			if killed {
+				credited = append(credited, l.ID)
+			}
+			applyLeaseResolvers(&l, repPtr)
+			applyLeaseMemoryLimit(&l, repPtr)
+			moved := transitionLease(&l, repPtr, now)
+			if moved || killed {
+				upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l))
+				if uerr != nil {
+					return uerr
+				}
+				changed = append(changed, upd)
+				if upd.SlotType == string(SlotCI) && beforeMap[l.ID] == LeaseGranted && upd.State == string(LeaseFailed) {
+					startFailures = append(startFailures, upd)
+				}
+			} else if repPtr != nil {
+				_, _ = q.UpdateLease(ctx, leaseToUpdateParams(l))
+			}
+		}
+
+		// 2. Reconcile purged / lost volumes reported absent by runner.
+		presentVols := map[string]bool{}
+		for _, vn := range inv.Volumes {
+			presentVols[vn] = true
+		}
+		purging, _ := q.ListPurgingWorkVolumesByTarget(ctx, targetID)
+		for _, pv := range purging {
+			if !presentVols[pv.VolumeName] {
+				_ = q.DeleteWorkVolume(ctx, store.DeleteWorkVolumeParams{OwnerApp: pv.OwnerApp, WorkKey: pv.WorkKey})
+			}
+		}
+		lostVols, _ := q.ListLostWorkVolumesByTarget(ctx, targetID)
+		for _, lv := range lostVols {
+			if !presentVols[lv.VolumeName] {
+				_ = q.DeleteLostWorkVolume(ctx, store.DeleteLostWorkVolumeParams{TargetID: lv.TargetID, VolumeName: lv.VolumeName})
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		s.log.Warn("failed applying inventory", "targetId", targetID, "error", err)
+		return
+	}
+
+	for _, l := range changed {
+		s.publishLeaseChanged(ctx, l)
+	}
+	for _, sf := range startFailures {
+		s.handleDialback(ctx, sf, true, "failed to start on this target")
+	}
+
+	// 3. Apply node memory & CPU facts
+	if inv.Node != nil {
+		s.applyNodeFacts(ctx, targetID, inv.Node, credited)
+	}
+
+	// 4. Trigger allocation pass if any slot was freed
+	for _, l := range changed {
+		if !LeaseState(l.State).Occupying() {
+			s.RequestPass()
+			break
+		}
+	}
+}
+
+func (s *Service) applyNodeFacts(ctx context.Context, targetID string, node *protocol.NodeFacts, creditedLeases []string) {
+	globalReserve := s.globalNodeMemoryReserve()
+	now := time.Now().UTC()
+	var updated store.Target
+	var delta int64
+	var projectIDs []string
+	var slotsMoved bool
+	var cpuBusyFlipped bool
+
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		t, gerr := q.GetTargetForUpdate(ctx, targetID)
+		if gerr != nil {
+			return gerr
+		}
+		var beforeOOM, afterOOM *int64
+		if node.NodeOomKills != nil {
+			beforeOOM = t.NodeOomKills
+			afterOOM = node.NodeOomKills
+		} else {
+			beforeOOM = t.KernelOomKills
+			afterOOM = node.KernelOomKills
+		}
+		sized := !int64PtrEq(t.MemoryMaxBytes, node.MemoryMaxBytes) ||
+			!int64PtrEq(t.MemoryTotalBytes, node.MemoryTotalBytes) ||
+			!int64PtrEq(t.BuilderMemoryBytes, node.BuilderMemoryBytes)
+
+		t.NodeOomKills = node.NodeOomKills
+		t.KernelOomKills = node.KernelOomKills
+		t.MemoryMaxBytes = node.MemoryMaxBytes
+		t.MemoryTotalBytes = node.MemoryTotalBytes
+		t.BuilderMemoryBytes = node.BuilderMemoryBytes
+		t.BuilderConcurrentBuilds = intPtrToInt32Ptr(node.BuilderConcurrentBuilds)
+		t.MemoryAvailableBytes = node.MemoryAvailableBytes
+		t.SwapTotalBytes = node.SwapTotalBytes
+		t.SwapFreeBytes = node.SwapFreeBytes
+		t.MemoryPressureFullAvg300 = node.MemoryPressureFullAvg300
+		t.MemoryReportedAt = &now
+
+		if sized {
+			slotsMoved, _ = s.recalculateInTx(ctx, q, &t, globalReserve)
+		}
+		var uerr error
+		updated, uerr = q.UpdateTargetMemory(ctx, store.UpdateTargetMemoryParams{
+			ID:                       t.ID,
+			NodeOomKills:             t.NodeOomKills,
+			KernelOomKills:           t.KernelOomKills,
+			MemoryMaxBytes:           t.MemoryMaxBytes,
+			MemoryTotalBytes:         t.MemoryTotalBytes,
+			BuilderMemoryBytes:       t.BuilderMemoryBytes,
+			BuilderConcurrentBuilds:  t.BuilderConcurrentBuilds,
+			MemoryAvailableBytes:     t.MemoryAvailableBytes,
+			SwapTotalBytes:           t.SwapTotalBytes,
+			SwapFreeBytes:            t.SwapFreeBytes,
+			MemoryPressureFullAvg300: t.MemoryPressureFullAvg300,
+			MemoryReportedAt:         t.MemoryReportedAt,
+			SlotsByMemory:            t.SlotsByMemory,
+			SlotsTotal:               t.SlotsTotal,
+		})
+		if uerr != nil {
+			return uerr
+		}
+
+		// CPU count/load
+		if node.CPUCount != nil || node.CPULoad1 != nil {
+			var oldCores *int
+			if t.CpuCount != nil {
+				v := int(*t.CpuCount)
+				oldCores = &v
+			}
+			oldBusy := CPUOf(oldCores, t.CpuLoad).Busy()
+			newBusy := CPUOf(node.CPUCount, node.CPULoad1).Busy()
+			cpuBusyFlipped = oldBusy != newBusy
+			_ = q.UpdateTargetCpu(ctx, store.UpdateTargetCpuParams{
+				ID:       t.ID,
+				CpuCount: intPtrToInt32Ptr(node.CPUCount),
+				CpuLoad:  node.CPULoad1,
+			})
+		}
+
+		if beforeOOM != nil && afterOOM != nil && *afterOOM > *beforeOOM {
+			delta = *afterOOM - *beforeOOM
+			tid := targetID
+			if leases, lerr := q.ListLiveLeasesWithProjectOnTarget(ctx, &tid); lerr == nil {
+				seen := map[string]bool{}
+				for _, l := range leases {
+					if l.ProjectID != nil && !seen[*l.ProjectID] {
+						seen[*l.ProjectID] = true
+						projectIDs = append(projectIDs, *l.ProjectID)
+					}
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return
+	}
+	if delta > 0 {
+		s.events.OomKilled(ctx, updated, delta, projectIDs, creditedLeases)
+	}
+	if slotsMoved {
+		s.SendAck(ctx, targetID)
+		s.RequestPass()
+	} else if cpuBusyFlipped {
+		s.RequestPass()
+	}
+}
+
+func (s *Service) OnUsage(ctx context.Context, targetID string, usage protocol.NodeUsage) {
+	s.RecordUsage(ctx, targetID, usage)
+}
+
+func (s *Service) OnLoginState(ctx context.Context, targetID string, login protocol.LoginState) {
+	checkedAt := time.Now().UTC()
+	if login.CheckedAt != "" {
+		if parsed, err := time.Parse(time.RFC3339Nano, login.CheckedAt); err == nil {
+			checkedAt = parsed
+		}
+	}
+	var updated store.Target
+	var changed bool
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		t, gerr := q.GetTargetForUpdate(ctx, targetID)
+		if gerr != nil {
+			return gerr
+		}
+		changed = strOrEmpty(t.LoginClaude) != login.Claude || strOrEmpty(t.LoginKimi) != login.Kimi
+		vol := t.CredentialVolume
+		if strings.TrimSpace(login.Volume) != "" {
+			v := login.Volume
+			vol = &v
+		}
+		claude, kimi := login.Claude, login.Kimi
+		var uerr error
+		updated, uerr = q.UpdateTargetLogin(ctx, store.UpdateTargetLoginParams{
+			ID:               t.ID,
+			LoginClaude:      &claude,
+			LoginKimi:        &kimi,
+			LoginCheckedAt:   &checkedAt,
+			CredentialVolume: vol,
+		})
+		return uerr
+	})
+	if err != nil {
+		return
+	}
+	if changed {
+		s.events.LoginChanged(ctx, updated)
+		if targetSignedIn(updated) {
+			s.RequestPass()
+		}
+	}
+}
+
+func (s *Service) OnHealthChecked(ctx context.Context, targetID string, rep protocol.HealthReport) {
+	now := time.Now().UTC()
+	raw, _ := json.Marshal(rep)
+	okVal := rep.OK
+	updated, err := s.q.UpdateTargetHealth(ctx, store.UpdateTargetHealthParams{
+		ID:                targetID,
+		LastHealthCheckAt: &now,
+		LastHealthCheckOk: &okVal,
+		Health:            raw,
+	})
+	if err != nil {
+		return
+	}
+	if rep.OK && targetQuarantined(updated) {
+		// Lift quarantine on passing health check if past dialback cool-off.
+		if updated.DialbackFailedAt == nil || now.Sub(*updated.DialbackFailedAt) >= s.cfg.Targets.DialbackCoolOff {
+			_, _ = s.GreenlightTarget(ctx, targetID, "health-check")
+		}
+	} else if !rep.OK && !targetQuarantined(updated) {
+		reason := "health check failed"
+		if rep.Detail != nil && *rep.Detail != "" {
+			reason = *rep.Detail
+		}
+		if qt, began, qerr := s.quarantineFor(ctx, targetID, reason, nil); qerr == nil && began {
+			s.notifyQuarantined(ctx, qt)
+		}
+	}
+}
+
+func (s *Service) OnExecExited(ctx context.Context, targetID string, exited protocol.ExecExited) {
+	row, err := s.q.GetLeaseExec(ctx, exited.Report.ExecID)
+	if err != nil || row.State != "RUNNING" {
+		return
+	}
+	now := time.Now().UTC()
+	updated, err := s.q.UpdateLeaseExec(ctx, store.UpdateLeaseExecParams{
+		ID:        row.ID,
+		State:     exited.Report.State,
+		ExitCode:  intPtrToInt32Ptr(exited.Report.ExitCode),
+		OomKilled: exited.Report.OomKilled,
+		Detail:    exited.Report.Detail,
+		StartedAt: row.StartedAt,
+		EndedAt:   &now,
+	})
+	if err != nil {
+		return
+	}
+	if lease, lerr := s.q.GetLease(ctx, exited.LeaseID); lerr == nil {
+		s.events.ExecChanged(ctx, lease, updated)
+	}
+}
+
+func (s *Service) OnDisconnected(ctx context.Context, targetID string) {
+	s.RequestPass()
+}
+
+// --- Inventory state transition helpers (matching Leases.java) ---
+
+func transitionLease(l *store.Lease, rep *protocol.LeaseReport, now time.Time) bool {
+	if rep == nil {
+		if l.State == string(LeaseEnding) {
+			l.State = string(LeaseEnded)
+			l.EndedAt = &now
+			return true
+		}
+		return false
+	}
+	said := strings.ToUpper(strings.TrimSpace(rep.State))
+	switch LeaseState(l.State) {
+	case LeaseEnding:
+		if said == "ENDED" {
+			l.State = string(LeaseEnded)
+			l.EndedAt = &now
+			return true
+		}
+		return false
+	case LeaseGranted, LeaseRunning:
+		switch said {
+		case "RUNNING":
+			if l.State == string(LeaseRunning) {
+				return false
+			}
+			l.State = string(LeaseRunning)
+			l.StartedAt = &now
+			l.Detail = nil
+			return true
+		case "STARTING":
+			if l.State != string(LeaseGranted) {
+				return false
+			}
+			var det *string
+			if rep.Detail != nil && strings.TrimSpace(*rep.Detail) != "" {
+				d := *rep.Detail
+				det = &d
+			}
+			if strOrEmpty(l.Detail) == strOrEmpty(det) && (l.Detail == nil) == (det == nil) {
+				return false
+			}
+			l.Detail = det
+			return true
+		case "EXITED":
+			l.State = string(LeaseExited)
+			l.ExitCode = intPtrToInt32Ptr(rep.ExitCode)
+			l.Detail = rep.Detail
+			if rep.Digest != nil && strings.TrimSpace(*rep.Digest) != "" {
+				l.Digest = rep.Digest
+			}
+			l.EndedAt = &now
+			return true
+		case "FAILED":
+			l.State = string(LeaseFailed)
+			l.ExitCode = intPtrToInt32Ptr(rep.ExitCode)
+			if rep.Detail != nil {
+				l.Detail = rep.Detail
+			} else {
+				d := "the runner could not start it"
+				l.Detail = &d
+			}
+			l.EndedAt = &now
+			return true
+		case "ENDED":
+			l.State = string(LeaseExited)
+			l.ExitCode = intPtrToInt32Ptr(rep.ExitCode)
+			if rep.Detail != nil {
+				l.Detail = rep.Detail
+			} else {
+				d := "the runner removed its container"
+				l.Detail = &d
+			}
+			l.EndedAt = &now
+			return true
+		}
+	}
+	return false
+}
+
+func applyLeaseMemory(l *store.Lease, rep *protocol.LeaseReport) bool {
+	if rep == nil {
+		return false
+	}
+	before := int64(0)
+	if l.OomKills != nil {
+		before = *l.OomKills
+	}
+	l.OomKills = highestInt64(l.OomKills, rep.OomKills)
+	if rep.OomKilled != nil && *rep.OomKilled {
+		one := int64(1)
+		l.OomKills = highestInt64(l.OomKills, &one)
+	}
+	l.OomEvents = highestInt64(l.OomEvents, rep.OomEvents)
+	l.MemoryPeakBytes = highestInt64(l.MemoryPeakBytes, rep.MemoryPeakBytes)
+	if rep.OomKilled != nil {
+		l.OomKilled = rep.OomKilled
+	}
+	return l.OomKills != nil && *l.OomKills > before
+}
+
+func applyLeaseResolvers(l *store.Lease, rep *protocol.LeaseReport) {
+	if rep == nil {
+		return
+	}
+	if rep.HasResolvers {
+		raw, _ := json.Marshal(rep.Resolvers)
+		l.Resolvers = raw
+	}
+	if rep.ResolversStale != nil {
+		l.ResolversStale = *rep.ResolversStale
+	}
+}
+
+func applyLeaseMemoryLimit(l *store.Lease, rep *protocol.LeaseReport) {
+	if rep != nil && rep.MemoryLimitBytes != nil {
+		l.MemoryLimitBytes = rep.MemoryLimitBytes
+	}
+}
+
+func highestInt64(a, b *int64) *int64 {
+	if b == nil {
+		return a
+	}
+	if a == nil || *b > *a {
+		v := *b
+		return &v
+	}
+	return a
+}
+
+func int64PtrEq(a, b *int64) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+// --- Background Sweeps (all gated on system-go toggle by main.go) ---
+
+// EstateTick runs an allocation pass and re-pushes estates to every connected target.
+func (s *Service) EstateTick(ctx context.Context) {
+	if _, err := s.Pass(ctx); err != nil {
+		s.log.Warn("estate tick allocation pass failed", "error", err)
+	}
+	for _, tid := range s.registry.ConnectedTargetIDs() {
+		s.PushEstate(ctx, tid)
+	}
+}
+
+// EndingDeadlineTick enforces ENDING nudge/deadline, GRANTED requeue/deadline, and
+// absent-target abandonment (using DB-persisted target.dropped_at via Registry.AbsentSince!).
+func (s *Service) EndingDeadlineTick(ctx context.Context, now time.Time) {
+	// 1. ENDING leases: nudge after EndingNudgeAfter, force ENDED after EndingDeadline.
+	if endingRows, err := s.q.ListEndingLeases(ctx); err == nil {
+		for _, l := range endingRows {
+			since := now
+			if l.EndingSince != nil {
+				since = *l.EndingSince
+			}
+			if now.Sub(since) >= s.cfg.Targets.EndingDeadline {
+				det := fmt.Sprintf("ending deadline (%s) expired without runner confirmation", s.cfg.Targets.EndingDeadline)
+				if ended, _, eerr := s.endOneLease(ctx, l.ID, true, &det); eerr == nil && ended.State == string(LeaseEnded) {
+					s.log.Warn("forced ENDING lease past deadline", "leaseId", l.ID)
+				}
+			} else if l.EndingNudgedAt == nil && now.Sub(since) >= s.cfg.Targets.EndingNudgeAfter {
+				if n, _ := s.q.MarkLeaseEndingNudged(ctx, store.MarkLeaseEndingNudgedParams{
+					ID:             l.ID,
+					EndingNudgedAt: &now,
+				}); n > 0 && l.TargetID != nil {
+					s.PushEstate(ctx, *l.TargetID)
+				}
+			}
+		}
+	}
+
+	// 2. GRANTED leases without workKey: requeue when target is absent past reconnect grace.
+	if grantedRows, err := s.q.ListGrantedWithoutWorkKey(ctx); err == nil {
+		for _, l := range grantedRows {
+			if l.TargetID != nil && !s.registry.Present(ctx, *l.TargetID, now) {
+				s.requeueGranted(ctx, l, "target disconnected past reconnect grace", false)
+			}
+		}
+	}
+
+	// 3. GRANTED unreported leases past GrantedDeadline (qits-3565).
+	if unreported, err := s.q.ListGrantedUnreported(ctx); err == nil {
+		for _, l := range unreported {
+			if l.GrantedAt == nil || l.TargetID == nil || now.Sub(*l.GrantedAt) < s.cfg.Targets.GrantedDeadline {
+				continue
+			}
+			if !s.registry.Connected(*l.TargetID) {
+				continue
+			}
+			det := fmt.Sprintf("target runner did not start lease within %s", s.cfg.Targets.GrantedDeadline)
+			if l.WorkKey == nil {
+				s.requeueGranted(ctx, l, det, true)
+			} else {
+				s.failUnstarted(ctx, l, now, det)
+			}
+			if qt, began, qerr := s.quarantineFor(ctx, *l.TargetID, det, &unstartedLeaseInfo{
+				LeaseID:   l.ID,
+				GrantedAt: l.GrantedAt,
+				SettledAt: now,
+			}); qerr == nil && began {
+				s.notifyQuarantined(ctx, qt)
+			}
+		}
+	}
+
+	// 4. Absent targets past AbsentDeadline: abandon RUNNING CI/RELEASE/IMAGE_BUILD, GRANTED with workKey, ENDING.
+	if onTargets, err := s.q.ListOnTargetsForAbsentDeadline(ctx); err == nil {
+		for _, l := range onTargets {
+			if l.TargetID == nil {
+				continue
+			}
+			absent := s.registry.AbsentSince(ctx, *l.TargetID)
+			if absent == nil || now.Sub(*absent) < s.cfg.Targets.AbsentDeadline {
+				continue
+			}
+			det := fmt.Sprintf("target absent since %s (past %s deadline)", absent.UTC().Format(time.RFC3339), s.cfg.Targets.AbsentDeadline)
+			s.abandonLease(ctx, l, now, det)
+		}
+	}
+}
+
+func (s *Service) requeueGranted(ctx context.Context, granted store.Lease, detail string, unstarted bool) {
+	var queued *store.Lease
+	oldTarget := strOrEmpty(granted.TargetID)
+	_ = s.withTx(ctx, func(q *store.Queries) error {
+		l, err := q.GetLeaseForUpdate(ctx, granted.ID)
+		if err != nil || l.State != string(LeaseGranted) || l.WorkKey != nil || (unstarted && l.Detail != nil) {
+			return nil
+		}
+		l.State = string(LeaseQueued)
+		if unstarted && l.TargetID != nil {
+			avoid := *l.TargetID
+			l.AvoidTargetID = &avoid
+		}
+		l.TargetID = nil
+		l.GrantedAt = nil
+		l.Detail = &detail
+		if upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr == nil {
+			queued = &upd
+		}
+		return nil
+	})
+	if queued != nil {
+		s.events.LeaseChanged(ctx, *queued, nil)
+		if oldTarget != "" {
+			s.PushEstate(ctx, oldTarget)
+		}
+		s.RequestPass()
+	}
+}
+
+func (s *Service) failUnstarted(ctx context.Context, granted store.Lease, now time.Time, detail string) {
+	var failed *store.Lease
+	_ = s.withTx(ctx, func(q *store.Queries) error {
+		l, err := q.GetLeaseForUpdate(ctx, granted.ID)
+		if err != nil || l.State != string(LeaseGranted) || l.Detail != nil {
+			return nil
+		}
+		l.State = string(LeaseFailed)
+		l.EndedAt = &now
+		l.Detail = &detail
+		if upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr == nil {
+			failed = &upd
+		}
+		return nil
+	})
+	if failed != nil {
+		s.publishLeaseChanged(ctx, *failed)
+		if failed.TargetID != nil {
+			s.PushEstate(ctx, *failed.TargetID)
+		}
+		s.RequestPass()
+	}
+}
+
+func (s *Service) abandonLease(ctx context.Context, targetLease store.Lease, now time.Time, detail string) {
+	var settled *store.Lease
+	_ = s.withTx(ctx, func(q *store.Queries) error {
+		l, err := q.GetLeaseForUpdate(ctx, targetLease.ID)
+		if err != nil || strOrEmpty(l.TargetID) != strOrEmpty(targetLease.TargetID) {
+			return nil
+		}
+		switch LeaseState(l.State) {
+		case LeaseRunning:
+			if (l.SlotType != string(SlotCI) && l.SlotType != string(SlotRelease) && l.SlotType != string(SlotImageBuild)) || isPreparer(l) {
+				return nil
+			}
+			l.State = string(LeaseFailed)
+		case LeaseGranted:
+			if l.WorkKey == nil {
+				return nil
+			}
+			l.State = string(LeaseFailed)
+		case LeaseEnding:
+			l.State = string(LeaseEnded)
+		default:
+			return nil
+		}
+		l.EndedAt = &now
+		l.Detail = &detail
+		if upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr == nil {
+			settled = &upd
+		}
+		return nil
+	})
+	if settled != nil {
+		s.publishLeaseChanged(ctx, *settled)
+		if settled.TargetID != nil {
+			s.PushEstate(ctx, *settled.TargetID)
+		}
+		s.RequestPass()
+	}
+}
+
+// OfflineTargetsTick marks release work volumes lost and ends their leases when a target
+// has been absent past OfflineGrace (using DB-persisted target.dropped_at via Registry.AbsentSince!).
+func (s *Service) OfflineTargetsTick(ctx context.Context, now time.Time) {
+	rows, err := s.q.ListTargets(ctx)
+	if err != nil {
+		return
+	}
+	for _, t := range rows {
+		if t.MaxReleaseMemory == nil || *t.MaxReleaseMemory <= 0 {
+			continue
+		}
+		absent := s.registry.AbsentSince(ctx, t.ID)
+		if absent == nil || now.Sub(*absent) < s.cfg.Targets.OfflineGrace {
+			continue
+		}
+		detail := fmt.Sprintf("target %s offline since %s", t.Name, absent.UTC().Format(time.RFC3339))
+		var lostVols []store.WorkVolume
+		_ = s.withTx(ctx, func(q *store.Queries) error {
+			vols, verr := q.ListReleaseWorkVolumesByTargetForUpdate(ctx, t.ID)
+			if verr != nil {
+				return verr
+			}
+			for _, v := range vols {
+				if v.LostAt == nil && v.PurgeRequestedAt == nil {
+					if upd, uerr := q.UpdateWorkVolumeLost(ctx, store.UpdateWorkVolumeLostParams{
+						OwnerApp:   v.OwnerApp,
+						WorkKey:    v.WorkKey,
+						LostAt:     &now,
+						LostDetail: &detail,
+					}); uerr == nil {
+						lostVols = append(lostVols, upd)
+					}
+				}
+			}
+			return nil
+		})
+		for _, v := range lostVols {
+			wk := v.WorkKey
+			if leases, lerr := s.q.ListLiveLeasesByOwnerAndWorkKey(ctx, store.ListLiveLeasesByOwnerAndWorkKeyParams{
+				OwnerApp: v.OwnerApp,
+				WorkKey:  &wk,
+			}); lerr == nil {
+				for _, l := range leases {
+					s.endLostLease(ctx, l.ID, now, detail)
+				}
+			}
+		}
+		tid := t.ID
+		if relLeases, lerr := s.q.ListReleaseLeasesOnTargetNonPreparer(ctx, &tid); lerr == nil {
+			for _, l := range relLeases {
+				s.endLostLease(ctx, l.ID, now, detail)
+			}
+		}
+	}
+}
+
+func (s *Service) endLostLease(ctx context.Context, id string, now time.Time, detail string) {
+	var ended *store.Lease
+	_ = s.withTx(ctx, func(q *store.Queries) error {
+		l, err := q.GetLeaseForUpdate(ctx, id)
+		if err != nil || l.State == string(LeaseEnded) {
+			return nil
+		}
+		l.State = string(LeaseEnded)
+		l.EndedAt = &now
+		l.Detail = &detail
+		l.ReleaseMemoryRequested = nil
+		l.ReleaseMemoryRequestedAt = nil
+		if upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr == nil {
+			ended = &upd
+		}
+		return nil
+	})
+	if ended != nil {
+		s.publishLeaseChanged(ctx, *ended)
+	}
+}
+
+// RetentionTick deletes expired ENDED leases and ended lease_execs in bounded batches.
+func (s *Service) RetentionTick(ctx context.Context, now time.Time) {
+	leaseCutoff := now.Add(-s.cfg.Targets.LeaseRetention)
+	_, _ = s.q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{
+		EndedAt: &leaseCutoff,
+		Limit:   int32(maxInt(1, s.cfg.Targets.LeaseRetentionBatch)),
+	})
+
+	execCutoff := now.Add(-s.cfg.Targets.LeaseExecRetention)
+	if idsBatch, err := s.q.ListEndedLeaseExecIDsBatch(ctx, store.ListEndedLeaseExecIDsBatchParams{
+		EndedAt: &execCutoff,
+		Limit:   int32(maxInt(1, s.cfg.Targets.LeaseExecBatch)),
+		Column2: int64(maxInt(0, s.cfg.Targets.LeaseExecKeepPerLease)),
+	}); err == nil && len(idsBatch) > 0 {
+		_, _ = s.q.DeleteLeaseExecsByIDs(ctx, idsBatch)
+	}
+}
+
+// HealthTick runs periodic health checks against all connected targets.
+func (s *Service) HealthTick(ctx context.Context) {
+	for _, tid := range s.registry.ConnectedTargetIDs() {
+		_, _ = s.TriggerHealthCheck(ctx, tid)
+	}
+}
+
+// CommissionReconcileTick reaps orphaned IdP clients and registration tokens no longer referenced by any target row.
+func (s *Service) CommissionReconcileTick(ctx context.Context) {
+	if !s.commissioner.Enabled() {
+		return
+	}
+	rows, err := s.q.ListTargets(ctx)
+	if err != nil {
+		return
+	}
+	knownClients := map[string]bool{}
+	knownTokens := map[string]bool{}
+	for _, t := range rows {
+		if t.ClientID != nil {
+			knownClients[*t.ClientID] = true
+		}
+		if t.NodeMirrorClientID != nil {
+			knownClients[*t.NodeMirrorClientID] = true
+		}
+		if t.RegistrationTokenID != nil {
+			knownTokens[*t.RegistrationTokenID] = true
+		}
+	}
+	for _, kind := range []string{peers.RunnerKind, peers.NodeMirrorKind} {
+		if clients, ok := s.commissioner.LiveClients(ctx, kind); ok {
+			for _, c := range clients {
+				if !knownClients[c.ClientID] && !(kind == peers.NodeMirrorKind && s.commissioner.CommissioningNodeMirror(c.ContextID)) {
+					s.commissioner.DecommissionClient(ctx, c.ClientID)
+				}
+			}
+		}
+	}
+	if tokens, ok := s.commissioner.LiveTokens(ctx); ok {
+		cutoff := time.Now().UTC().Add(-2 * time.Minute)
+		for _, tok := range tokens {
+			if tok.ContextKind == peers.RegistrationKind && !knownTokens[tok.TokenID] {
+				if tok.CreatedAt == nil || tok.CreatedAt.Before(cutoff) {
+					s.commissioner.DeleteToken(ctx, tok.TokenID)
+				}
+			}
+		}
+	}
+}

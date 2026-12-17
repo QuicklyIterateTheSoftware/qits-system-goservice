@@ -1,0 +1,4754 @@
+{
+  "formatVersion": 1,
+  "provider": "qits-system",
+  "publishesRecorded": true,
+  "states": [
+    {
+      "name": "a connected target",
+      "slug": "a-connected-target",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "nodeMemoryReserve": "9g"
+          },
+          "status": 200,
+          "file": "a-connected-target/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.connectedSince",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.runnerVersion"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "requestTargetHealthCheck",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/healthcheck",
+          "status": 202,
+          "file": "a-connected-target/requestTargetHealthCheck.json",
+          "frozen": {
+            "ids": [
+              "$.requestId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "requestTargetLoginCheck",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/login-check",
+          "status": 202,
+          "file": "a-connected-target/requestTargetLoginCheck.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "startTargetSignIn",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/sign-ins",
+          "body": {
+            "harness": "claude"
+          },
+          "status": 202,
+          "file": "a-connected-target/startTargetSignIn.json",
+          "frozen": {
+            "ids": [
+              "$.signInId",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.startedAt",
+              "$.updatedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a connected target with a claude sign-in awaiting its code",
+      "slug": "a-connected-target-with-a-claude-sign-in-awaiting-its-code",
+      "params": {
+        "signInId": "00000000-0000-4000-8000-000000000003",
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "cancelTargetSignIn",
+          "method": "DELETE",
+          "path": "/system/api/targets/{targetId}/sign-ins/{signInId}",
+          "status": 202,
+          "file": "a-connected-target-with-a-claude-sign-in-awaiting-its-code/cancelTargetSignIn.json",
+          "frozen": {
+            "ids": [
+              "$.signInId",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.startedAt",
+              "$.updatedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTargetSignIn",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/sign-ins/{signInId}",
+          "status": 200,
+          "file": "a-connected-target-with-a-claude-sign-in-awaiting-its-code/getTargetSignIn.json",
+          "frozen": {
+            "ids": [
+              "$.signInId",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.startedAt",
+              "$.updatedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "submitTargetSignInCode",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/sign-ins/{signInId}/code",
+          "body": {
+            "code": "contract-code#contract"
+          },
+          "status": 202,
+          "file": "a-connected-target-with-a-claude-sign-in-awaiting-its-code/submitTargetSignInCode.json",
+          "frozen": {
+            "ids": [
+              "$.signInId",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.startedAt",
+              "$.updatedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a connected target with a lease container",
+      "slug": "a-connected-target-with-a-lease-container",
+      "params": {
+        "containerName": "qits-system-runner-lease-00000000-0000-4000-8000-000000000002-00000000",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "volumeName": "qits-system-runner-work-ws-17-00000000"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "execInTargetContainer",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/docker/containers/{containerName}/exec",
+          "body": {
+            "argv": [
+              "ls"
+            ]
+          },
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/execInTargetContainer.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "inspectTargetContainer",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/docker/containers/{containerName}",
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/inspectTargetContainer.json",
+          "frozen": {
+            "ids": [
+              "$.Config.Labels['qits.system.runner']",
+              "$.Config.Labels['qits.system.runner.lease']"
+            ],
+            "instants": [
+              "$.Created",
+              "$.State.StartedAt"
+            ],
+            "strings": [
+              "$.Name"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "inspectTargetVolume",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/docker/volumes/{volumeName}",
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/inspectTargetVolume.json",
+          "frozen": {
+            "ids": [
+              "$.Labels['qits.system.runner']"
+            ],
+            "instants": [
+              "$.CreatedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "leaseLogs",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}/logs",
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/leaseLogs.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listTargetContainers",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/docker/containers",
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/listTargetContainers.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [
+              "$[*].Labels",
+              "$[*].Names"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listTargetVolumes",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/docker/volumes",
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/listTargetVolumes.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [
+              "$[*].Labels"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "removeTargetContainer",
+          "method": "DELETE",
+          "path": "/system/api/targets/{targetId}/docker/containers/{containerName}",
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/removeTargetContainer.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [
+              "$.name",
+              "$.output"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "stopTargetContainer",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/docker/containers/{containerName}/stop",
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/stopTargetContainer.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [
+              "$.name",
+              "$.output"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "targetAudit",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/docker/audit",
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/targetAudit.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].targetId",
+              "$[*].leaseId"
+            ],
+            "instants": [
+              "$[*].at"
+            ],
+            "strings": [
+              "$[*].resource"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "targetContainerLogs",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/docker/containers/{containerName}/logs",
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/targetContainerLogs.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "targetDiskUsage",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/docker/disk-usage",
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/targetDiskUsage.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "targetVolumeSizes",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/docker/volume-sizes",
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/targetVolumeSizes.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a connected target with leases",
+      "slug": "a-connected-target-with-leases",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTargetCapacity",
+          "method": "GET",
+          "path": "/system/api/targets/capacity",
+          "query": {
+            "slotType": "WORKSPACE"
+          },
+          "status": 200,
+          "file": "a-connected-target-with-leases/getTargetCapacity.json",
+          "frozen": {
+            "ids": [
+              "$.targets[*].id"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "query": {
+            "targetId": "{targetId}"
+          },
+          "status": 200,
+          "file": "a-connected-target-with-leases/listLeases.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].targetId"
+            ],
+            "instants": [
+              "$[*].requestedAt",
+              "$[*].grantedAt",
+              "$[*].startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listTargets",
+          "method": "GET",
+          "path": "/system/api/targets",
+          "status": 200,
+          "file": "a-connected-target-with-leases/listTargets.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].login.checkedAt",
+              "$[*].connectedSince",
+              "$[*].registeredAt",
+              "$[*].lastSeenAt",
+              "$[*].lastHealthCheckAt",
+              "$[*].createdAt"
+            ],
+            "strings": [
+              "$[*].runnerVersion"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a declared target",
+      "slug": "a-declared-target",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "deleteTarget",
+          "method": "DELETE",
+          "path": "/system/api/targets/{targetId}",
+          "status": 204,
+          "file": "a-declared-target/deleteTarget.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetDeleted"
+          ]
+        },
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}",
+          "status": 200,
+          "file": "a-declared-target/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTargetHealth",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/health",
+          "status": 200,
+          "file": "a-declared-target/getTargetHealth.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.at"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "greenlightTarget",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/greenlight",
+          "status": 200,
+          "file": "a-declared-target/greenlightTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listTargets",
+          "method": "GET",
+          "path": "/system/api/targets",
+          "status": 200,
+          "file": "a-declared-target/listTargets.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].login.checkedAt",
+              "$[*].registeredAt",
+              "$[*].lastSeenAt",
+              "$[*].lastHealthCheckAt",
+              "$[*].createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "description": "the lab box, rebuilt",
+            "reservations": {
+              "desk": 0
+            }
+          },
+          "status": 200,
+          "file": "a-declared-target/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "requestTargetHealthCheck",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/healthcheck",
+          "status": 409,
+          "file": "a-declared-target/requestTargetHealthCheck.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "requestTargetLoginCheck",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/login-check",
+          "status": 409,
+          "file": "a-declared-target/requestTargetLoginCheck.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/node-mirror/reset",
+          "body": {
+            "mirror": "image"
+          },
+          "status": 400,
+          "file": "a-declared-target/resetTargetNodeMirror.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a held release work volume",
+      "slug": "a-held-release-work-volume",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-release",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "rel-rr-1"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "holdWorkVolume",
+          "method": "PUT",
+          "path": "/system/api/work-volumes/{workKey}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-held-release-work-volume/holdWorkVolume.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "purgeWorkVolume",
+          "method": "DELETE",
+          "path": "/system/api/work-volumes/{workKey}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 202,
+          "file": "a-held-release-work-volume/purgeWorkVolume.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [
+              "$.purgeRequestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a node holding no volumes",
+      "slug": "a-node-holding-no-volumes",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listNodeVolumes",
+          "method": "GET",
+          "path": "/system/api/nodes/local/volumes",
+          "status": 200,
+          "file": "a-node-holding-no-volumes/listNodeVolumes.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a node listing no networks",
+      "slug": "a-node-listing-no-networks",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listNodeNetworks",
+          "method": "GET",
+          "path": "/system/api/nodes/local/networks",
+          "status": 200,
+          "file": "a-node-listing-no-networks/listNodeNetworks.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a node running no containers",
+      "slug": "a-node-running-no-containers",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listNodeContainers",
+          "method": "GET",
+          "path": "/system/api/nodes/local/containers",
+          "query": {
+            "all": "true"
+          },
+          "status": 200,
+          "file": "a-node-running-no-containers/listNodeContainers.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a quarantined target",
+      "slug": "a-quarantined-target",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "greenlightTarget",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/greenlight",
+          "status": 200,
+          "file": "a-quarantined-target/greenlightTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listTargets",
+          "method": "GET",
+          "path": "/system/api/targets",
+          "status": 200,
+          "file": "a-quarantined-target/listTargets.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].login.checkedAt",
+              "$[*].quarantinedAt",
+              "$[*].registeredAt",
+              "$[*].lastSeenAt",
+              "$[*].lastHealthCheckAt",
+              "$[*].createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a queued agent lease",
+      "slug": "a-queued-agent-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-agents",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "00000000-0000-4000-8000-000000000003",
+        "workKey": "agent-00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "createLease",
+          "method": "POST",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "slotType": "AGENT",
+            "ownerRef": "00000000-0000-4000-8000-000000000004",
+            "workKey": "agent-00000000-0000-4000-8000-000000000004",
+            "priority": 0,
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/agent:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_lease"
+              },
+              "user": "1000",
+              "limits": {
+                "memory": "8g"
+              }
+            }
+          },
+          "status": 201,
+          "file": "a-queued-agent-lease/createLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-agent-lease/endLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.endedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-agent-lease/getLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-agent-lease/listLeases.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].ownerRef"
+            ],
+            "instants": [
+              "$[*].requestedAt"
+            ],
+            "strings": [
+              "$[*].workKey"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "replaceLeaseSpec",
+          "method": "PUT",
+          "path": "/system/api/leases/{leaseId}/spec",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/agent:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_lease"
+              },
+              "user": "1000",
+              "limits": {
+                "memory": "8g"
+              }
+            }
+          },
+          "status": 200,
+          "file": "a-queued-agent-lease/replaceLeaseSpec.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a queued desk lease",
+      "slug": "a-queued-desk-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-projects",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "00000000-0000-4000-8000-000000000003",
+        "workKey": "desk-00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "createLease",
+          "method": "POST",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "slotType": "DESK",
+            "ownerRef": "00000000-0000-4000-8000-000000000004",
+            "workKey": "desk-00000000-0000-4000-8000-000000000004",
+            "priority": 0,
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/project-agent:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_lease"
+              },
+              "user": "1000",
+              "limits": {
+                "memory": "8g"
+              }
+            }
+          },
+          "status": 201,
+          "file": "a-queued-desk-lease/createLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-desk-lease/endLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.endedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-desk-lease/getLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-desk-lease/listLeases.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].ownerRef"
+            ],
+            "instants": [
+              "$[*].requestedAt"
+            ],
+            "strings": [
+              "$[*].workKey"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "replaceLeaseSpec",
+          "method": "PUT",
+          "path": "/system/api/leases/{leaseId}/spec",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/project-agent:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_lease"
+              },
+              "user": "1000",
+              "limits": {
+                "memory": "8g"
+              }
+            }
+          },
+          "status": 200,
+          "file": "a-queued-desk-lease/replaceLeaseSpec.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a queued lease",
+      "slug": "a-queued-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-ci",
+        "leaseId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-lease/endLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.endedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-lease/getLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-lease/listLeases.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "replaceLeaseSpec",
+          "method": "PUT",
+          "path": "/system/api/leases/{leaseId}/spec",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/build-images/ci-slot:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_run"
+              },
+              "user": "1001",
+              "limits": {
+                "memory": "8g"
+              }
+            }
+          },
+          "status": 200,
+          "file": "a-queued-lease/replaceLeaseSpec.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a queued release lease",
+      "slug": "a-queued-release-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-release",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "rr-1-build",
+        "workKey": "rel-rr-1"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "createLease",
+          "method": "POST",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "slotType": "RELEASE",
+            "ownerRef": "rr-1-checkout",
+            "workKey": "rel-rr-1",
+            "priority": 0,
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/build-images/maven:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_lease"
+              },
+              "user": "1000",
+              "limits": {
+                "memory": "8g"
+              }
+            },
+            "releaseMemory": 0
+          },
+          "status": 201,
+          "file": "a-queued-release-lease/createLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-release-lease/endLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.endedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-release-lease/getLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-release-lease/listLeases.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "replaceLeaseSpec",
+          "method": "PUT",
+          "path": "/system/api/leases/{leaseId}/spec",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/build-images/maven:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_lease"
+              },
+              "user": "1000",
+              "limits": {
+                "memory": "8g"
+              }
+            }
+          },
+          "status": 200,
+          "file": "a-queued-release-lease/replaceLeaseSpec.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a queued workspace lease",
+      "slug": "a-queued-workspace-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-workspaces",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "17",
+        "workKey": "ws-17"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "createLease",
+          "method": "POST",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "slotType": "WORKSPACE",
+            "ownerRef": "18",
+            "workKey": "ws-18",
+            "priority": 0,
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/workspace:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_lease"
+              },
+              "user": "1000",
+              "limits": {
+                "memory": "8g"
+              }
+            }
+          },
+          "status": 201,
+          "file": "a-queued-workspace-lease/createLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-workspace-lease/endLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.endedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-workspace-lease/getLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-workspace-lease/listLeases.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "replaceLeaseSpec",
+          "method": "PUT",
+          "path": "/system/api/leases/{leaseId}/spec",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/workspace:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_lease"
+              },
+              "user": "1000",
+              "limits": {
+                "memory": "8g"
+              }
+            }
+          },
+          "status": 200,
+          "file": "a-queued-workspace-lease/replaceLeaseSpec.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a registered runner",
+      "slug": "a-registered-runner",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-registration",
+        "runnerId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "registerTarget",
+          "method": "POST",
+          "path": "/system/api/targets/{runnerId}/register",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "capabilities": {
+              "docker": true,
+              "arch": "amd64",
+              "os": "linux",
+              "labels": {}
+            }
+          },
+          "status": 409,
+          "file": "a-registered-runner/registerTarget.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "rotateTargetRegistrationToken",
+          "method": "POST",
+          "path": "/system/api/targets/{runnerId}/registration-token",
+          "body": {
+            "slots": 2
+          },
+          "status": 200,
+          "file": "a-registered-runner/rotateTargetRegistrationToken.json",
+          "frozen": {
+            "ids": [
+              "$.target.id"
+            ],
+            "instants": [
+              "$.target.quarantinedAt",
+              "$.target.registeredAt",
+              "$.target.createdAt"
+            ],
+            "strings": [
+              "$.installLine"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a release lease running a command",
+      "slug": "a-release-lease-running-a-command",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-release",
+        "execId": "00000000-0000-4000-8000-000000000003",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "rr-1-build",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "rel-rr-1"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "cancelLeaseExec",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/execs/{execId}/cancel",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-release-lease-running-a-command/cancelLeaseExec.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.leaseId"
+            ],
+            "instants": [
+              "$.createdAt",
+              "$.startedAt",
+              "$.endedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetExecChanged"
+          ]
+        },
+        {
+          "operationId": "getLeaseExec",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}/execs/{execId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-release-lease-running-a-command/getLeaseExec.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.leaseId"
+            ],
+            "instants": [
+              "$.createdAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "leaseExecLogPage",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}/execs/{execId}/log-page",
+          "query": {
+            "cursor": "0"
+          },
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-release-lease-running-a-command/leaseExecLogPage.json",
+          "frozen": {
+            "ids": [
+              "$.execId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeaseExecs",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}/execs",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-release-lease-running-a-command/listLeaseExecs.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].leaseId"
+            ],
+            "instants": [
+              "$[*].createdAt",
+              "$[*].startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resizeLeaseMemory",
+          "method": "PUT",
+          "path": "/system/api/leases/{leaseId}/memory",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "memoryMb": 9000
+          },
+          "status": 200,
+          "file": "a-release-lease-running-a-command/resizeLeaseMemory.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "startLeaseExec",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/execs",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "script": "mvn -B verify",
+            "env": {
+              "MAVEN_OPTS": "-Xmx2g"
+            },
+            "key": "verify-1"
+          },
+          "status": 200,
+          "file": "a-release-lease-running-a-command/startLeaseExec.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.leaseId"
+            ],
+            "instants": [
+              "$.createdAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a release lease running a command after an ended one",
+      "slug": "a-release-lease-running-a-command-after-an-ended-one",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-release",
+        "execId": "00000000-0000-4000-8000-000000000003",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "rr-1-build",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "rel-rr-1"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listLeaseExecs",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}/execs",
+          "query": {
+            "key": "verify-1"
+          },
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-release-lease-running-a-command-after-an-ended-one/listLeaseExecs.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].leaseId"
+            ],
+            "instants": [
+              "$[*].createdAt",
+              "$[*].startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a released slot image",
+      "slug": "a-released-slot-image",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listWarmImages",
+          "method": "GET",
+          "path": "/system/api/targets/warm-images",
+          "status": 200,
+          "file": "a-released-slot-image/listWarmImages.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$[*].updatedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a rotated runner",
+      "slug": "a-rotated-runner",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-registration",
+        "runnerId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "registerTarget",
+          "method": "POST",
+          "path": "/system/api/targets/{runnerId}/register",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "capabilities": {
+              "docker": true,
+              "arch": "amd64",
+              "os": "linux",
+              "labels": {}
+            }
+          },
+          "status": 200,
+          "file": "a-rotated-runner/registerTarget.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a running agent lease",
+      "slug": "a-running-agent-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-agents",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "00000000-0000-4000-8000-000000000003",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "agent-00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-agent-lease/endLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-agent-lease/getLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-agent-lease/listLeases.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].ownerRef",
+              "$[*].targetId"
+            ],
+            "instants": [
+              "$[*].requestedAt",
+              "$[*].grantedAt",
+              "$[*].startedAt"
+            ],
+            "strings": [
+              "$[*].workKey"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "refreshLease",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/refresh",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-agent-lease/refreshLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "replaceLeaseSpec",
+          "method": "PUT",
+          "path": "/system/api/leases/{leaseId}/spec",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/agent:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_lease"
+              },
+              "user": "1000",
+              "limits": {
+                "memory": "8g"
+              }
+            }
+          },
+          "status": 200,
+          "file": "a-running-agent-lease/replaceLeaseSpec.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a running CI lease",
+      "slug": "a-running-ci-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-ci",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "query": {
+            "reason": "never-dialled-back"
+          },
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-ci-lease/endLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a running desk lease",
+      "slug": "a-running-desk-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-projects",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "00000000-0000-4000-8000-000000000003",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "desk-00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-desk-lease/endLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-desk-lease/getLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-desk-lease/listLeases.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].ownerRef",
+              "$[*].targetId"
+            ],
+            "instants": [
+              "$[*].requestedAt",
+              "$[*].grantedAt",
+              "$[*].startedAt"
+            ],
+            "strings": [
+              "$[*].workKey"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "refreshLease",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/refresh",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-desk-lease/refreshLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "replaceLeaseSpec",
+          "method": "PUT",
+          "path": "/system/api/leases/{leaseId}/spec",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/project-agent:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_lease"
+              },
+              "user": "1000",
+              "limits": {
+                "memory": "8g"
+              }
+            }
+          },
+          "status": 200,
+          "file": "a-running-desk-lease/replaceLeaseSpec.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.ownerRef",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [
+              "$.workKey"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a running release lease",
+      "slug": "a-running-release-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-release",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "rr-1-build",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "rel-rr-1"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-release-lease/endLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-release-lease/getLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTargetCapacity",
+          "method": "GET",
+          "path": "/system/api/targets/capacity",
+          "query": {
+            "slotType": "RELEASE"
+          },
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-release-lease/getTargetCapacity.json",
+          "frozen": {
+            "ids": [
+              "$.targets[*].id"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-release-lease/listLeases.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].targetId"
+            ],
+            "instants": [
+              "$[*].requestedAt",
+              "$[*].grantedAt",
+              "$[*].startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "refreshLease",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/refresh",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-release-lease/refreshLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "replaceLeaseSpec",
+          "method": "PUT",
+          "path": "/system/api/leases/{leaseId}/spec",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/build-images/maven:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_lease"
+              },
+              "user": "1000",
+              "limits": {
+                "memory": "8g"
+              }
+            }
+          },
+          "status": 200,
+          "file": "a-running-release-lease/replaceLeaseSpec.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resizeLeaseMemory",
+          "method": "PUT",
+          "path": "/system/api/leases/{leaseId}/memory",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "memoryMb": 0
+          },
+          "status": 200,
+          "file": "a-running-release-lease/resizeLeaseMemory.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "startLeaseExec",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/execs",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "script": "mvn -B verify",
+            "env": {
+              "MAVEN_OPTS": "-Xmx2g"
+            },
+            "key": "verify-1"
+          },
+          "status": 201,
+          "file": "a-running-release-lease/startLeaseExec.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.leaseId"
+            ],
+            "instants": [
+              "$.createdAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a running release lease with a read-only git store",
+      "slug": "a-running-release-lease-with-a-read-only-git-store",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-release",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "rr-1-build",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "rel-rr-1"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "createLease",
+          "method": "POST",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "slotType": "RELEASE",
+            "ownerRef": "rr-1-test",
+            "workKey": "rel-rr-1",
+            "releaseMemory": 0,
+            "priority": 0,
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/build-images/maven:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_lease"
+              },
+              "user": "1000",
+              "mountPolicy": "GIT_READ_ONLY"
+            }
+          },
+          "status": 201,
+          "file": "a-running-release-lease-with-a-read-only-git-store/createLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-release-lease-with-a-read-only-git-store/getLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "startLeaseExec",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/execs",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "script": "./gradlew build",
+            "env": {
+              "QITS_TOKEN": "qits_tok_step"
+            },
+            "secretFiles": true
+          },
+          "status": 201,
+          "file": "a-running-release-lease-with-a-read-only-git-store/startLeaseExec.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.leaseId"
+            ],
+            "instants": [
+              "$.createdAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a running workspace lease",
+      "slug": "a-running-workspace-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-workspaces",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "17",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "ws-17"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-workspace-lease/endLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-workspace-lease/getLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-workspace-lease/listLeases.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].targetId"
+            ],
+            "instants": [
+              "$[*].requestedAt",
+              "$[*].grantedAt",
+              "$[*].startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "refreshLease",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/refresh",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-workspace-lease/refreshLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "replaceLeaseSpec",
+          "method": "PUT",
+          "path": "/system/api/leases/{leaseId}/spec",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/workspace:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_lease"
+              },
+              "user": "1000",
+              "limits": {
+                "memory": "8g"
+              }
+            }
+          },
+          "status": 200,
+          "file": "a-running-workspace-lease/replaceLeaseSpec.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a single-node swarm",
+      "slug": "a-single-node-swarm",
+      "params": {
+        "configId": "qits-edge-vhosts",
+        "containerId": "dev-qits-ci.1.k4g0nn1ld7o272jl7fciatg6m",
+        "nodeId": "iwbwrdui2z0n62kqcjfo1erwh",
+        "serviceId": "dev-qits-artifacts"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getContainerLogs",
+          "method": "GET",
+          "path": "/system/api/nodes/local/containers/dev-qits-ci.1.k4g0nn1ld7o272jl7fciatg6m/logs",
+          "query": {
+            "tail": "200"
+          },
+          "status": 200,
+          "file": "a-single-node-swarm/getContainerLogs.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getNodeContainer",
+          "method": "GET",
+          "path": "/system/api/nodes/local/containers/dev-qits-ci.1.k4g0nn1ld7o272jl7fciatg6m",
+          "status": 200,
+          "file": "a-single-node-swarm/getNodeContainer.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getOverview",
+          "method": "GET",
+          "path": "/system/api/overview",
+          "status": 200,
+          "file": "a-single-node-swarm/getOverview.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getSwarmConfig",
+          "method": "GET",
+          "path": "/system/api/swarm/configs/qits-edge-vhosts",
+          "status": 200,
+          "file": "a-single-node-swarm/getSwarmConfig.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getSwarmNode",
+          "method": "GET",
+          "path": "/system/api/swarm/nodes/iwbwrdui2z0n62kqcjfo1erwh",
+          "status": 200,
+          "file": "a-single-node-swarm/getSwarmNode.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getSwarmService",
+          "method": "GET",
+          "path": "/system/api/swarm/services/dev-qits-artifacts",
+          "status": 200,
+          "file": "a-single-node-swarm/getSwarmService.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listNodeContainers",
+          "method": "GET",
+          "path": "/system/api/nodes/local/containers",
+          "query": {
+            "all": "true"
+          },
+          "status": 200,
+          "file": "a-single-node-swarm/listNodeContainers.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listNodeImages",
+          "method": "GET",
+          "path": "/system/api/nodes/local/images",
+          "status": 200,
+          "file": "a-single-node-swarm/listNodeImages.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listNodeNetworks",
+          "method": "GET",
+          "path": "/system/api/nodes/local/networks",
+          "status": 200,
+          "file": "a-single-node-swarm/listNodeNetworks.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listNodeVolumes",
+          "method": "GET",
+          "path": "/system/api/nodes/local/volumes",
+          "status": 200,
+          "file": "a-single-node-swarm/listNodeVolumes.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listSwarmConfigs",
+          "method": "GET",
+          "path": "/system/api/swarm/configs",
+          "status": 200,
+          "file": "a-single-node-swarm/listSwarmConfigs.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listSwarmNodeTasks",
+          "method": "GET",
+          "path": "/system/api/swarm/nodes/iwbwrdui2z0n62kqcjfo1erwh/tasks",
+          "status": 200,
+          "file": "a-single-node-swarm/listSwarmNodeTasks.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listSwarmNodes",
+          "method": "GET",
+          "path": "/system/api/swarm/nodes",
+          "status": 200,
+          "file": "a-single-node-swarm/listSwarmNodes.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listSwarmSecrets",
+          "method": "GET",
+          "path": "/system/api/swarm/secrets",
+          "status": 200,
+          "file": "a-single-node-swarm/listSwarmSecrets.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listSwarmServices",
+          "method": "GET",
+          "path": "/system/api/swarm/services",
+          "status": 200,
+          "file": "a-single-node-swarm/listSwarmServices.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a standing release preparer",
+      "slug": "a-standing-release-preparer",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-release",
+        "leaseId": "00000000-0000-4000-8000-000000000003",
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "deleteReleasePreparer",
+          "method": "DELETE",
+          "path": "/system/api/release-preparer",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-standing-release-preparer/deleteReleasePreparer.json",
+          "frozen": {
+            "ids": [
+              "$.leases[*].id",
+              "$.leases[*].pinTargetId",
+              "$.leases[*].targetId"
+            ],
+            "instants": [
+              "$.leases[*].requestedAt",
+              "$.leases[*].grantedAt",
+              "$.leases[*].startedAt"
+            ],
+            "strings": [
+              "$.leases[*].ownerRef"
+            ],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "getReleasePreparer",
+          "method": "GET",
+          "path": "/system/api/release-preparer",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-standing-release-preparer/getReleasePreparer.json",
+          "frozen": {
+            "ids": [
+              "$.leases[*].id",
+              "$.leases[*].pinTargetId",
+              "$.leases[*].targetId"
+            ],
+            "instants": [
+              "$.updatedAt",
+              "$.leases[*].requestedAt",
+              "$.leases[*].grantedAt",
+              "$.leases[*].startedAt"
+            ],
+            "strings": [
+              "$.leases[*].ownerRef"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "putReleasePreparer",
+          "method": "PUT",
+          "path": "/system/api/release-preparer",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/build-images/maven:2026.1",
+              "user": "1000",
+              "env": {
+                "QITS_TOKEN": "qits_tok_preparer"
+              }
+            }
+          },
+          "status": 200,
+          "file": "a-standing-release-preparer/putReleasePreparer.json",
+          "frozen": {
+            "ids": [
+              "$.leases[*].id",
+              "$.leases[*].pinTargetId",
+              "$.leases[*].targetId"
+            ],
+            "instants": [
+              "$.updatedAt",
+              "$.leases[*].requestedAt",
+              "$.leases[*].grantedAt",
+              "$.leases[*].startedAt"
+            ],
+            "strings": [
+              "$.leases[*].ownerRef"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a stopped container",
+      "slug": "a-stopped-container",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "openTerminal",
+          "method": "POST",
+          "path": "/system/api/terminals",
+          "body": {
+            "kind": "EXEC",
+            "container": "aa11bb22cc33dd44ee55ff6677889900aabbccddeeff00112233445566778899",
+            "shell": "sh"
+          },
+          "status": 409,
+          "file": "a-stopped-container/openTerminal.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a swarm config holding binary data",
+      "slug": "a-swarm-config-holding-binary-data",
+      "params": {
+        "configId": "qits-binary-config"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getSwarmConfig",
+          "method": "GET",
+          "path": "/system/api/swarm/configs/{configId}",
+          "status": 200,
+          "file": "a-swarm-config-holding-binary-data/getSwarmConfig.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a swarm config holding no data",
+      "slug": "a-swarm-config-holding-no-data",
+      "params": {
+        "configId": "qits-empty-config"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getSwarmConfig",
+          "method": "GET",
+          "path": "/system/api/swarm/configs/{configId}",
+          "status": 200,
+          "file": "a-swarm-config-holding-no-data/getSwarmConfig.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a swarm holding no configs",
+      "slug": "a-swarm-holding-no-configs",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listSwarmConfigs",
+          "method": "GET",
+          "path": "/system/api/swarm/configs",
+          "status": 200,
+          "file": "a-swarm-holding-no-configs/listSwarmConfigs.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a swarm holding no secrets",
+      "slug": "a-swarm-holding-no-secrets",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listSwarmSecrets",
+          "method": "GET",
+          "path": "/system/api/swarm/secrets",
+          "status": 200,
+          "file": "a-swarm-holding-no-secrets/listSwarmSecrets.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a swarm listing no nodes",
+      "slug": "a-swarm-listing-no-nodes",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listSwarmNodes",
+          "method": "GET",
+          "path": "/system/api/swarm/nodes",
+          "status": 200,
+          "file": "a-swarm-listing-no-nodes/listSwarmNodes.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a swarm node holding no images",
+      "slug": "a-swarm-node-holding-no-images",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listNodeImages",
+          "method": "GET",
+          "path": "/system/api/nodes/local/images",
+          "status": 200,
+          "file": "a-swarm-node-holding-no-images/listNodeImages.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a swarm node running no tasks",
+      "slug": "a-swarm-node-running-no-tasks",
+      "params": {
+        "nodeId": "iwbwrdui2z0n62kqcjfo1erwh"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getSwarmNode",
+          "method": "GET",
+          "path": "/system/api/swarm/nodes/{nodeId}",
+          "status": 200,
+          "file": "a-swarm-node-running-no-tasks/getSwarmNode.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listSwarmNodeTasks",
+          "method": "GET",
+          "path": "/system/api/swarm/nodes/{nodeId}/tasks",
+          "status": 200,
+          "file": "a-swarm-node-running-no-tasks/listSwarmNodeTasks.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a swarm node this service cannot reach",
+      "slug": "a-swarm-node-this-service-cannot-reach",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listNodeContainers",
+          "method": "GET",
+          "path": "/system/api/nodes/no-such-node/containers",
+          "query": {
+            "all": "true"
+          },
+          "status": 409,
+          "file": "a-swarm-node-this-service-cannot-reach/listNodeContainers.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listNodeImages",
+          "method": "GET",
+          "path": "/system/api/nodes/no-such-node/images",
+          "status": 409,
+          "file": "a-swarm-node-this-service-cannot-reach/listNodeImages.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listNodeNetworks",
+          "method": "GET",
+          "path": "/system/api/nodes/no-such-node/networks",
+          "status": 409,
+          "file": "a-swarm-node-this-service-cannot-reach/listNodeNetworks.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listNodeVolumes",
+          "method": "GET",
+          "path": "/system/api/nodes/no-such-node/volumes",
+          "status": 409,
+          "file": "a-swarm-node-this-service-cannot-reach/listNodeVolumes.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a swarm running no services",
+      "slug": "a-swarm-running-no-services",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listSwarmServices",
+          "method": "GET",
+          "path": "/system/api/swarm/services",
+          "status": 200,
+          "file": "a-swarm-running-no-services/listSwarmServices.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a swarm service with no tasks",
+      "slug": "a-swarm-service-with-no-tasks",
+      "params": {
+        "serviceId": "dev-qits-idle"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getSwarmService",
+          "method": "GET",
+          "path": "/system/api/swarm/services/{serviceId}",
+          "status": 200,
+          "file": "a-swarm-service-with-no-tasks/getSwarmService.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target keeping a node mirror",
+      "slug": "a-target-keeping-a-node-mirror",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}",
+          "status": 200,
+          "file": "a-target-keeping-a-node-mirror/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "gitMirror": false
+          },
+          "status": 200,
+          "file": "a-target-keeping-a-node-mirror/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/node-mirror/reset",
+          "body": {
+            "mirror": "git"
+          },
+          "status": 202,
+          "file": "a-target-keeping-a-node-mirror/resetTargetNodeMirror.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt",
+              "$.mirrorResets.git.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target keeping an artifacts mirror",
+      "slug": "a-target-keeping-an-artifacts-mirror",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}",
+          "status": 200,
+          "file": "a-target-keeping-an-artifacts-mirror/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "artifactsMirror": false
+          },
+          "status": 200,
+          "file": "a-target-keeping-an-artifacts-mirror/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/node-mirror/reset",
+          "body": {
+            "mirror": "artifacts"
+          },
+          "status": 202,
+          "file": "a-target-keeping-an-artifacts-mirror/resetTargetNodeMirror.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt",
+              "$.mirrorResets.artifacts.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target keeping an image mirror",
+      "slug": "a-target-keeping-an-image-mirror",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}",
+          "status": 200,
+          "file": "a-target-keeping-an-image-mirror/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "imageMirror": false
+          },
+          "status": 200,
+          "file": "a-target-keeping-an-image-mirror/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/node-mirror/reset",
+          "body": {
+            "mirror": "images"
+          },
+          "status": 202,
+          "file": "a-target-keeping-an-image-mirror/resetTargetNodeMirror.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt",
+              "$.mirrorResets.images.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target offering release memory",
+      "slug": "a-target-offering-release-memory",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-release",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "rel-rr-1"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "holdWorkVolume",
+          "method": "PUT",
+          "path": "/system/api/work-volumes/{workKey}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 201,
+          "file": "a-target-offering-release-memory/holdWorkVolume.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "releaseMemory": null
+          },
+          "status": 200,
+          "file": "a-target-offering-release-memory/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.connectedSince",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.runnerVersion"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target reporting its usage",
+      "slug": "a-target-reporting-its-usage",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTargetsUsage",
+          "method": "GET",
+          "path": "/system/api/targets/usage",
+          "status": 200,
+          "file": "a-target-reporting-its-usage/getTargetsUsage.json",
+          "frozen": {
+            "ids": [
+              "$.targets[*].id"
+            ],
+            "instants": [
+              "$.targets[*].sampledAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target sized by its memory",
+      "slug": "a-target-sized-by-its-memory",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}",
+          "status": 200,
+          "file": "a-target-sized-by-its-memory/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "slots": 2
+          },
+          "status": 200,
+          "file": "a-target-sized-by-its-memory/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "recalculateTargetSlots",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/slots/recalculate",
+          "status": 200,
+          "file": "a-target-sized-by-its-memory/recalculateTargetSlots.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target with a release lease",
+      "slug": "a-target-with-a-release-lease",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}",
+          "status": 200,
+          "file": "a-target-with-a-release-lease/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.connectedSince",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.runnerVersion"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTargetCapacity",
+          "method": "GET",
+          "path": "/system/api/targets/capacity",
+          "query": {
+            "slotType": "RELEASE"
+          },
+          "status": 200,
+          "file": "a-target-with-a-release-lease/getTargetCapacity.json",
+          "frozen": {
+            "ids": [
+              "$.targets[*].id"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "query": {
+            "targetId": "{targetId}"
+          },
+          "status": 200,
+          "file": "a-target-with-a-release-lease/listLeases.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].targetId"
+            ],
+            "instants": [
+              "$[*].requestedAt",
+              "$[*].grantedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listTargets",
+          "method": "GET",
+          "path": "/system/api/targets",
+          "status": 200,
+          "file": "a-target-with-a-release-lease/listTargets.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].connectedSince",
+              "$[*].registeredAt",
+              "$[*].lastSeenAt",
+              "$[*].createdAt"
+            ],
+            "strings": [
+              "$[*].runnerVersion"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "releaseMemory": 9000
+          },
+          "status": 200,
+          "file": "a-target-with-a-release-lease/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.connectedSince",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.runnerVersion"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target with a slots setting",
+      "slug": "a-target-with-a-slots-setting",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "slots": null
+          },
+          "status": 200,
+          "file": "a-target-with-a-slots-setting/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target with its own memory reserve",
+      "slug": "a-target-with-its-own-memory-reserve",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listTargets",
+          "method": "GET",
+          "path": "/system/api/targets",
+          "status": 200,
+          "file": "a-target-with-its-own-memory-reserve/listTargets.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].login.checkedAt",
+              "$[*].registeredAt",
+              "$[*].lastSeenAt",
+              "$[*].lastHealthCheckAt",
+              "$[*].createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "nodeMemoryReserve": null
+          },
+          "status": 200,
+          "file": "a-target-with-its-own-memory-reserve/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target with little memory",
+      "slug": "a-target-with-little-memory",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "releaseMemory": 8000
+          },
+          "status": 400,
+          "file": "a-target-with-little-memory/patchTarget.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target without a node mirror",
+      "slug": "a-target-without-a-node-mirror",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "gitMirror": true
+          },
+          "status": 200,
+          "file": "a-target-without-a-node-mirror/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/node-mirror/reset",
+          "body": {
+            "mirror": "git"
+          },
+          "status": 202,
+          "file": "a-target-without-a-node-mirror/resetTargetNodeMirror.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt",
+              "$.mirrorResets.git.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target without an artifacts mirror",
+      "slug": "a-target-without-an-artifacts-mirror",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "artifactsMirror": true
+          },
+          "status": 200,
+          "file": "a-target-without-an-artifacts-mirror/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/node-mirror/reset",
+          "body": {
+            "mirror": "artifacts"
+          },
+          "status": 202,
+          "file": "a-target-without-an-artifacts-mirror/resetTargetNodeMirror.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt",
+              "$.mirrorResets.artifacts.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target without an image mirror",
+      "slug": "a-target-without-an-image-mirror",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "imageMirror": true
+          },
+          "status": 200,
+          "file": "a-target-without-an-image-mirror/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/node-mirror/reset",
+          "body": {
+            "mirror": "images"
+          },
+          "status": 202,
+          "file": "a-target-without-an-image-mirror/resetTargetNodeMirror.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt",
+              "$.mirrorResets.images.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an exited release lease",
+      "slug": "an-exited-release-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-release",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "rr-1-build",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "rel-rr-1"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "an-exited-release-lease/endLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt",
+              "$.endedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "an-exited-release-lease/getLease.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt",
+              "$.endedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "leaseLogPage",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}/log-page",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "an-exited-release-lease/leaseLogPage.json",
+          "frozen": {
+            "ids": [
+              "$.leaseId"
+            ],
+            "instants": [
+              "$.next"
+            ],
+            "strings": [
+              "$.text",
+              "$.cursor"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an open exec terminal",
+      "slug": "an-open-exec-terminal",
+      "params": {
+        "terminalId": "00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "closeTerminal",
+          "method": "DELETE",
+          "path": "/system/api/terminals/{terminalId}",
+          "status": 204,
+          "file": "an-open-exec-terminal/closeTerminal.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTerminal",
+          "method": "GET",
+          "path": "/system/api/terminals/{terminalId}",
+          "status": 200,
+          "file": "an-open-exec-terminal/getTerminal.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.socketPath"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listTerminals",
+          "method": "GET",
+          "path": "/system/api/terminals",
+          "status": 200,
+          "file": "an-open-exec-terminal/listTerminals.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].createdAt"
+            ],
+            "strings": [
+              "$[*].socketPath"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an unregistered runner",
+      "slug": "an-unregistered-runner",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-registration",
+        "runnerId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "registerTarget",
+          "method": "POST",
+          "path": "/system/api/targets/{runnerId}/register",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "capabilities": {
+              "docker": true,
+              "arch": "amd64",
+              "os": "linux",
+              "labels": {}
+            }
+          },
+          "status": 200,
+          "file": "an-unregistered-runner/registerTarget.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "rotateTargetRegistrationToken",
+          "method": "POST",
+          "path": "/system/api/targets/{runnerId}/registration-token",
+          "status": 200,
+          "file": "an-unregistered-runner/rotateTargetRegistrationToken.json",
+          "frozen": {
+            "ids": [
+              "$.target.id"
+            ],
+            "instants": [
+              "$.target.quarantinedAt",
+              "$.target.createdAt"
+            ],
+            "strings": [
+              "$.installLine"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an unused agent work volume",
+      "slug": "an-unused-agent-work-volume",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-agents",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerApp": "qits-agents",
+        "ownerRef": "00000000-0000-4000-8000-000000000003",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "agent-00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listWorkVolumes",
+          "method": "GET",
+          "path": "/system/api/work-volumes",
+          "status": 200,
+          "file": "an-unused-agent-work-volume/listWorkVolumes.json",
+          "frozen": {
+            "ids": [
+              "$[*].targetId"
+            ],
+            "instants": [],
+            "strings": [
+              "$[*].workKey",
+              "$[*].volumeName"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "purgeWorkVolume",
+          "method": "DELETE",
+          "path": "/system/api/work-volumes/{workKey}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 202,
+          "file": "an-unused-agent-work-volume/purgeWorkVolume.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [
+              "$.purgeRequestedAt"
+            ],
+            "strings": [
+              "$.workKey",
+              "$.volumeName"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "purgeWorkVolumeAsOperator",
+          "method": "DELETE",
+          "path": "/system/api/work-volumes/{ownerApp}/{workKey}",
+          "status": 202,
+          "file": "an-unused-agent-work-volume/purgeWorkVolumeAsOperator.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [
+              "$.purgeRequestedAt"
+            ],
+            "strings": [
+              "$.workKey",
+              "$.volumeName"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an unused desk work volume",
+      "slug": "an-unused-desk-work-volume",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-projects",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "00000000-0000-4000-8000-000000000003",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "desk-00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "purgeWorkVolume",
+          "method": "DELETE",
+          "path": "/system/api/work-volumes/{workKey}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 202,
+          "file": "an-unused-desk-work-volume/purgeWorkVolume.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [
+              "$.purgeRequestedAt"
+            ],
+            "strings": [
+              "$.workKey",
+              "$.volumeName"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an unused work volume",
+      "slug": "an-unused-work-volume",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-workspaces",
+        "workKey": "ws-17"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "purgeWorkVolume",
+          "method": "DELETE",
+          "path": "/system/api/work-volumes/{workKey}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 202,
+          "file": "an-unused-work-volume/purgeWorkVolume.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [
+              "$.purgeRequestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an unused workspace work volume",
+      "slug": "an-unused-workspace-work-volume",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-workspaces",
+        "leaseId": "00000000-0000-4000-8000-000000000002",
+        "ownerRef": "17",
+        "targetId": "00000000-0000-4000-8000-000000000001",
+        "workKey": "ws-17"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "purgeWorkVolume",
+          "method": "DELETE",
+          "path": "/system/api/work-volumes/{workKey}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 202,
+          "file": "an-unused-workspace-work-volume/purgeWorkVolume.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [
+              "$.purgeRequestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "no such swarm config",
+      "slug": "no-such-swarm-config",
+      "params": {
+        "configId": "no-such-config"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getSwarmConfig",
+          "method": "GET",
+          "path": "/system/api/swarm/configs/{configId}",
+          "status": 404,
+          "file": "no-such-swarm-config/getSwarmConfig.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "no such swarm node",
+      "slug": "no-such-swarm-node",
+      "params": {
+        "nodeId": "no-such-node"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getSwarmNode",
+          "method": "GET",
+          "path": "/system/api/swarm/nodes/{nodeId}",
+          "status": 404,
+          "file": "no-such-swarm-node/getSwarmNode.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listSwarmNodeTasks",
+          "method": "GET",
+          "path": "/system/api/swarm/nodes/{nodeId}/tasks",
+          "status": 404,
+          "file": "no-such-swarm-node/listSwarmNodeTasks.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "no such swarm service",
+      "slug": "no-such-swarm-service",
+      "params": {
+        "serviceId": "no-such-service"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getSwarmService",
+          "method": "GET",
+          "path": "/system/api/swarm/services/{serviceId}",
+          "status": 404,
+          "file": "no-such-swarm-service/getSwarmService.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "no target",
+      "slug": "no-target",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-ci"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "createLease",
+          "method": "POST",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "slotType": "CI",
+            "ownerRef": "run-1",
+            "priority": 0,
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/build-images/ci-slot:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_run"
+              },
+              "user": "1001",
+              "limits": {
+                "memory": "4g",
+                "pidsLimit": 4096
+              }
+            }
+          },
+          "status": 201,
+          "file": "no-target/createLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "createTarget",
+          "method": "POST",
+          "path": "/system/api/targets",
+          "body": {
+            "name": "lab",
+            "description": "the lab box",
+            "reservations": {
+              "ci": 2,
+              "workspace": 2,
+              "desk": 1
+            }
+          },
+          "status": 201,
+          "file": "no-target/createTarget.json",
+          "frozen": {
+            "ids": [
+              "$.target.id"
+            ],
+            "instants": [
+              "$.target.quarantinedAt",
+              "$.target.createdAt"
+            ],
+            "strings": [
+              "$.installLine"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTargetInstallScript",
+          "method": "GET",
+          "path": "/system/api/targets/install.sh",
+          "status": 200,
+          "file": "no-target/getTargetInstallScript.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [
+              "$"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listTargets",
+          "method": "GET",
+          "path": "/system/api/targets",
+          "status": 200,
+          "file": "no-target/listTargets.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "no terminal",
+      "slug": "no-terminal",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTerminal",
+          "method": "GET",
+          "path": "/system/api/terminals/00000000-0000-4000-8000-000000000003",
+          "status": 404,
+          "file": "no-terminal/getTerminal.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [
+              "$.message"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "openTerminal",
+          "method": "POST",
+          "path": "/system/api/terminals",
+          "body": {
+            "kind": "EXEC",
+            "container": "dev-qits-ci.1.k4g0nn1ld7o272jl7fciatg6m",
+            "shell": "sh"
+          },
+          "status": 201,
+          "file": "no-terminal/openTerminal.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.socketPath"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "target 00000000-0000-4000-8000-000000000001 has registration subject contract-registration-subject",
+      "slug": "target-00000000-0000-4000-8000-000000000001-has-registration-subject-contract-registration-subject",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-network-access",
+        "subject": "contract-registration-subject",
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "checkTargetRegistration",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/registration-check",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "subject": "{subject}"
+          },
+          "status": 200,
+          "file": "target-00000000-0000-4000-8000-000000000001-has-registration-subject-contract-registration-subject/checkTargetRegistration.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    }
+  ]
+}

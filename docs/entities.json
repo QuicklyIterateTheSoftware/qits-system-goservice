@@ -1,0 +1,803 @@
+{
+  "formatVersion": 2,
+  "application": "qits-system-goservice",
+  "entities": [
+    {
+      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.Lease",
+      "table": "lease",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "createLease",
+          "method": "POST",
+          "path": "/system/api/leases",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "deleteReleasePreparer",
+          "method": "DELETE",
+          "path": "/system/api/release-preparer",
+          "dto": "ReleasePreparer",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{id}",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "execInTargetContainer",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/docker/containers/{name}/exec",
+          "dto": "DockerExecResult",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{id}",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getReleasePreparer",
+          "method": "GET",
+          "path": "/system/api/release-preparer",
+          "dto": "ReleasePreparer",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getTargetCapacity",
+          "method": "GET",
+          "path": "/system/api/targets/capacity",
+          "dto": "TargetCapacity",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getTargetsUsage",
+          "method": "GET",
+          "path": "/system/api/targets/usage",
+          "dto": "TargetsUsage",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "leaseExecLogPage",
+          "method": "GET",
+          "path": "/system/api/leases/{id}/execs/{execId}/log-page",
+          "dto": "LeaseExecLogPage",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "leaseLogPage",
+          "method": "GET",
+          "path": "/system/api/leases/{id}/log-page",
+          "dto": "LeaseLogPage",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "leaseLogs",
+          "method": "GET",
+          "path": "/system/api/leases/{id}/logs",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "putReleasePreparer",
+          "method": "PUT",
+          "path": "/system/api/release-preparer",
+          "dto": "ReleasePreparer",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "refreshLease",
+          "method": "POST",
+          "path": "/system/api/leases/{id}/refresh",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "removeTargetContainer",
+          "method": "DELETE",
+          "path": "/system/api/targets/{id}/docker/containers/{name}",
+          "dto": "DockerDone",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "replaceLeaseSpec",
+          "method": "PUT",
+          "path": "/system/api/leases/{id}/spec",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "resizeLeaseMemory",
+          "method": "PUT",
+          "path": "/system/api/leases/{id}/memory",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "setLeasePriority",
+          "method": "PUT",
+          "path": "/system/api/leases/{id}/priority",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "startLeaseExec",
+          "method": "POST",
+          "path": "/system/api/leases/{id}/execs",
+          "dto": "LeaseExec",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "stopTargetContainer",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/docker/containers/{name}/stop",
+          "dto": "DockerDone",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "targetContainerLogs",
+          "method": "GET",
+          "path": "/system/api/targets/{id}/docker/containers/{name}/logs",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "targetDiskUsage",
+          "method": "GET",
+          "path": "/system/api/targets/{id}/docker/disk-usage",
+          "dto": "JsonNode",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "targetVolumeSizes",
+          "method": "GET",
+          "path": "/system/api/targets/{id}/docker/volume-sizes",
+          "dto": "JsonNode",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.LeaseExec",
+      "table": "lease_exec",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "cancelLeaseExec",
+          "method": "POST",
+          "path": "/system/api/leases/{id}/execs/{execId}/cancel",
+          "dto": "LeaseExec",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getLeaseExec",
+          "method": "GET",
+          "path": "/system/api/leases/{id}/execs/{execId}",
+          "dto": "LeaseExec",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "leaseExecLogPage",
+          "method": "GET",
+          "path": "/system/api/leases/{id}/execs/{execId}/log-page",
+          "dto": "LeaseExecLogPage",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listLeaseExecs",
+          "method": "GET",
+          "path": "/system/api/leases/{id}/execs",
+          "dto": "LeaseExec",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "startLeaseExec",
+          "method": "POST",
+          "path": "/system/api/leases/{id}/execs",
+          "dto": "LeaseExec",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.LoginIssue",
+      "table": "login_issue",
+      "marking": "technical",
+      "reason": "Once-per-case ledger of the sign-in issues this service filed at qits-projects; the issue itself is what a person reads, and the row only tells a pass whether one is open.",
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": []
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.LoginIssueSighting",
+      "table": "login_issue_sighting",
+      "marking": "technical",
+      "reason": "Restart-durable first-sighting timestamps for absent harness logins so the login-issues.confirm window survives service restarts without resetting (qits-4040).",
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": []
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.LostWorkVolume",
+      "table": "lost_work_volume",
+      "marking": "technical",
+      "reason": "Tombstone of a volume left on an offline node: the node's estate reads it as a purge, and the work volume a person reads is the work_volume row.",
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": []
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.ReleasePreparer",
+      "table": "release_preparer",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "createLease",
+          "method": "POST",
+          "path": "/system/api/leases",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "deleteReleasePreparer",
+          "method": "DELETE",
+          "path": "/system/api/release-preparer",
+          "dto": "ReleasePreparer",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{id}",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{id}",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getReleasePreparer",
+          "method": "GET",
+          "path": "/system/api/release-preparer",
+          "dto": "ReleasePreparer",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "putReleasePreparer",
+          "method": "PUT",
+          "path": "/system/api/release-preparer",
+          "dto": "ReleasePreparer",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "refreshLease",
+          "method": "POST",
+          "path": "/system/api/leases/{id}/refresh",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "replaceLeaseSpec",
+          "method": "PUT",
+          "path": "/system/api/leases/{id}/spec",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "resizeLeaseMemory",
+          "method": "PUT",
+          "path": "/system/api/leases/{id}/memory",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "setLeasePriority",
+          "method": "PUT",
+          "path": "/system/api/leases/{id}/priority",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.ReleaseRequestPeak",
+      "table": "release_request_peak",
+      "marking": "technical",
+      "reason": "History placement reads to size a release request; the request itself is qits-release's, and its live volume is the work_volume row.",
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": []
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.Target",
+      "table": "target",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "cancelTargetSignIn",
+          "method": "DELETE",
+          "path": "/system/api/targets/{id}/sign-ins/{signInId}",
+          "dto": "TargetSignIn",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "checkTargetRegistration",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/registration-check",
+          "dto": "TargetRegistrationCheck",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "createLease",
+          "method": "POST",
+          "path": "/system/api/leases",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "createTarget",
+          "method": "POST",
+          "path": "/system/api/targets",
+          "dto": "TargetRegistration",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "deleteReleasePreparer",
+          "method": "DELETE",
+          "path": "/system/api/release-preparer",
+          "dto": "ReleasePreparer",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{id}",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "execInTargetContainer",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/docker/containers/{name}/exec",
+          "dto": "DockerExecResult",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{id}",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getReleasePreparer",
+          "method": "GET",
+          "path": "/system/api/release-preparer",
+          "dto": "ReleasePreparer",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{id}",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getTargetCapacity",
+          "method": "GET",
+          "path": "/system/api/targets/capacity",
+          "dto": "TargetCapacity",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getTargetSignIn",
+          "method": "GET",
+          "path": "/system/api/targets/{id}/sign-ins/{signInId}",
+          "dto": "TargetSignIn",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getTargetsUsage",
+          "method": "GET",
+          "path": "/system/api/targets/usage",
+          "dto": "TargetsUsage",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "greenlightTarget",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/greenlight",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "leaseLogPage",
+          "method": "GET",
+          "path": "/system/api/leases/{id}/log-page",
+          "dto": "LeaseLogPage",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "leaseLogs",
+          "method": "GET",
+          "path": "/system/api/leases/{id}/logs",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "listTargets",
+          "method": "GET",
+          "path": "/system/api/targets",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{id}",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "putReleasePreparer",
+          "method": "PUT",
+          "path": "/system/api/release-preparer",
+          "dto": "ReleasePreparer",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "recalculateTargetSlots",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/slots/recalculate",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "refreshLease",
+          "method": "POST",
+          "path": "/system/api/leases/{id}/refresh",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "registerTarget",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/register",
+          "dto": "TargetRegistered",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "removeTargetContainer",
+          "method": "DELETE",
+          "path": "/system/api/targets/{id}/docker/containers/{name}",
+          "dto": "DockerDone",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "replaceLeaseSpec",
+          "method": "PUT",
+          "path": "/system/api/leases/{id}/spec",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "requestTargetHealthCheck",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/healthcheck",
+          "dto": "TargetHealthCheckRequested",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/node-mirror/reset",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "resizeLeaseMemory",
+          "method": "PUT",
+          "path": "/system/api/leases/{id}/memory",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "rotateTargetRegistrationToken",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/registration-token",
+          "dto": "TargetRegistration",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "setLeasePriority",
+          "method": "PUT",
+          "path": "/system/api/leases/{id}/priority",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "startLeaseExec",
+          "method": "POST",
+          "path": "/system/api/leases/{id}/execs",
+          "dto": "LeaseExec",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "startTargetSignIn",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/sign-ins",
+          "dto": "TargetSignIn",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "stopTargetContainer",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/docker/containers/{name}/stop",
+          "dto": "DockerDone",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "submitTargetSignInCode",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/sign-ins/{signInId}/code",
+          "dto": "TargetSignIn",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "targetAudit",
+          "method": "GET",
+          "path": "/system/api/targets/{id}/docker/audit",
+          "dto": "TargetAuditRow",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "targetContainerLogs",
+          "method": "GET",
+          "path": "/system/api/targets/{id}/docker/containers/{name}/logs",
+          "dto": null,
+          "kind": null,
+          "cardinality": "single"
+        },
+        {
+          "operationId": "targetDiskUsage",
+          "method": "GET",
+          "path": "/system/api/targets/{id}/docker/disk-usage",
+          "dto": "JsonNode",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "targetVolumeSizes",
+          "method": "GET",
+          "path": "/system/api/targets/{id}/docker/volume-sizes",
+          "dto": "JsonNode",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.TargetAudit",
+      "table": "target_audit",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "targetAudit",
+          "method": "GET",
+          "path": "/system/api/targets/{id}/docker/audit",
+          "dto": "TargetAuditRow",
+          "kind": "schema",
+          "cardinality": "list"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.WarmImage",
+      "table": "warm_image",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "listWarmImages",
+          "method": "GET",
+          "path": "/system/api/targets/warm-images",
+          "dto": "WarmImage",
+          "kind": "schema",
+          "cardinality": "list"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.WorkVolume",
+      "table": "work_volume",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "getTargetCapacity",
+          "method": "GET",
+          "path": "/system/api/targets/capacity",
+          "dto": "TargetCapacity",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getTargetsUsage",
+          "method": "GET",
+          "path": "/system/api/targets/usage",
+          "dto": "TargetsUsage",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "holdWorkVolume",
+          "method": "PUT",
+          "path": "/system/api/work-volumes/{workKey}",
+          "dto": "WorkVolume",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listWorkVolumes",
+          "method": "GET",
+          "path": "/system/api/work-volumes",
+          "dto": "WorkVolume",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "purgeWorkVolume",
+          "method": "DELETE",
+          "path": "/system/api/work-volumes/{workKey}",
+          "dto": "WorkVolume",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "purgeWorkVolumeAsOperator",
+          "method": "DELETE",
+          "path": "/system/api/work-volumes/{ownerApp}/{workKey}",
+          "dto": "WorkVolume",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    }
+  ]
+}

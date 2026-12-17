@@ -1,0 +1,447 @@
+#!/bin/sh
+# A docker CLI that is not one.
+#
+# THIS IS WHAT MAKES THE SUITE RUN WITH NO DAEMON. `qits.system.docker.binary` is a config key
+# precisely so a test can point it at this file: as far as the service is concerned, `docker` is a
+# program on PATH, and here the suite gets to choose which program that is. Nothing is mocked
+# inside the service — a real ProcessBuilder forks a real child, a real PTY carries a real
+# terminal, and the argv this receives is the argv the argv builders produced.
+#
+# It answers three kinds of call:
+#
+#   reads       recorded output, in the exact shapes docker prints (one JSON object per line for
+#               `ls --format`, a JSON array for `inspect`). They are abridged captures of the
+#               fixtures in system/src/test/resources/fixtures, which is where the real ones live.
+#   refusals    an unknown container exits 1 with docker's own wording, so the service's
+#               404-versus-503 rule is exercised rather than assumed.
+#   terminals   `run -it` and `exec -it` become a real echo loop with a WINCH trap, so a websocket
+#               test drives a genuine pseudo-terminal end to end.
+#
+# Every call is appended to calls.log beside this script, so a test can assert WHICH command was
+# run — the boot sweep's `rm -f`, the glances teardown — without a mock.
+
+here=$(dirname "$0")
+printf '%s\n' "$*" >> "$here/calls.log"
+
+# THE SECOND RECORDING, and the one a userflow story reads. calls.log above is the argv at the
+# moment the call STARTED — one line, space-joined, which is the shape the surefire suite asserts
+# on and which nothing here changes. results.log carries the same argv with THE ANSWER beside it,
+# `<exit><TAB><arg><TAB><arg>…`, because "the call was answered" is the other half of the evidence:
+# a diagram drawn from the first file could only say a call was made, and a refusal — `container
+# inspect` on a name no daemon knows — is exactly a call that was made and said no.
+#
+# THE TWO INTERACTIVE VERBS RECORD ONCE, AT SPAWN, with the word `running` where a code would go.
+# An `exec -it` is not a completed call: it is a child on a pseudo-terminal that is still there
+# when the story looks at it, and the service ends it with SIGTERM (TerminalSession.terminate),
+# which no EXIT trap is guaranteed to survive. A code recorded there would be a code that sometimes
+# exists, which is worse than no code at all — see StoryDocker, which turns these lines into edges.
+tab=$(printf '\t')
+argv_tabbed=""
+for a in "$@"; do argv_tabbed="$argv_tabbed$tab$a"; done
+record() { printf '%s%s\n' "$1" "$argv_tabbed" >> "$here/results.log"; }
+case "${1:-}" in
+  exec|run) record running ;;
+  *) trap 'record "$?"' EXIT ;;
+esac
+
+# The container this fake knows about, and the id it answers with. 64 hex, because that is what the
+# daemon prints and the only thing the exec argv is allowed to carry.
+KNOWN_ID=b248472f7a8e00bba8cd036232373baed8856d90eb77b06c53f3eb0b321fdb17
+STOPPED_ID=aa11bb22cc33dd44ee55ff6677889900aabbccddeeff00112233445566778899
+
+# --- a terminal ------------------------------------------------------------------------------------
+# The loop a `run -it` or an `exec -it` turns into. It runs on the pseudo-terminal the service
+# allocated, so `stty size` reads the real window size — which is how a resize frame is proved to
+# have reached the child as SIGWINCH.
+terminal() {
+  # The trap is the point: the kernel sends SIGWINCH to the foreground process group of the
+  # terminal's session, which this is only because `setsid --ctty` put it there.
+  #
+  # IT SETS A FLAG, AND THE FLAG IS WHAT THE LOOP READS — not the exit status. This used to say "a
+  # read interrupted by a signal returns above 128; anything else is end of input", which is bash's
+  # behaviour and NOT dash's: measured on this host, dash's `read` answers 1 for BOTH end of input
+  # and a read a trapped signal interrupted, so the status cannot tell them apart. What that cost
+  # was a session that ended silently on the line after every resize — with the new size already
+  # printed, so a test that waits for the size and then stops still passes. TerminalSocketTest's
+  # resize test did exactly that and never noticed; the userflow story that types again afterwards
+  # is what found it. The flag can tell them apart, in every shell.
+  resized=0
+  winch() {
+    resized=1
+    stty size
+  }
+  trap winch WINCH
+  printf 'fake-terminal ready\r\n'
+  while :; do
+    if IFS= read -r line; then
+      case "$line" in
+        exit) printf 'bye\r\n'; exit 0 ;;
+        crash) exit 3 ;;
+        *) printf 'echo:%s\r\n' "$line" ;;
+      esac
+    elif [ "$resized" = 1 ]; then
+      # The read was interrupted by the resize above, not ended: keep the session.
+      resized=0
+    else
+      exit 0
+    fi
+  done
+}
+
+case "$1" in
+  version)
+    echo "29.7.2"
+    ;;
+
+  info)
+    cat <<'JSON'
+{"ID":"ce75db56-24b3-4e4f-ace7-5cac8d63356e","Containers":26,"ContainersRunning":23,"ContainersPaused":0,"ContainersStopped":3,"Images":1244,"Driver":"overlayfs","MemoryLimit":true,"NCPU":24,"MemTotal":33529409536,"DockerRootDir":"/var/lib/docker","Name":"fake-host","KernelVersion":"6.6.87.2-microsoft-standard-WSL2","OperatingSystem":"Fedora Linux 43 (WSL)","OSVersion":"43","OSType":"linux","Architecture":"x86_64","ServerVersion":"29.7.2","CgroupDriver":"systemd","CgroupVersion":"2","LoggingDriver":"json-file","Warnings":["WARNING: bridge-nf-call-iptables is disabled"],"Swarm":{"NodeID":"iwbwrdui2z0n62kqcjfo1erwh","NodeAddr":"192.168.152.4","LocalNodeState":"active","ControlAvailable":true,"Error":"","Nodes":1,"Managers":1,"Cluster":{"ID":"lysckrdwpfyqovchlqs02nvs1"}}}
+JSON
+    ;;
+
+  system)
+    cat <<'JSON'
+{"Active":"18","Reclaimable":"286.8GB (93%)","Size":"308.3GB","TotalCount":"425","Type":"Images"}
+{"Active":"18","Reclaimable":"110.6kB (0%)","Size":"59.34MB","TotalCount":"26","Type":"Containers"}
+{"Active":"7","Reclaimable":"1.492GB (4%)","Size":"33.49GB","TotalCount":"23","Type":"Local Volumes"}
+{"Active":"0","Reclaimable":"103.5GB","Size":"302.5GB","TotalCount":"1877","Type":"Build Cache"}
+JSON
+    ;;
+
+  node)
+    case "$2" in
+      ls)
+        # A swarm listing no nodes prints nothing and exits 0, which is what docker does. A
+        # state that wants one writes this file (ProviderStates.A_SWARM_LISTING_NO_NODES).
+        if [ -f "$here/no-nodes" ]; then
+          exit 0
+        fi
+        echo '{"Availability":"Active","EngineVersion":"29.7.2","Hostname":"fake-host","ID":"iwbwrdui2z0n62kqcjfo1erwh","ManagerStatus":"Leader","Self":true,"Status":"Ready","TLSStatus":"Ready"}'
+        ;;
+      inspect)
+        if [ "$3" != "iwbwrdui2z0n62kqcjfo1erwh" ]; then
+          echo "Error: no such node: $3" >&2
+          exit 1
+        fi
+        cat <<'JSON'
+[{"ID":"iwbwrdui2z0n62kqcjfo1erwh","Version":{"Index":234415},"CreatedAt":"2026-08-08T07:04:02.737121551Z","UpdatedAt":"2026-08-23T12:27:33.948524386Z","Spec":{"Labels":{"qits.edge":"true","zone":"fsn1"},"Role":"manager","Availability":"active"},"Description":{"Hostname":"fake-host","Platform":{"Architecture":"x86_64","OS":"linux"},"Resources":{"NanoCPUs":24000000000,"MemoryBytes":33529409536},"Engine":{"EngineVersion":"29.7.2"}},"Status":{"State":"ready","Addr":"192.168.152.4"},"ManagerStatus":{"Leader":true,"Reachability":"reachable","Addr":"192.168.152.4:2377"}}]
+JSON
+        ;;
+      ps)
+        # `node ps --no-trunc --format … <ref>`: the reference is the LAST argument, after the
+        # flags. A node swarm schedules nothing on prints nothing and exits 0; a state that wants
+        # one writes this file (ProviderStates.A_SWARM_NODE_RUNNING_NO_TASKS).
+        for ref in "$@"; do :; done
+        if [ "$ref" != "iwbwrdui2z0n62kqcjfo1erwh" ]; then
+          echo "Error: no such node: $ref" >&2
+          exit 1
+        fi
+        if [ -f "$here/no-node-tasks" ]; then
+          exit 0
+        fi
+        cat <<'JSON'
+{"CurrentState":"Running 4 hours ago","DesiredState":"Running","Error":"","ID":"abx4yo2tk0ls7z5z5t80pweo9","Image":"registry.dev.localhost:8080/qits/qits-artifacts:09920e6","Name":"dev-qits-artifacts.1","Node":"fake-host","Ports":""}
+{"CurrentState":"Failed 5 hours ago","DesiredState":"Shutdown","Error":"task: non-zero exit (1)","ID":"q8m3c1xv7d2kz0pn4wr6ys9tb","Image":"registry.dev.localhost:8080/qits/qits-artifacts:09920e6","Name":"dev-qits-artifacts.1","Node":"fake-host","Ports":""}
+JSON
+        ;;
+    esac
+    ;;
+
+  service)
+    case "$2" in
+      ls)
+        # A swarm running no services prints nothing and exits 0, which is what docker does. A
+        # state that wants one writes this file (ProviderStates.A_SWARM_RUNNING_NO_SERVICES).
+        if [ -f "$here/no-services" ]; then
+          exit 0
+        fi
+        # `service ls -q`: the ids alone, truncated as docker truncates them (the secrets read).
+        if [ "${3:-}" = "-q" ]; then
+          printf 'l2izhr0o4tjq\nqz3slj0owlxd\n'
+          exit 0
+        fi
+        cat <<'JSON'
+{"ID":"l2izhr0o4tjq","Image":"registry.dev.localhost:8080/qits/qits-artifacts:09920e6","Mode":"replicated","Name":"dev-qits-artifacts","Ports":"","Replicas":"1/1"}
+{"ID":"qz3slj0owlxd","Image":"registry.dev.localhost:8080/qits/qits-ci:3e501b6","Mode":"replicated","Name":"dev-qits-ci","Ports":"","Replicas":"1/1"}
+JSON
+        ;;
+      inspect)
+        # `service inspect --format <usage template> <id>...`: the secrets read's one call over
+        # every service, printing one line per service with its name and its secret references —
+        # and nothing else of the spec, so no env value is printed. The format is the only one this
+        # service sends with several references; docker answers an unknown one with an error and a
+        # non-zero exit, as below.
+        if [ "${3:-}" = "--format" ]; then
+          shift 4
+          for ref in "$@"; do
+            case "$ref" in
+              l2izhr0o4tjq|l2izhr0o4tjq34f7arurhgmm8|dev-qits-artifacts)
+                echo '{"name":"dev-qits-artifacts","secrets":[{"File":{"Name":"qits-platform-idp-signing-key","UID":"0","GID":"0","Mode":292},"SecretID":"jvbcnrfhrbn8u9c9c0nfg2rrj","SecretName":"qits-platform-idp-signing-key"}]}'
+                ;;
+              qz3slj0owlxd|dev-qits-ci)
+                echo '{"name":"dev-qits-ci","secrets":null}'
+                ;;
+              *)
+                echo "Error: no such service: $ref" >&2
+                exit 1
+                ;;
+            esac
+          done
+          exit 0
+        fi
+        # dev-qits-idle is scaled to zero and mounts nothing: it answers inspect and ps but is not
+        # in `ls`, so the service list (and every recording of it) stays the two above.
+        if [ "$3" = "dev-qits-idle" ]; then
+          cat <<'JSON'
+[{"ID":"h7x2kq9m4v1c8p0d5w3n6e2rt","Version":{"Index":234420},"CreatedAt":"2026-08-18T02:40:11.204118733Z","UpdatedAt":"2026-08-23T12:30:02.512309871Z","Spec":{"Name":"dev-qits-idle","Labels":{"qits.platform.deployments.app-name":"qits-idle"},"TaskTemplate":{"ContainerSpec":{"Image":"registry.dev.localhost:8080/qits/qits-idle:5c0ffee","Env":["QITS_ENVIRONMENT=dev"]},"RestartPolicy":{"Condition":"any"}},"Mode":{"Replicated":{"Replicas":0}},"UpdateConfig":{"Parallelism":1,"FailureAction":"pause","Order":"stop-first"}},"Endpoint":{"Spec":{"Mode":"vip"},"VirtualIPs":[{"NetworkID":"mulnl3uqqi0hkr0yuutakpyed","Addr":"10.0.1.114/24"}]}}]
+JSON
+          exit 0
+        fi
+        if [ "$3" != "dev-qits-artifacts" ]; then
+          echo "Error: no such service: $3" >&2
+          exit 1
+        fi
+        cat <<'JSON'
+[{"ID":"l2izhr0o4tjq34f7arurhgmm8","Version":{"Index":234413},"CreatedAt":"2026-08-18T02:32:15.775211499Z","UpdatedAt":"2026-08-23T12:27:33.349751944Z","Spec":{"Name":"dev-qits-artifacts","Labels":{"qits.platform.deployments.app-name":"qits-artifacts"},"TaskTemplate":{"ContainerSpec":{"Image":"registry.dev.localhost:8080/qits/qits-artifacts:09920e6","Env":["QITS_ENVIRONMENT=dev","QITS_RESOURCE_DB_PASSWORD=not-a-real-secret-scrubbed-for-the-fixture"],"Healthcheck":{"Test":["CMD-SHELL","curl -fsS localhost:8080/artifacts/q/health/ready"]},"Mounts":[{"Type":"volume","Source":"dev-qits-artifacts-store","Target":"/data"},{"Type":"bind","Source":"/etc/qits/edge","Target":"/etc/qits/edge","ReadOnly":true}]},"RestartPolicy":{"Condition":"any"}},"Mode":{"Replicated":{"Replicas":1}},"UpdateConfig":{"Parallelism":1,"FailureAction":"rollback","Order":"stop-first"}},"Endpoint":{"Spec":{"Mode":"vip"},"VirtualIPs":[{"NetworkID":"mulnl3uqqi0hkr0yuutakpyed","Addr":"10.0.1.110/24"}]}}]
+JSON
+        ;;
+      ps)
+        # `service ps <ref> --no-trunc --format …`: a service scaled to zero has no task to print.
+        if [ "$3" = "dev-qits-idle" ]; then
+          exit 0
+        fi
+        cat <<'JSON'
+{"CurrentState":"Running 4 hours ago","DesiredState":"Running","Error":"","ID":"abx4yo2tk0ls7z5z5t80pweo9","Image":"registry.dev.localhost:8080/qits/qits-artifacts:09920e6","Name":"dev-qits-artifacts.1","Node":"fake-host","Ports":""}
+{"CurrentState":"Failed 4 hours ago","DesiredState":"Shutdown","Error":"\"No such container: dev-qits-artifacts.1.n512nrfshfr8qfrm60sv4nyfo\"","ID":"n512nrfshfr8qfrm60sv4nyfo","Image":"registry.dev.localhost:8080/qits/qits-artifacts:09920e6","Name":"dev-qits-artifacts.1","Node":"fake-host","Ports":""}
+JSON
+        ;;
+    esac
+    ;;
+
+  config|secret)
+    kind=$1
+    case "$2" in
+      ls)
+        # `config ls`/`secret ls --format '{{.ID}}'`: the ids alone, sorted by name as docker sorts
+        # its list — the list reads' first call (qits-2487), which then inspects every id for its
+        # row. Nothing else asks either `ls` for anything, so no other format is printed. A swarm
+        # holding none prints nothing and exits 0, which is what docker does; a state that wants
+        # that writes this file (ProviderStates.A_SWARM_HOLDING_NO_CONFIGS / _NO_SECRETS).
+        if [ -f "$here/no-${kind}s" ]; then
+          exit 0
+        fi
+        if [ "$kind" = config ]; then
+          echo 'ktnbjxoalbkvbvedmg1urrz8h'
+        else
+          # qits-dns-hetzner-token-… before qits-platform-idp-signing-key: by name, not by id.
+          printf 'x4kq7v2m9p1c8d0w5n3b6e2rt\njvbcnrfhrbn8u9c9c0nfg2rrj\n'
+        fi
+        ;;
+      inspect)
+        # `<kind> inspect [--format <template>] <ref>...`, by name or by id as docker resolves
+        # either. This fake runs no Go template: a format naming `.Spec.Labels` is the list reads'
+        # row template (SwarmReads.CONFIG_ROW / SECRET_ROW), answered with a canned row per ref in
+        # its shape — RFC 3339 instants, labels as a real map, null when there are none. No format
+        # is the detail door's whole document, a JSON array. An unknown ref fails the whole call in
+        # docker's words, exit 1, which is also the race a list read retries once: a state that
+        # wants it writes `inspect-race-<kind>` holding how many inspects to fail before answering.
+        shift 2
+        format=""
+        if [ "${1:-}" = "--format" ]; then
+          format=$2
+          shift 2
+        fi
+        race="$here/inspect-race-$kind"
+        if [ -f "$race" ]; then
+          left=$(cat "$race")
+          if [ "${left:-0}" -gt 0 ]; then
+            echo $((left - 1)) > "$race"
+            echo "Error: no such $kind: $1" >&2
+            exit 1
+          fi
+        fi
+        rows=""
+        documents=""
+        for ref in "$@"; do
+          row=""
+          document=""
+          case "$kind:$ref" in
+            config:qits-edge-vhosts|config:ktnbjxoalbkvbvedmg1urrz8h)
+              row='{"ID":"ktnbjxoalbkvbvedmg1urrz8h","Name":"qits-edge-vhosts","CreatedAt":"2026-08-18T04:31:02.113044212Z","UpdatedAt":"2026-08-18T04:31:02.113044212Z","Labels":{"qits.platform.deployments.target":"platform"}}'
+              document='{"ID":"ktnbjxoalbkvbvedmg1urrz8h","Version":{"Index":4711},"CreatedAt":"2026-08-18T04:31:02.113044212Z","UpdatedAt":"2026-08-18T04:31:02.113044212Z","Spec":{"Name":"qits-edge-vhosts","Labels":{"qits.platform.deployments.target":"platform"},"Data":"cmVnaXN0cnkuZGV2LmxvY2FsaG9zdCAtPiBxaXRzLWFydGlmYWN0cwo="}}'
+              ;;
+            # The two configs below are inspectable but never listed by `ls` above: they exist for
+            # the detail door's edge cases (ProviderStates.A_SWARM_CONFIG_HOLDING_NO_DATA /
+            # _BINARY_DATA) — one whose spec carries no Data and no Labels, and one whose Data is
+            # base64 of bytes that are not UTF-8 (0xff).
+            config:qits-empty-config|config:p3m8w2xq7v5k1d9c4n6b0t2ra)
+              row='{"ID":"p3m8w2xq7v5k1d9c4n6b0t2ra","Name":"qits-empty-config","CreatedAt":"2026-09-02T11:14:27.508310944Z","UpdatedAt":"2026-09-02T11:14:27.508310944Z","Labels":null}'
+              document='{"ID":"p3m8w2xq7v5k1d9c4n6b0t2ra","Version":{"Index":4802},"CreatedAt":"2026-09-02T11:14:27.508310944Z","UpdatedAt":"2026-09-02T11:14:27.508310944Z","Spec":{"Name":"qits-empty-config"}}'
+              ;;
+            config:qits-binary-config|config:h7r2c9v4m1x8q5w3k6d0n2bze)
+              row='{"ID":"h7r2c9v4m1x8q5w3k6d0n2bze","Name":"qits-binary-config","CreatedAt":"2026-09-03T08:41:55.271906118Z","UpdatedAt":"2026-09-03T08:41:55.271906118Z","Labels":{"qits.platform.deployments.target":"platform"}}'
+              document='{"ID":"h7r2c9v4m1x8q5w3k6d0n2bze","Version":{"Index":4815},"CreatedAt":"2026-09-03T08:41:55.271906118Z","UpdatedAt":"2026-09-03T08:41:55.271906118Z","Spec":{"Name":"qits-binary-config","Labels":{"qits.platform.deployments.target":"platform"},"Data":"/w=="}}'
+              ;;
+            # One secret a service uses, one none does. A secret's document has no Data to print:
+            # swarm returns a secret's value to nobody.
+            secret:qits-dns-hetzner-token-2d945672e91b|secret:x4kq7v2m9p1c8d0w5n3b6e2rt)
+              row='{"ID":"x4kq7v2m9p1c8d0w5n3b6e2rt","Name":"qits-dns-hetzner-token-2d945672e91b","Driver":"","CreatedAt":"2026-09-21T10:12:44.118302751Z","UpdatedAt":"2026-09-21T10:12:44.118302751Z","Labels":{"qits.platform.deployments.target":"platform"}}'
+              document='{"ID":"x4kq7v2m9p1c8d0w5n3b6e2rt","Version":{"Index":5120},"CreatedAt":"2026-09-21T10:12:44.118302751Z","UpdatedAt":"2026-09-21T10:12:44.118302751Z","Spec":{"Name":"qits-dns-hetzner-token-2d945672e91b","Labels":{"qits.platform.deployments.target":"platform"}}}'
+              ;;
+            secret:qits-platform-idp-signing-key|secret:jvbcnrfhrbn8u9c9c0nfg2rrj)
+              row='{"ID":"jvbcnrfhrbn8u9c9c0nfg2rrj","Name":"qits-platform-idp-signing-key","Driver":"","CreatedAt":"2026-08-18T04:31:09.552009133Z","UpdatedAt":"2026-08-18T04:31:09.552009133Z","Labels":null}'
+              document='{"ID":"jvbcnrfhrbn8u9c9c0nfg2rrj","Version":{"Index":4713},"CreatedAt":"2026-08-18T04:31:09.552009133Z","UpdatedAt":"2026-08-18T04:31:09.552009133Z","Spec":{"Name":"qits-platform-idp-signing-key","Labels":{}}}'
+              ;;
+            *)
+              echo "Error: no such $kind: $ref" >&2
+              exit 1
+              ;;
+          esac
+          rows="$rows$row
+"
+          documents="${documents:+$documents,}$document"
+        done
+        case "$format" in
+          "") printf '[%s]\n' "$documents" ;;
+          *.Spec.Labels*) printf '%s' "$rows" ;;
+          *)
+            echo "fake docker: no canned answer for $kind inspect --format $format" >&2
+            exit 2
+            ;;
+        esac
+        ;;
+    esac
+    ;;
+
+  ps)
+    case "$2" in
+      -aq)
+        # The boot sweep's list of leftovers. Empty by default; a test that wants one writes a file.
+        if [ -f "$here/leftovers" ]; then
+          cat "$here/leftovers"
+        fi
+        ;;
+      *)
+        # A swarm node running no containers prints nothing and exits 0, which is what docker
+        # does. A state that wants one writes this file (ProviderStates.A_NODE_RUNNING_NO_CONTAINERS)
+        # — not the `-aq` sub-branch above, which the boot sweep uses and which keeps its own marker.
+        if [ -f "$here/no-containers" ]; then
+          exit 0
+        fi
+        cat <<JSON
+{"Command":"\"/work/qits-ci\"","CreatedAt":"2026-08-23 14:28:51 +0200 CEST","HealthStatus":"healthy","ID":"$KNOWN_ID","Image":"registry.dev.localhost:8080/qits/qits-ci:3e501b6","Labels":"maintainer=Red Hat, Inc.","LocalVolumes":"0","Mounts":"","Names":"dev-qits-ci.1.k4g0nn1ld7o272jl7fciatg6m","Networks":"qits-net","Ports":"8080/tcp","RunningFor":"4 hours ago","Size":"9.89MB","State":"running","Status":"Up 4 hours (healthy)"}
+JSON
+        # `-a` is what asks for the dead ones too. Its HealthStatus is NOT blank: live docker keeps
+        # the last health result of a dead container, so a stopped container that was healthy while
+        # it ran answers "unhealthy" once its healthcheck stops being run, not "".
+        case "$*" in
+          *" -a "*|*" -a")
+            cat <<JSON
+{"Command":"\"/work/old\"","CreatedAt":"2026-08-20 09:00:00 +0200 CEST","HealthStatus":"unhealthy","ID":"$STOPPED_ID","Image":"registry.dev.localhost:8080/qits/old:1","Labels":"","LocalVolumes":"0","Mounts":"","Names":"a-stopped-one","Networks":"qits-net","Ports":"","RunningFor":"3 days ago","Size":"0B","State":"exited","Status":"Exited (137) 3 days ago"}
+JSON
+            ;;
+        esac
+        ;;
+    esac
+    ;;
+
+  container)
+    # `container inspect [--format F] <ref>` — the reference is always the LAST argument.
+    ref=$(eval "echo \${$#}")
+    case "$ref" in
+      "$KNOWN_ID"|dev-qits-ci.1.k4g0nn1ld7o272jl7fciatg6m|b248472f7a8e)
+        state=true; id=$KNOWN_ID; name=/dev-qits-ci.1.k4g0nn1ld7o272jl7fciatg6m ;;
+      "$STOPPED_ID"|a-stopped-one)
+        state=false; id=$STOPPED_ID; name=/a-stopped-one ;;
+      *)
+        # Docker's own wording, which is how the service tells a 404 from a 503.
+        echo "Error response from daemon: No such container: $ref" >&2
+        exit 1 ;;
+    esac
+    case "$3" in
+      --format)
+        printf '%s|%s|%s\n' "$id" "$state" "$name"
+        ;;
+      *)
+        cat <<JSON
+[{"Id":"$id","Created":"2026-08-23T12:28:51.9948477Z","Path":"/work/qits-ci","Args":["-Dquarkus.http.host=0.0.0.0"],"State":{"Status":"running","Running":$state,"Paused":false,"Restarting":false,"OOMKilled":false,"Dead":false,"Pid":13549,"ExitCode":0,"StartedAt":"2026-08-23T12:28:52.082646669Z","FinishedAt":"0001-01-01T00:00:00Z","Health":{"Status":"healthy"}},"Image":"sha256:14beaf669b73","Name":"$name","RestartCount":0,"HostConfig":{"RestartPolicy":{"Name":"no"},"Memory":0,"PidsLimit":null,"OomScoreAdj":0,"Privileged":false,"ReadonlyRootfs":false},"Mounts":[{"Type":"volume","Name":"qits-shared-m2","Destination":"/caches/m2","Mode":"z","RW":true}],"Config":{"User":"1001","Image":"registry.dev.localhost:8080/qits/qits-ci:3e501b6","Labels":{"qits.platform.deployments.app-name":"qits-ci"},"Env":["QITS_ENVIRONMENT=dev","QITS_RESOURCE_DB_PASSWORD=not-a-real-secret-scrubbed-for-the-fixture"]},"NetworkSettings":{"Networks":{"qits-net":{"IPAddress":"10.0.1.42"}}}}]
+JSON
+        ;;
+    esac
+    ;;
+
+  logs)
+    ref=$(eval "echo \${$#}")
+    case "$ref" in
+      "$KNOWN_ID"|dev-qits-ci.1.k4g0nn1ld7o272jl7fciatg6m|b248472f7a8e|"$STOPPED_ID"|a-stopped-one) ;;
+      *) echo "Error response from daemon: No such container: $ref" >&2; exit 1 ;;
+    esac
+    printf 'the first line of the log\nthe last line of the log\n'
+    ;;
+
+  image)
+    # A node holding no images prints nothing and exits 0; a state that wants one writes this file
+    # (ProviderStates.A_SWARM_NODE_HOLDING_NO_IMAGES).
+    if [ -f "$here/no-images" ]; then
+      exit 0
+    fi
+    echo '{"Containers":"3","CreatedAt":"2026-08-18 04:46:43 +0200 CEST","CreatedSince":"5 days ago","Digest":"<none>","ID":"sha256:14beaf669b73","Repository":"registry.dev.localhost:8080/qits/qits-ci","SharedSize":"N/A","Size":"325MB","Tag":"3e501b6","UniqueSize":"N/A"}'
+    ;;
+
+  volume)
+    # `volume ls --format '{{json .}}'` as docker prints it, and `volume ls -q --filter
+    # dangling=true` beside it: the names no container, running or stopped, references. One named
+    # volume in use, the runner's work volume between leases (dangling, but still the runner's —
+    # its labels say so), and an anonymous one nothing holds. A node holding no volumes prints
+    # nothing and exits 0; a state that wants one writes this file
+    # (ProviderStates.A_NODE_HOLDING_NO_VOLUMES).
+    if [ -f "$here/no-volumes" ]; then
+      exit 0
+    fi
+    case "$*" in
+      *dangling=true*)
+        echo 'qits-system-runner-work-ws-10207-d2616b57'
+        echo '3f49f7508f534e3614ffc3bdd2c240800f208996d8ce4deb0f2dd9dd5e5e4dc0'
+        ;;
+      *)
+        cat <<'JSON'
+{"Availability":"N/A","Driver":"local","Group":"N/A","Labels":"","Links":"N/A","Mountpoint":"/var/lib/docker/volumes/qits-shared-m2/_data","Name":"qits-shared-m2","Scope":"local","Size":"N/A","Status":"N/A"}
+{"Availability":"N/A","Driver":"local","Group":"N/A","Labels":"qits.system.runner=d2616b57-95a8-4e1b-865f-c10d8225ce5d,qits.system.runner.work-key=ws-10207","Links":"N/A","Mountpoint":"/var/lib/docker/volumes/qits-system-runner-work-ws-10207-d2616b57/_data","Name":"qits-system-runner-work-ws-10207-d2616b57","Scope":"local","Size":"N/A","Status":"N/A"}
+{"Availability":"N/A","Driver":"local","Group":"N/A","Labels":"com.docker.volume.anonymous=","Links":"N/A","Mountpoint":"/var/lib/docker/volumes/3f49f7508f534e3614ffc3bdd2c240800f208996d8ce4deb0f2dd9dd5e5e4dc0/_data","Name":"3f49f7508f534e3614ffc3bdd2c240800f208996d8ce4deb0f2dd9dd5e5e4dc0","Scope":"local","Size":"N/A","Status":"N/A"}
+JSON
+        ;;
+    esac
+    ;;
+
+  network)
+    # `network ls --format '{{json .}}'`, sorted by name as docker sorts it: the swarm overlay and a
+    # runner's internal lease bridge. A node listing no networks prints nothing and exits 0; a
+    # state that wants one writes this file (ProviderStates.A_NODE_LISTING_NO_NETWORKS).
+    if [ -f "$here/no-networks" ]; then
+      exit 0
+    fi
+    cat <<'JSON'
+{"CreatedAt":"2026-08-18 02:13:24 +0000 UTC","Driver":"overlay","ID":"mulnl3uqqi0h","IPv4":"true","IPv6":"false","Internal":"false","Labels":"","Name":"qits-net","Scope":"swarm"}
+{"CreatedAt":"2026-08-15 06:44:01.671795447 +0000 UTC","Driver":"bridge","ID":"c8c43a515890","IPv4":"true","IPv6":"false","Internal":"true","Labels":"qits.system.runner=d2616b57-95a8-4e1b-865f-c10d8225ce5d","Name":"qits-system-runner-leases-d2616b57","Scope":"local"}
+JSON
+    ;;
+
+  rm)
+    # Recorded above; docker echoes what it removed.
+    shift 2
+    for id in "$@"; do echo "$id"; done
+    ;;
+
+  pull)
+    echo "Status: Image is up to date for $2"
+    ;;
+
+  exec|run)
+    terminal
+    ;;
+
+  *)
+    echo "fake docker: unknown command: $*" >&2
+    exit 1
+    ;;
+esac

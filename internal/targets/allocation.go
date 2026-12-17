@@ -1,0 +1,1127 @@
+package targets
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
+	"qits.wohlben.eu/qits-system-goservice/internal/store"
+	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
+)
+
+// TargetAllocation port: Pass, RequestPass, Capacity, EstateOf, release pool helpers.
+
+const (
+	VolumePurgingDetail = "its work volume is being purged"
+	VolumeLostDetail    = "its work volume was lost with its offline target"
+	WaitsForIsolation   = "its runner does not support release isolation yet"
+)
+
+func (s *Service) allocLoop() {
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case <-s.allocCh:
+			s.allocQueued.Store(false)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			if _, err := s.Pass(ctx); err != nil {
+				s.log.Warn("allocation pass failed", "error", err)
+			}
+			cancel()
+		}
+	}
+}
+
+// RequestPass schedules an asynchronous coalesced allocation pass.
+func (s *Service) RequestPass() {
+	if !s.allocQueued.CompareAndSwap(false, true) {
+		return
+	}
+	select {
+	case s.allocCh <- struct{}{}:
+	default:
+	}
+}
+
+// Pass runs one serialized allocation pass over all QUEUED leases and waiting growths.
+func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
+	s.allocMu.Lock()
+	defer s.allocMu.Unlock()
+
+	var decisions []AllocDecision
+	var changed []store.Lease
+	grantedTargets := map[string]struct{}{}
+	targetNames := map[string]string{}
+
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		queued, err := q.ListQueuedLeases(ctx)
+		if err != nil {
+			return err
+		}
+		growing, err := q.ListGrowingLeases(ctx)
+		if err != nil {
+			return err
+		}
+		if len(queued) == 0 && len(growing) == 0 {
+			return nil
+		}
+		targetRows, err := q.ListTargets(ctx)
+		if err != nil {
+			return err
+		}
+		byID := make(map[string]store.Target, len(targetRows))
+		for _, t := range targetRows {
+			byID[t.ID] = t
+			targetNames[t.ID] = t.Name
+		}
+
+		allVols, err := q.ListAllWorkVolumes(ctx)
+		if err != nil {
+			return err
+		}
+		volByKey := make(map[string]store.WorkVolume, len(allVols))
+		for _, v := range allVols {
+			volByKey[v.OwnerApp+"\x00"+v.WorkKey] = v
+		}
+
+		// Filter leases waiting for release isolation.
+		var eligible []store.Lease
+		for _, l := range queued {
+			if held, updated := s.heldForIsolationInTx(ctx, q, l, byID, volByKey); held {
+				if updated != nil {
+					changed = append(changed, *updated)
+				}
+				continue
+			}
+			eligible = append(eligible, l)
+		}
+
+		slots, err := s.slotsInTx(ctx, q, targetRows)
+		if err != nil {
+			return err
+		}
+		runs, err := s.runsInTx(ctx, q, allVols)
+		if err != nil {
+			return err
+		}
+
+		leaseMap := make(map[string]store.Lease, len(eligible))
+		hasVol := make(map[string]bool, len(eligible))
+		var requests []AllocRequest
+
+		for _, l := range eligible {
+			leaseMap[l.ID] = l
+			pinned := strOrEmpty(l.PinTargetID)
+			if volKey := volumeKeyOf(l); volKey != "" {
+				if v, ok := volByKey[l.OwnerApp+"\x00"+volKey]; ok {
+					if v.PurgeRequestedAt != nil {
+						if setLeaseDetailInTx(ctx, q, &l, ptrStr(VolumePurgingDetail)) {
+							changed = append(changed, l)
+						}
+						continue
+					}
+					if v.LostAt != nil {
+						if setLeaseDetailInTx(ctx, q, &l, ptrStr(VolumeLostDetail)) {
+							changed = append(changed, l)
+						}
+						continue
+					}
+					hasVol[l.ID] = true
+					pinned = v.TargetID
+				}
+			}
+			requests = append(requests, runs.order(l, s.requestOf(l, pinned)))
+		}
+
+		growsMap := make(map[string]store.Lease, len(growing))
+		for _, l := range growing {
+			if l.ReleaseMemoryRequested == nil || l.TargetID == nil {
+				continue
+			}
+			wanted := s.poolHoldAt(int(*l.ReleaseMemoryRequested))
+			on, hasTarget := byID[*l.TargetID]
+			offered := 0
+			if hasTarget && on.MaxReleaseMemory != nil && *on.MaxReleaseMemory > 0 {
+				offered = int(*on.MaxReleaseMemory)
+			}
+			floor := s.poolHoldAt(0)
+			if isPreparer(l) {
+				floor = 0
+			}
+			if hasTarget && wanted+floor > offered {
+				why := fmt.Sprintf("waits to grow to %d MB of release memory: target %s offers %d MB of release memory: it never fits there; raise the target's release memory",
+					wanted, on.Name, offered)
+				if setLeaseDetailInTx(ctx, q, &l, &why) {
+					changed = append(changed, l)
+				}
+				continue
+			}
+			growsMap[l.ID] = l
+			requests = append(requests, runs.order(l, s.growthOf(l, s.poolHoldOf(l), wanted)))
+		}
+
+		decisions = Allocate(slots, requests, runs.keeps)
+		now := time.Now().UTC()
+
+		for _, dec := range decisions {
+			if grown, isGrow := growsMap[dec.LeaseID]; isGrow {
+				wanted := s.poolHoldAt(int(*grown.ReleaseMemoryRequested))
+				if dec.Granted() {
+					_ = runs.recordPeak(ctx, q, grown, wanted)
+					grown.ReleaseMemory = grown.ReleaseMemoryRequested
+					grown.ReleaseMemoryRequested = nil
+					grown.ReleaseMemoryRequestedAt = nil
+					grown.Detail = nil
+					if upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(grown)); uerr == nil {
+						changed = append(changed, upd)
+						if upd.TargetID != nil {
+							grantedTargets[*upd.TargetID] = struct{}{}
+						}
+					}
+				} else {
+					why := fmt.Sprintf("waits to grow to %d MB of release memory: %s", wanted, dec.Detail)
+					if setLeaseDetailInTx(ctx, q, &grown, &why) {
+						changed = append(changed, grown)
+					}
+				}
+				continue
+			}
+
+			l, ok := leaseMap[dec.LeaseID]
+			if !ok {
+				continue
+			}
+			if !dec.Granted() {
+				d := dec.Detail
+				if setLeaseDetailInTx(ctx, q, &l, &d) {
+					changed = append(changed, l)
+				}
+				continue
+			}
+
+			target := byID[dec.TargetID]
+			_ = runs.recordPeak(ctx, q, l, s.requestOf(l, target.ID).PoolHold())
+			l.State = string(LeaseGranted)
+			tid := target.ID
+			l.TargetID = &tid
+			l.GrantedAt = &now
+			l.Detail = nil
+			upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l))
+			if uerr != nil {
+				return uerr
+			}
+			if volKey := volumeKeyOf(l); volKey != "" && !hasVol[l.ID] {
+				if _, cerr := q.CreateWorkVolume(ctx, store.CreateWorkVolumeParams{
+					OwnerApp:   l.OwnerApp,
+					WorkKey:    volKey,
+					TargetID:   target.ID,
+					VolumeName: workVolumeNameForLease(l, target.ID),
+					CreatedAt:  now,
+				}); cerr != nil && !isUniqueViolation(cerr) {
+					return cerr
+				}
+			}
+			changed = append(changed, upd)
+			grantedTargets[target.ID] = struct{}{}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	for _, l := range changed {
+		var tname *string
+		if l.TargetID != nil {
+			if n, ok := targetNames[*l.TargetID]; ok {
+				cp := n
+				tname = &cp
+			}
+		}
+		s.events.LeaseChanged(ctx, l, tname)
+	}
+	for tid := range grantedTargets {
+		s.PushEstate(ctx, tid)
+	}
+	return decisions, nil
+}
+
+func (s *Service) heldForIsolationInTx(ctx context.Context, q *store.Queries, l store.Lease, byID map[string]store.Target, volByKey map[string]store.WorkVolume) (bool, *store.Lease) {
+	if l.SlotType != string(SlotRelease) || MountPolicyOf(l.Spec) == "" {
+		return false, nil
+	}
+	targetID := ""
+	if l.WorkKey != nil {
+		if v, ok := volByKey[l.OwnerApp+"\x00"+*l.WorkKey]; ok {
+			if v.PurgeRequestedAt != nil {
+				return false, nil
+			}
+			targetID = v.TargetID
+		}
+	}
+	if targetID == "" {
+		targetID = strOrEmpty(l.PinTargetID)
+	}
+	waits := ""
+	if targetID != "" {
+		if t, ok := byID[targetID]; ok && !SupportsReleaseIsolation(t.Capabilities) {
+			waits = "target " + t.Name + ": " + WaitsForIsolation
+		}
+	} else {
+		for _, t := range byID {
+			if t.MaxReleaseMemory != nil && *t.MaxReleaseMemory > 0 && s.registry.Connected(t.ID) && !SupportsReleaseIsolation(t.Capabilities) {
+				waits = "target " + t.Name + ": " + WaitsForIsolation
+				break
+			}
+		}
+	}
+	if waits == "" {
+		return false, nil
+	}
+	if setLeaseDetailInTx(ctx, q, &l, &waits) {
+		return true, &l
+	}
+	return true, nil
+}
+
+// Capacity answers GET /system/api/targets/capacity?slotType=...
+func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView, error) {
+	var out CapacityView
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		targetRows, err := q.ListTargets(ctx)
+		if err != nil {
+			return err
+		}
+		slots, err := s.slotsInTx(ctx, q, targetRows)
+		if err != nil {
+			return err
+		}
+		allVols, err := q.ListAllWorkVolumes(ctx)
+		if err != nil {
+			return err
+		}
+		volByKey := make(map[string]store.WorkVolume, len(allVols))
+		for _, v := range allVols {
+			volByKey[v.OwnerApp+"\x00"+v.WorkKey] = v
+		}
+		runs, err := s.runsInTx(ctx, q, allVols)
+		if err != nil {
+			return err
+		}
+		queuedRows, err := q.ListQueuedLeases(ctx)
+		if err != nil {
+			return err
+		}
+		queuedCount := 0
+		var requests []AllocRequest
+		for _, l := range queuedRows {
+			if l.SlotType == string(slotType) {
+				queuedCount++
+			}
+			pinned := strOrEmpty(l.PinTargetID)
+			if vk := volumeKeyOf(l); vk != "" {
+				if v, ok := volByKey[l.OwnerApp+"\x00"+vk]; ok {
+					if v.PurgeRequestedAt != nil || v.LostAt != nil {
+						continue
+					}
+					pinned = v.TargetID
+				}
+			}
+			requests = append(requests, runs.order(l, s.requestOf(l, pinned)))
+		}
+		offered := map[string]int{}
+		for _, t := range targetRows {
+			if t.MaxReleaseMemory != nil && *t.MaxReleaseMemory > 0 {
+				offered[t.ID] = int(*t.MaxReleaseMemory)
+			}
+		}
+		growingRows, err := q.ListGrowingLeases(ctx)
+		if err != nil {
+			return err
+		}
+		for _, l := range growingRows {
+			if l.ReleaseMemoryRequested == nil || l.TargetID == nil {
+				continue
+			}
+			wanted := s.poolHoldAt(int(*l.ReleaseMemoryRequested))
+			floor := s.poolHoldAt(0)
+			if isPreparer(l) {
+				floor = 0
+			}
+			if wanted+floor <= offered[*l.TargetID] {
+				requests = append(requests, runs.order(l, s.growthOf(l, s.poolHoldOf(l), wanted)))
+			}
+		}
+
+		newestCharges, err := s.newestChargesInTx(ctx, q)
+		if err != nil {
+			return err
+		}
+		grantables := Grantable(slots, requests, slotType, newestCharges[slotType], runs.keeps)
+		heldSum, grantableSum := 0, 0
+		entries := make([]TargetCapacityView, 0, len(grantables))
+		for _, g := range grantables {
+			heldSum += g.Held
+			grantableSum += g.Grantable
+			entries = append(entries, TargetCapacityView{
+				ID:        g.TargetID,
+				Name:      g.Name,
+				Held:      g.Held,
+				Grantable: g.Grantable,
+				Detail:    g.Detail,
+			})
+		}
+		out = CapacityView{
+			SlotType:  string(slotType),
+			Held:      heldSum,
+			Queued:    queuedCount,
+			Grantable: grantableSum,
+			Targets:   entries,
+		}
+		return nil
+	})
+	return out, err
+}
+
+// EstateOf builds the desired-state Estate frame for a connected target.
+func (s *Service) EstateOf(ctx context.Context, targetID string) (map[string]any, error) {
+	tid := targetID
+	leaseRows, err := s.q.ListTargetEstateLeases(ctx, &tid)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]map[string]any, 0, len(leaseRows))
+	for _, l := range leaseRows {
+		if l.State == string(LeaseQueued) {
+			continue
+		}
+		desired := "ENDED"
+		if l.State == string(LeaseGranted) || l.State == string(LeaseRunning) || l.State == string(LeaseExited) {
+			desired = "RUNNING"
+		}
+		var specObj any
+		if len(l.Spec) > 0 {
+			_ = json.Unmarshal(l.Spec, &specObj)
+		}
+		var adoptObj any
+		if len(l.Adopt) > 0 {
+			_ = json.Unmarshal(l.Adopt, &adoptObj)
+		}
+		var workVol any
+		if vk := volumeKeyOf(l); vk != "" {
+			workVol = vk
+		}
+		entry := map[string]any{
+			"leaseId":    l.ID,
+			"slotType":   l.SlotType,
+			"desired":    desired,
+			"spec":       specObj,
+			"specHash":   l.SpecHash,
+			"workVolume": workVol,
+			"adopt":      adoptObj,
+		}
+		if l.Generation > 0 {
+			entry["generation"] = l.Generation
+		}
+		if mem := s.memoryOf(l); mem != "" {
+			entry["memory"] = mem
+		}
+		if l.Role != nil && *l.Role != "" {
+			entry["role"] = *l.Role
+		}
+		if l.Repository != nil && *l.Repository != "" && l.ProjectID != nil && *l.ProjectID != "" {
+			entry["repository"] = map[string]any{
+				"projectId": *l.ProjectID,
+				"name":      *l.Repository,
+			}
+		}
+		if len(l.ImageBuild) > 0 {
+			var ib any
+			if err := json.Unmarshal(l.ImageBuild, &ib); err == nil && ib != nil {
+				entry["imageBuild"] = ib
+			}
+		}
+		entries = append(entries, entry)
+	}
+
+	purging, _ := s.q.ListPurgingWorkVolumesByTarget(ctx, targetID)
+	lostVols, _ := s.q.ListLostWorkVolumesByTarget(ctx, targetID)
+	purges := make([]string, 0, len(purging)+len(lostVols))
+	seenPurge := map[string]struct{}{}
+	for _, p := range purging {
+		if _, dup := seenPurge[p.VolumeName]; !dup {
+			purges = append(purges, p.VolumeName)
+			seenPurge[p.VolumeName] = struct{}{}
+		}
+	}
+	for _, lv := range lostVols {
+		if _, dup := seenPurge[lv.VolumeName]; !dup {
+			purges = append(purges, lv.VolumeName)
+			seenPurge[lv.VolumeName] = struct{}{}
+		}
+	}
+
+	heldVols, _ := s.q.ListHeldWorkVolumesByTarget(ctx, targetID)
+	workVolumes := make([]string, 0, len(heldVols))
+	for _, hv := range heldVols {
+		workVolumes = append(workVolumes, hv.WorkKey)
+	}
+
+	var warmImages []string
+	if t, err := s.q.GetTarget(ctx, targetID); err == nil {
+		if wis, werr := s.q.ListWarmImages(ctx); werr == nil {
+			res := targetReservations(t)
+			maxm := targetMaximums(t)
+			for _, wi := range wis {
+				if st, ok := ParseSlotType(wi.SlotType); ok && CanEverRun(int(t.SlotsTotal), res, maxm, st) {
+					warmImages = append(warmImages, wi.Image)
+				}
+			}
+		}
+	}
+
+	return protocol.BuildEstate(entries, purges, warmImages, workVolumes), nil
+}
+
+// --- Internal allocation state builders ---
+
+func (s *Service) slotsInTx(ctx context.Context, q *store.Queries, targetRows []store.Target) ([]TargetSlots, error) {
+	used, err := s.usedCountsByTarget(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	occupying, err := q.ListOccupyingLeases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	committed := map[string]int64{}
+	building := map[string]int{}
+	releaseUsed := map[string]int{}
+	imageBuilding := map[string]int{}
+
+	for _, l := range occupying {
+		if l.TargetID == nil {
+			continue
+		}
+		tid := *l.TargetID
+		st, _ := ParseSlotType(l.SlotType)
+		if st.UsesReleaseMemory() {
+			releaseUsed[tid] += s.poolHoldOf(l)
+			if st == SlotImageBuild && l.ReleaseMemory != nil && *l.ReleaseMemory > 0 {
+				imageBuilding[tid] += int(*l.ReleaseMemory)
+			}
+		} else {
+			committed[tid] += ChargeOfSpec(l.Spec)
+			if l.Builds {
+				building[tid]++
+			}
+		}
+	}
+
+	lastCharges, err := s.lastChargesInTx(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	globalReserve := s.globalNodeMemoryReserve()
+
+	out := make([]TargetSlots, 0, len(targetRows))
+	for _, t := range targetRows {
+		var bWidth *int
+		if t.BuilderConcurrentBuilds != nil {
+			v := int(*t.BuilderConcurrentBuilds)
+			bWidth = &v
+		}
+		var maxRel *int
+		if t.MaxReleaseMemory != nil {
+			v := int(*t.MaxReleaseMemory)
+			maxRel = &v
+		}
+		var cpuCount *int
+		if t.CpuCount != nil {
+			v := int(*t.CpuCount)
+			cpuCount = &v
+		}
+		pool := ReleasePoolOf(maxRel, releaseUsed[t.ID])
+		pool.Builder = BuilderMB(t.BuilderMemoryBytes)
+		pool.Building = imageBuilding[t.ID]
+		pool.CPU = CPUOf(cpuCount, t.CpuLoad)
+
+		out = append(out, TargetSlots{
+			ID:           t.ID,
+			Name:         t.Name,
+			Total:        int(t.SlotsTotal),
+			Reservations: targetReservations(t),
+			Maximums:     targetMaximums(t),
+			Used:         used[t.ID],
+			Connected:    s.registry.Connected(t.ID),
+			Quarantined:  targetQuarantined(t),
+			SignedIn:     targetSignedIn(t),
+			Memory: MemoryState{
+				CapacityBytes:  s.capacityOf(t, globalReserve),
+				CommittedBytes: committed[t.ID],
+				LastCharge:     lastCharges[t.ID],
+				BuilderBytes:   builderChargeOf(t),
+			},
+			Builder: BuilderState{Width: bWidth, Building: building[t.ID]},
+			Release: pool,
+		})
+	}
+	return out, nil
+}
+
+func (s *Service) usedCountsByTarget(ctx context.Context, q *store.Queries) (map[string]map[SlotType]int, error) {
+	rows, err := q.UsedCountsByTargetAndSlotType(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[SlotType]int{}
+	for _, r := range rows {
+		if r.TargetID == nil {
+			continue
+		}
+		st, ok := ParseSlotType(r.SlotType)
+		if !ok {
+			continue
+		}
+		if out[*r.TargetID] == nil {
+			out[*r.TargetID] = map[SlotType]int{}
+		}
+		out[*r.TargetID][st] = int(r.Cnt)
+	}
+	return out, nil
+}
+
+func (s *Service) lastChargesInTx(ctx context.Context, q *store.Queries) (map[string]map[SlotType]int64, error) {
+	rows, err := q.LastGrantedCharges(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[SlotType]int64{}
+	for _, r := range rows {
+		if r.TargetID == nil {
+			continue
+		}
+		st, ok := ParseSlotType(r.SlotType)
+		if !ok {
+			continue
+		}
+		if out[*r.TargetID] == nil {
+			out[*r.TargetID] = map[SlotType]int64{}
+		}
+		if b := ChargeOfSpec(r.Spec); b > 0 {
+			out[*r.TargetID][st] = b
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) newestChargesInTx(ctx context.Context, q *store.Queries) (map[SlotType]int64, error) {
+	rows, err := q.NewestGrantedChargeBySlotType(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[SlotType]int64{}
+	for _, r := range rows {
+		st, ok := ParseSlotType(r.SlotType)
+		if !ok {
+			continue
+		}
+		if b := ChargeOfSpec(r.Spec); b > 0 {
+			out[st] = b
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) recalculateInTx(ctx context.Context, q *store.Queries, t *store.Target, globalReserve int64) (bool, error) {
+	before := t.SlotsTotal
+	capBytes := s.capacityOf(*t, globalReserve)
+	if capBytes == nil {
+		t.SlotsByMemory = nil
+	} else {
+		allLast, err := s.lastChargesInTx(ctx, q)
+		if err != nil {
+			return false, err
+		}
+		newest, err := s.newestChargesInTx(ctx, q)
+		if err != nil {
+			return false, err
+		}
+		prices := map[SlotType]int64{}
+		own := allLast[t.ID]
+		for _, st := range AllSlotTypes {
+			p := own[st]
+			if p <= 0 {
+				p = newest[st]
+			}
+			if p > 0 {
+				prices[st] = p
+			}
+		}
+		byMem := SlotsByMemory(capBytes, builderChargeOf(*t), targetReservations(*t), targetMaximums(*t), prices)
+		t.SlotsByMemory = intPtrToInt32Ptr(byMem)
+	}
+	t.SlotsTotal = int32(EffectiveSlots(t.SlotsSetting, t.SlotsByMemory, t.SlotsReported))
+	return t.SlotsTotal != before, nil
+}
+
+func (s *Service) requireMemoryHoldsSlotsInTx(ctx context.Context, q *store.Queries, t store.Target, globalReserve int64) error {
+	allLast, err := s.lastChargesInTx(ctx, q)
+	if err != nil {
+		return err
+	}
+	ref := SettingsRefusal(TargetSlots{
+		ID:           t.ID,
+		Name:         t.Name,
+		Total:        int(t.SlotsTotal),
+		Reservations: targetReservations(t),
+		Maximums:     targetMaximums(t),
+		Connected:    true,
+		SignedIn:     true,
+		Memory: MemoryState{
+			CapacityBytes: s.capacityOf(t, globalReserve),
+			LastCharge:    allLast[t.ID],
+			BuilderBytes:  builderChargeOf(t),
+		},
+	})
+	if ref != "" {
+		return syserr.BadRequestCode(syserr.SlotsExceedMemory, ref)
+	}
+	return nil
+}
+
+// --- Release runs & memory helpers ---
+
+type releaseRuns struct {
+	volumes    map[string]store.WorkVolume
+	keeps      []RunKeep
+	oldest     map[string]RunKeep
+	priorities map[string]int
+}
+
+func (r *releaseRuns) order(l store.Lease, req AllocRequest) AllocRequest {
+	if isPreparer(l) {
+		if l.TargetID != nil {
+			if first, ok := r.oldest[*l.TargetID]; ok {
+				req.Run = ""
+				ts := first.StartedAt
+				req.RunStartedAt = &ts
+				if first.Priority > req.Priority {
+					req.Priority = first.Priority
+				}
+			}
+		}
+		return req
+	}
+	run := runOf(l)
+	if run == "" {
+		return req
+	}
+	vol, ok := r.volumes[run]
+	if !ok {
+		return req
+	}
+	req.Run = run
+	ts := vol.CreatedAt
+	req.RunStartedAt = &ts
+	if p, ok := r.priorities[run]; ok {
+		req.Priority = p
+	}
+	return req
+}
+
+func (r *releaseRuns) recordPeak(ctx context.Context, q *store.Queries, l store.Lease, mb int) error {
+	run := runOf(l)
+	if run == "" {
+		return nil
+	}
+	vol, ok := r.volumes[run]
+	if !ok || int32(mb) <= vol.PeakReleaseMemory {
+		return nil
+	}
+	vol.PeakReleaseMemory = int32(mb)
+	r.volumes[run] = vol
+	return q.UpdateWorkVolumePeakMemory(ctx, store.UpdateWorkVolumePeakMemoryParams{
+		OwnerApp:          vol.OwnerApp,
+		WorkKey:           vol.WorkKey,
+		PeakReleaseMemory: vol.PeakReleaseMemory,
+	})
+}
+
+func runOf(l store.Lease) string {
+	st, _ := ParseSlotType(l.SlotType)
+	if !st.UsesReleaseMemory() || isPreparer(l) || l.WorkKey == nil || !strings.HasPrefix(*l.WorkKey, ReleaseWorkKeyPrefix) {
+		return ""
+	}
+	return l.OwnerApp + "/" + *l.WorkKey
+}
+
+func isPreparer(l store.Lease) bool {
+	return l.Role != nil && *l.Role == protocol.RolePreparer
+}
+
+func volumeKeyOf(l store.Lease) string {
+	if l.WorkKey == nil || *l.WorkKey == "" {
+		return ""
+	}
+	// qits-3952: an IMAGE_BUILD lease that names a repository builds from git, not a volume.
+	if l.SlotType == string(SlotImageBuild) && l.Repository != nil && *l.Repository != "" {
+		return ""
+	}
+	return *l.WorkKey
+}
+
+func (s *Service) runsInTx(ctx context.Context, q *store.Queries, allVols []store.WorkVolume) (*releaseRuns, error) {
+	vols := map[string]store.WorkVolume{}
+	for _, v := range allVols {
+		if v.PurgeRequestedAt == nil && v.LostAt == nil && strings.HasPrefix(v.WorkKey, ReleaseWorkKeyPrefix) {
+			vols[v.OwnerApp+"/"+v.WorkKey] = v
+		}
+	}
+	liveLeases, err := q.ListLeasesFiltered(ctx, store.ListLeasesFilteredParams{})
+	if err != nil {
+		return nil, err
+	}
+	priorities := map[string]int{}
+	held := map[string]int{}
+	running := map[string]bool{}
+	proceeding := map[string]bool{}
+
+	for _, l := range liveLeases {
+		st, _ := ParseSlotType(l.SlotType)
+		if !st.UsesReleaseMemory() {
+			continue
+		}
+		run := runOf(l)
+		if run == "" {
+			continue
+		}
+		if cur, ok := priorities[run]; !ok || int(l.Priority) > cur {
+			priorities[run] = int(l.Priority)
+		}
+		ls, _ := ParseLeaseState(l.State)
+		if l.TargetID != nil && ls.Occupying() {
+			if vol, ok := vols[run]; ok {
+				running[run] = true
+				if *l.TargetID == vol.TargetID {
+					held[run] += s.poolHoldOf(l)
+				}
+			}
+			if st == SlotImageBuild || l.ReleaseMemoryRequested != nil {
+				proceeding[run] = true
+			}
+		}
+	}
+
+	var keeps []RunKeep
+	oldest := map[string]RunKeep{}
+	for run := range running {
+		vol := vols[run]
+		keep := 0
+		if proceeding[run] {
+			keep = maxInt(0, int(vol.PeakReleaseMemory)-held[run])
+		}
+		entry := RunKeep{
+			TargetID:  vol.TargetID,
+			Run:       run,
+			StartedAt: vol.CreatedAt,
+			KeepMB:    keep,
+			Priority:  priorities[run],
+		}
+		keeps = append(keeps, entry)
+		if cur, ok := oldest[vol.TargetID]; !ok ||
+			entry.Priority > cur.Priority ||
+			(entry.Priority == cur.Priority && entry.StartedAt.Before(cur.StartedAt)) {
+			oldest[vol.TargetID] = entry
+		}
+	}
+	return &releaseRuns{volumes: vols, keeps: keeps, oldest: oldest, priorities: priorities}, nil
+}
+
+func (s *Service) idleBytes() int64 {
+	b, _ := ParseDockerSize(s.cfg.Targets.ReleaseIdleMemory)
+	return b
+}
+
+func (s *Service) checkoutMB() int {
+	b, _ := ParseDockerSize(s.cfg.Targets.ReleaseCheckoutMemory)
+	return PoolHold(0, b)
+}
+
+func (s *Service) poolHoldAt(memoryMB int) int {
+	limitBytes := s.idleBytes()
+	if memoryMB > 0 {
+		limitBytes = int64(memoryMB) * MBBytes
+	}
+	return PoolHold(memoryMB, limitBytes)
+}
+
+func (s *Service) memoryOf(l store.Lease) string {
+	if l.SlotType != string(SlotRelease) || l.ReleaseMemory == nil {
+		return ""
+	}
+	if *l.ReleaseMemory > 0 {
+		return fmt.Sprintf("%dm", *l.ReleaseMemory)
+	}
+	return s.cfg.Targets.ReleaseIdleMemory
+}
+
+func (s *Service) limitBytesOf(l store.Lease) int64 {
+	if mem := s.memoryOf(l); mem != "" {
+		b, _ := ParseDockerSize(mem)
+		return b
+	}
+	return ChargeOfSpec(l.Spec)
+}
+
+func (s *Service) poolHoldOf(l store.Lease) int {
+	st, _ := ParseSlotType(l.SlotType)
+	if !st.UsesReleaseMemory() {
+		return 0
+	}
+	return PoolHold(int32OrZero(l.ReleaseMemory), s.limitBytesOf(l))
+}
+
+func (s *Service) requestOf(l store.Lease, pinned string) AllocRequest {
+	st, _ := ParseSlotType(l.SlotType)
+	return AllocRequest{
+		LeaseID:      l.ID,
+		Type:         st,
+		Priority:     int(l.Priority),
+		RequestedAt:  l.RequestedAt,
+		PinnedTo:     pinned,
+		ChargeBytes:  ChargeOfSpec(l.Spec),
+		Avoiding:     strOrEmpty(l.AvoidTargetID),
+		Builds:       l.Builds,
+		ReleaseUnits: int32OrZero(l.ReleaseMemory),
+	}
+}
+
+func (s *Service) growthOf(l store.Lease, held, wanted int) AllocRequest {
+	at := l.RequestedAt
+	if l.ReleaseMemoryRequestedAt != nil {
+		at = *l.ReleaseMemoryRequestedAt
+	}
+	return AllocRequest{
+		LeaseID:      l.ID,
+		Type:         SlotRelease,
+		Priority:     int(l.Priority),
+		RequestedAt:  at,
+		PinnedTo:     strOrEmpty(l.TargetID),
+		ReleaseUnits: maxInt(0, wanted-held),
+	}
+}
+
+func (s *Service) requestEstimateInTx(ctx context.Context, q *store.Queries) int {
+	count := maxInt(1, s.cfg.Targets.ReleaseEstimateRequests)
+	idle := s.poolHoldAt(0)
+	rows, err := q.ListNewestReleaseRequestPeaks(ctx, int32(count))
+	if err != nil {
+		return s.cfg.Targets.ReleaseImageBuildMemory
+	}
+	peaks := make([]int, 0, len(rows))
+	for _, p := range rows {
+		peaks = append(peaks, int(p))
+	}
+	return RequestEstimate(peaks, idle, s.cfg.Targets.ReleaseImageBuildMemory, count, s.cfg.Targets.ReleaseEstimatePct)
+}
+
+func (s *Service) requestsAtOnce(t store.Target, estimate int) int {
+	var cores *int
+	if t.CpuCount != nil {
+		v := int(*t.CpuCount)
+		cores = &v
+	}
+	return BuildsAtOnce(int32OrZero(t.MaxReleaseMemory), cores, estimate, s.cfg.Targets.ReleaseCoresPerBuild)
+}
+
+func (s *Service) provisionedVolumesInTx(ctx context.Context, q *store.Queries) (map[string][]store.WorkVolume, error) {
+	allVols, err := q.ListAllWorkVolumes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	liveLeases, err := q.ListLeasesFiltered(ctx, store.ListLeasesFilteredParams{SlotType: ptrStr(string(SlotRelease))})
+	if err != nil {
+		return nil, err
+	}
+	liveKeys := map[string]bool{}
+	for _, l := range liveLeases {
+		if l.WorkKey != nil && strings.HasPrefix(*l.WorkKey, ReleaseWorkKeyPrefix) {
+			ls, _ := ParseLeaseState(l.State)
+			if ls == LeaseQueued || ls.Occupying() {
+				liveKeys[l.OwnerApp+"/"+*l.WorkKey] = true
+			}
+		}
+	}
+	cutoff := time.Now().UTC().Add(-s.cfg.Targets.ReleaseProvisionGrace)
+	out := map[string][]store.WorkVolume{}
+	for _, v := range allVols {
+		if v.PurgeRequestedAt != nil || v.LostAt != nil || !strings.HasPrefix(v.WorkKey, ReleaseWorkKeyPrefix) {
+			continue
+		}
+		key := v.OwnerApp + "/" + v.WorkKey
+		if liveKeys[key] || v.CreatedAt.After(cutoff) {
+			out[v.TargetID] = append(out[v.TargetID], v)
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) releaseMemoryView(ctx context.Context, t store.Target) *TargetReleaseMemoryView {
+	if t.MaxReleaseMemory == nil {
+		return nil
+	}
+	total := int(*t.MaxReleaseMemory)
+	tid := t.ID
+	occ, _ := s.q.ListOccupyingLeasesByTarget(ctx, &tid)
+	used := 0
+	for _, l := range occ {
+		st, _ := ParseSlotType(l.SlotType)
+		if st.UsesReleaseMemory() {
+			used += s.poolHoldOf(l)
+		}
+	}
+	est := s.requestEstimateInTx(ctx, s.q)
+	atOnce := s.requestsAtOnce(t, est)
+	provMap, _ := s.provisionedVolumesInTx(ctx, s.q)
+	provVols := provMap[t.ID]
+	idle := s.poolHoldAt(0)
+	held := make([]int, 0, len(provVols))
+	for _, v := range provVols {
+		if int(v.PeakReleaseMemory) > idle {
+			held = append(held, int(v.PeakReleaseMemory))
+		} else {
+			held = append(held, est)
+		}
+	}
+	var cores *int
+	if t.CpuCount != nil {
+		v := int(*t.CpuCount)
+		cores = &v
+	}
+	reqFree := RequestsTaken(total, CPUOf(cores, t.CpuLoad), held, est, &atOnce)
+	return &TargetReleaseMemoryView{
+		Total:          total,
+		Used:           used,
+		Free:           maxInt(0, total-used),
+		RequestsAtOnce: atOnce,
+		Provisioned:    len(provVols),
+		RequestsFree:   reqFree,
+	}
+}
+
+func (s *Service) volumeTargetInTx(ctx context.Context, q *store.Queries, excluded map[string]bool) (string, error) {
+	allTargets, err := q.ListTargets(ctx)
+	if err != nil {
+		return "", err
+	}
+	var rows []store.Target
+	for _, t := range allTargets {
+		if !excluded[t.ID] {
+			rows = append(rows, t)
+		}
+	}
+	slots, err := s.slotsInTx(ctx, q, rows)
+	if err != nil {
+		return "", err
+	}
+	provMap, err := s.provisionedVolumesInTx(ctx, q)
+	if err != nil {
+		return "", err
+	}
+	idle := s.poolHoldAt(0)
+	est := s.requestEstimateInTx(ctx, q)
+	provisioned := map[string]int{}
+	concurrency := map[string]int{}
+	for _, r := range rows {
+		vols := provMap[r.ID]
+		held := make([]int, 0, len(vols))
+		for _, v := range vols {
+			if int(v.PeakReleaseMemory) > idle {
+				held = append(held, int(v.PeakReleaseMemory))
+			} else {
+				held = append(held, est)
+			}
+		}
+		provisioned[r.ID] = len(held)
+		atOnce := s.requestsAtOnce(r, est)
+		var cores *int
+		if r.CpuCount != nil {
+			v := int(*r.CpuCount)
+			cores = &v
+		}
+		if !TakesAnotherRequest(int32OrZero(r.MaxReleaseMemory), CPUOf(cores, r.CpuLoad), held, est, &atOnce) {
+			concurrency[r.ID] = len(held)
+		}
+	}
+	pending := map[string]int64{}
+	checkout := int64(maxInt(s.checkoutMB(), idle))
+	for tid, vols := range provMap {
+		pending[tid] += int64(len(vols)) * checkout
+	}
+	return VolumeTarget(slots, pending, provisioned, concurrency), nil
+}
+
+func workVolumeNameForLease(l store.Lease, targetID string) string {
+	if len(l.Adopt) > 0 {
+		var m map[string]string
+		if err := json.Unmarshal(l.Adopt, &m); err == nil && m["volume"] != "" {
+			return m["volume"]
+		}
+	}
+	return WorkVolumeName(strOrEmpty(l.WorkKey), targetID)
+}
+
+func WorkVolumeName(workKey, targetID string) string {
+	prefix := targetID
+	if len(prefix) > 8 {
+		prefix = prefix[:8]
+	}
+	return "qits-system-runner-work-" + workKey + "-" + prefix
+}
+
+func setLeaseDetailInTx(ctx context.Context, q *store.Queries, l *store.Lease, detail *string) bool {
+	if strOrEmpty(l.Detail) == strOrEmpty(detail) && (l.Detail == nil) == (detail == nil) {
+		return false
+	}
+	l.Detail = detail
+	if upd, err := q.UpdateLease(ctx, leaseToUpdateParams(*l)); err == nil {
+		*l = upd
+	}
+	return true
+}
+
+func leaseToUpdateParams(l store.Lease) store.UpdateLeaseParams {
+	return store.UpdateLeaseParams{
+		ID:                       l.ID,
+		TargetID:                 l.TargetID,
+		AvoidTargetID:            l.AvoidTargetID,
+		Priority:                 l.Priority,
+		State:                    l.State,
+		Spec:                     l.Spec,
+		SpecHash:                 l.SpecHash,
+		ExitCode:                 l.ExitCode,
+		Detail:                   l.Detail,
+		GrantedAt:                l.GrantedAt,
+		StartedAt:                l.StartedAt,
+		EndedAt:                  l.EndedAt,
+		EndingSince:              l.EndingSince,
+		EndingNudgedAt:           l.EndingNudgedAt,
+		OomKills:                 l.OomKills,
+		OomEvents:                l.OomEvents,
+		MemoryPeakBytes:          l.MemoryPeakBytes,
+		OomKilled:                l.OomKilled,
+		Resolvers:                l.Resolvers,
+		ResolversStale:           l.ResolversStale,
+		Generation:               l.Generation,
+		ReleaseMemory:            l.ReleaseMemory,
+		ReleaseMemoryRequested:   l.ReleaseMemoryRequested,
+		ReleaseMemoryRequestedAt: l.ReleaseMemoryRequestedAt,
+		MemoryLimitBytes:         l.MemoryLimitBytes,
+		Digest:                   l.Digest,
+	}
+}

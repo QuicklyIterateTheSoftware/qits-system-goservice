@@ -1,0 +1,1493 @@
+package targets
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/config"
+	"qits.wohlben.eu/qits-system-goservice/internal/peers"
+	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
+	"qits.wohlben.eu/qits-system-goservice/internal/runner"
+	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
+	"qits.wohlben.eu/qits-system-goservice/internal/store"
+)
+
+const (
+	AwaitingFirstHealthCheck = "awaiting first health check"
+	ReleaseWorkKeyPrefix     = "rel-"
+	PreparerOwnerRefPrefix   = "preparer-"
+	NeverDialledBack         = "never-dialled-back"
+	SlotsMax                 = 1024
+	DescriptionMax           = 1024
+	OwnerRefMax              = 255
+	DefaultNodeMemoryReserve = 2 * 1024 * 1024 * 1024
+)
+
+var (
+	reTargetName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
+	reWorkKey    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	reDockerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
+	reRepoName   = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}$`)
+	reCommitSHA  = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
+
+// UsageSample is the latest live CPU/memory/disk reading from a target's runner (in-memory by design).
+type UsageSample struct {
+	CPUBusyPercent   *float64
+	CPUCount         *int
+	MemoryUsedBytes  *int64
+	MemoryTotalBytes *int64
+	DiskUsedBytes    *int64
+	DiskTotalBytes   *int64
+	SampledAt        time.Time
+}
+
+type publishedUsage struct {
+	sample UsageSample
+	at     time.Time
+}
+
+// Operator carries the authenticated caller's identity for operator audit rows.
+type Operator struct {
+	Actor string
+	Roles string
+}
+
+// Service coordinates all target, lease, volume, exec, warm-image, preparer, and runner operations.
+type Service struct {
+	pool         *pgxpool.Pool
+	q            *store.Queries
+	cfg          config.Config
+	registry     *runner.Registry
+	health       *runner.HealthManager
+	docker       *runner.DockerManager
+	execs        *runner.ExecManager
+	signIns      *runner.SignInManager
+	addresses    *runner.Addresses
+	pins         *runner.Pins
+	install      *runner.InstallScript
+	commissioner *peers.Commissioner
+	projects     *peers.ProjectsClient
+	events       *Events
+	loginIssues  *LoginIssues
+	log          *slog.Logger
+
+	// Single-flight coalesced allocation pass
+	allocMu     sync.Mutex
+	allocQueued atomic.Bool
+	allocCh     chan struct{}
+	stopCh      chan struct{}
+	stopOnce    sync.Once
+
+	// In-memory live usage samples (by design)
+	usageMu        sync.Mutex
+	usages         map[string]UsageSample
+	publishedUsage map[string]publishedUsage
+
+	// In-memory probe image tracking (by design)
+	probeMu    sync.Mutex
+	newestSent string
+}
+
+// NewService constructs the targets domain Service and wires it to Registry.
+func NewService(
+	pool *pgxpool.Pool,
+	cfg config.Config,
+	registry *runner.Registry,
+	health *runner.HealthManager,
+	docker *runner.DockerManager,
+	execs *runner.ExecManager,
+	signIns *runner.SignInManager,
+	addresses *runner.Addresses,
+	pins *runner.Pins,
+	install *runner.InstallScript,
+	commissioner *peers.Commissioner,
+	projects *peers.ProjectsClient,
+	events *Events,
+	loginIssues *LoginIssues,
+	log *slog.Logger,
+) *Service {
+	if log == nil {
+		log = slog.Default()
+	}
+	s := &Service{
+		pool:           pool,
+		q:              store.New(pool),
+		cfg:            cfg,
+		registry:       registry,
+		health:         health,
+		docker:         docker,
+		execs:          execs,
+		signIns:        signIns,
+		addresses:      addresses,
+		pins:           pins,
+		install:        install,
+		commissioner:   commissioner,
+		projects:       projects,
+		events:         events,
+		loginIssues:    loginIssues,
+		log:            log,
+		allocCh:        make(chan struct{}, 1),
+		stopCh:         make(chan struct{}),
+		usages:         map[string]UsageSample{},
+		publishedUsage: map[string]publishedUsage{},
+	}
+	// Wire connection state changes to publish TargetConnectionChanged.
+	registry.SetConnectionListener(func(targetID string, connected bool, state runner.ConnectionState, upgradingTo, runnerVersion *string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		t, err := s.q.GetTarget(ctx, targetID)
+		name := targetID
+		if err == nil {
+			name = t.Name
+		}
+		s.events.ConnectionChanged(ctx, targetID, name, connected, state, upgradingTo, runnerVersion)
+	})
+	go s.allocLoop()
+	return s
+}
+
+// ResetInMemory clears all in-memory caches and live maps (used by tests).
+func (s *Service) ResetInMemory() {
+	s.usageMu.Lock()
+	s.usages = map[string]UsageSample{}
+	s.publishedUsage = map[string]publishedUsage{}
+	s.usageMu.Unlock()
+	s.probeMu.Lock()
+	s.newestSent = ""
+	s.probeMu.Unlock()
+	s.registry.ResetInMemory()
+	if s.signIns != nil {
+		s.signIns.ResetInMemory()
+	}
+}
+
+// Close stops background allocation worker goroutines.
+func (s *Service) Close() {
+	s.stopOnce.Do(func() { close(s.stopCh) })
+}
+
+func (s *Service) Registry() *runner.Registry           { return s.registry }
+func (s *Service) HealthManager() *runner.HealthManager { return s.health }
+func (s *Service) DockerManager() *runner.DockerManager { return s.docker }
+func (s *Service) ExecManager() *runner.ExecManager     { return s.execs }
+func (s *Service) SignInManager() *runner.SignInManager { return s.signIns }
+func (s *Service) InstallScript() *runner.InstallScript { return s.install }
+func (s *Service) Addresses() *runner.Addresses         { return s.addresses }
+func (s *Service) Pins() *runner.Pins                   { return s.pins }
+func (s *Service) Queries() *store.Queries              { return s.q }
+func (s *Service) LoginIssues() *LoginIssues            { return s.loginIssues }
+
+// --- DroppedStore implementation (qits-4040: target.dropped_at in PostgreSQL) ---
+
+type DBDroppedStore struct {
+	q *store.Queries
+}
+
+func NewDBDroppedStore(q *store.Queries) *DBDroppedStore {
+	return &DBDroppedStore{q: q}
+}
+
+func (d *DBDroppedStore) GetDroppedAt(ctx context.Context, targetID string) (*time.Time, error) {
+	t, err := d.q.GetTarget(ctx, targetID)
+	if err != nil {
+		return nil, err
+	}
+	return t.DroppedAt, nil
+}
+
+func (d *DBDroppedStore) SetDroppedAt(ctx context.Context, targetID string, at time.Time) error {
+	return d.q.UpdateTargetDroppedAt(ctx, store.UpdateTargetDroppedAtParams{
+		ID:        targetID,
+		DroppedAt: &at,
+	})
+}
+
+func (d *DBDroppedStore) ClearDroppedAt(ctx context.Context, targetID string) error {
+	return d.q.UpdateTargetDroppedAt(ctx, store.UpdateTargetDroppedAtParams{
+		ID:        targetID,
+		DroppedAt: nil,
+	})
+}
+
+// --- Transaction helper ---
+
+func (s *Service) withTx(ctx context.Context, fn func(q *store.Queries) error) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := fn(s.q.WithTx(tx)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+// --- Targets CRUD & Configuration ---
+
+type ReservationsInput struct {
+	CI        *int `json:"ci"`
+	Workspace *int `json:"workspace"`
+	Desk      *int `json:"desk"`
+	Agent     *int `json:"agent"`
+}
+
+type CreateTargetInput struct {
+	Name         string             `json:"name"`
+	Description  *string            `json:"description"`
+	Reservations *ReservationsInput `json:"reservations"`
+	Slots        *int               `json:"slots"`
+}
+
+type PatchTargetInput struct {
+	Description            *string             `json:"description"`
+	HasDescription         bool
+	Reservations           *ReservationsInput
+	Maximums               map[SlotType]*int
+	HasMaximums            bool
+	NodeMemoryReserveBytes *int64
+	HasNodeMemoryReserve   bool
+	Slots                  *int
+	HasSlots               bool
+	GitMirror              *bool
+	ArtifactsMirror        *bool
+	ImageMirror            *bool
+	ReleaseMemory          *int
+	HasReleaseMemory       bool
+}
+
+func (s *Service) ListTargets(ctx context.Context) ([]TargetView, error) {
+	rows, err := s.q.ListTargets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	used, err := s.usedCountsByTarget(ctx, s.q)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TargetView, 0, len(rows))
+	for _, t := range rows {
+		relMem := s.releaseMemoryView(ctx, t)
+		out = append(out, s.TargetToView(t, used[t.ID], relMem))
+	}
+	return out, nil
+}
+
+func (s *Service) GetTargetView(ctx context.Context, id string) (TargetView, error) {
+	t, err := s.getTarget(ctx, id)
+	if err != nil {
+		return TargetView{}, err
+	}
+	used, err := s.usedCountsByTarget(ctx, s.q)
+	if err != nil {
+		return TargetView{}, err
+	}
+	return s.TargetToView(t, used[t.ID], s.releaseMemoryView(ctx, t)), nil
+}
+
+func (s *Service) getTarget(ctx context.Context, id string) (store.Target, error) {
+	t, err := s.q.GetTarget(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return store.Target{}, syserr.NotFound("No target " + id)
+		}
+		return store.Target{}, err
+	}
+	return t, nil
+}
+
+func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (TargetRegistrationView, error) {
+	if !reTargetName.MatchString(in.Name) {
+		return TargetRegistrationView{}, syserr.BadRequest(
+			fmt.Sprintf("A target's name is a lower-case letter, then up to 63 lower-case letters, digits and hyphens; not '%s'", in.Name))
+	}
+	if in.Description != nil && len(*in.Description) > DescriptionMax {
+		return TargetRegistrationView{}, syserr.BadRequest(
+			fmt.Sprintf("A target's description is at most %d characters", DescriptionMax))
+	}
+	resSum, err := validateReservations(in.Reservations)
+	if err != nil {
+		return TargetRegistrationView{}, err
+	}
+	if err := validateInstallSlots(in.Slots, resSum); err != nil {
+		return TargetRegistrationView{}, err
+	}
+	if _, err := s.q.GetTargetByName(ctx, in.Name); err == nil {
+		return TargetRegistrationView{}, syserr.Conflict(syserr.TargetNameTaken, "Target name "+in.Name+" is taken")
+	}
+	if err := s.install.RequireRenderable(); err != nil {
+		return TargetRegistrationView{}, err
+	}
+
+	targetID := ids.New().String()
+	issued, err := s.commissioner.RegistrationToken(ctx, targetID)
+	if err != nil {
+		return TargetRegistrationView{}, err
+	}
+	if err := runner.RequireCarriable(issued.Token); err != nil {
+		s.commissioner.DeleteToken(ctx, issued.TokenID)
+		return TargetRegistrationView{}, err
+	}
+
+	now := time.Now().UTC()
+	var desc *string
+	if in.Description != nil && strings.TrimSpace(*in.Description) != "" {
+		d := *in.Description
+		desc = &d
+	}
+	var slotsSetting *int32
+	if in.Slots != nil {
+		v := int32(*in.Slots)
+		slotsSetting = &v
+	}
+	slotsTotal := int32(EffectiveSlots(slotsSetting, nil, nil))
+	ci, ws, dk, ag := reservationsOrZero(in.Reservations)
+	reason := AwaitingFirstHealthCheck
+
+	var created store.Target
+	err = s.withTx(ctx, func(q *store.Queries) error {
+		var cerr error
+		created, cerr = q.CreateTarget(ctx, store.CreateTargetParams{
+			ID:                       targetID,
+			Name:                     in.Name,
+			Description:              desc,
+			SlotsTotal:               slotsTotal,
+			ReservedCi:               int32(ci),
+			ReservedWorkspace:        int32(ws),
+			ReservedDesk:             int32(dk),
+			ReservedAgent:            int32(ag),
+			SlotsSetting:             slotsSetting,
+			RegistrationTokenID:      &issued.TokenID,
+			RegistrationTokenSubject: &issued.Subject,
+			QuarantinedAt:            &now,
+			QuarantineReason:         &reason,
+			CreatedAt:                now,
+		})
+		return cerr
+	})
+	if err != nil {
+		s.commissioner.DeleteToken(ctx, issued.TokenID)
+		if isUniqueViolation(err) {
+			return TargetRegistrationView{}, syserr.Conflict(syserr.TargetNameTaken, "Target name "+in.Name+" is taken")
+		}
+		return TargetRegistrationView{}, err
+	}
+
+	installSlots := maxInt(int(created.SlotsTotal), targetReservationsSum(created))
+	if in.Slots != nil && *in.Slots > 0 {
+		installSlots = *in.Slots
+	}
+	line, err := s.install.Line(created.ID, issued.Token, installSlots)
+	if err != nil {
+		return TargetRegistrationView{}, err
+	}
+	return TargetRegistrationView{
+		Target:            s.TargetToView(created, map[SlotType]int{}, nil),
+		RegistrationToken: issued.Token,
+		InstallLine:       line,
+	}, nil
+}
+
+func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInput) (TargetView, error) {
+	if in.HasDescription && in.Description != nil && len(*in.Description) > DescriptionMax {
+		return TargetView{}, syserr.BadRequest(fmt.Sprintf("A target's description is at most %d characters", DescriptionMax))
+	}
+	if in.HasNodeMemoryReserve && in.NodeMemoryReserveBytes != nil && *in.NodeMemoryReserveBytes < 0 {
+		return TargetView{}, syserr.BadRequest(fmt.Sprintf("A node memory reserve is at least 0 bytes, not %d", *in.NodeMemoryReserveBytes))
+	}
+	if _, err := validateReservations(in.Reservations); err != nil {
+		return TargetView{}, err
+	}
+	if err := validateMaximums(in.Maximums); err != nil {
+		return TargetView{}, err
+	}
+	if in.HasSlots && in.Slots != nil && (*in.Slots < 0 || *in.Slots > SlotsMax) {
+		return TargetView{}, syserr.BadRequest(fmt.Sprintf("A slots setting is between 0 and %d, or null for none, not %d", SlotsMax, *in.Slots))
+	}
+
+	// Pre-check if mirrors are turning on (auto-enabling git+artifacts when starting release memory).
+	existing, err := s.getTarget(ctx, id)
+	if err != nil {
+		return TargetView{}, err
+	}
+	offeredBefore := targetReleaseMemoryBytes(existing) > 0
+	if in.HasReleaseMemory && in.ReleaseMemory != nil && *in.ReleaseMemory > 0 && !offeredBefore {
+		if in.GitMirror == nil && !existing.GitMirror {
+			t := true
+			in.GitMirror = &t
+		}
+		if in.ArtifactsMirror == nil && !existing.ArtifactsMirror {
+			t := true
+			in.ArtifactsMirror = &t
+		}
+	}
+
+	turnsAnyMirrorOn := (in.GitMirror != nil && *in.GitMirror) ||
+		(in.ArtifactsMirror != nil && *in.ArtifactsMirror) ||
+		(in.ImageMirror != nil && *in.ImageMirror)
+	var mirrorClient *peers.RunnerClient
+	if turnsAnyMirrorOn && (existing.NodeMirrorClientID == nil || existing.NodeMirrorClientSecret == nil) {
+		rc, cerr := s.commissioner.NodeMirrorClient(ctx, id)
+		if cerr != nil {
+			return TargetView{}, cerr
+		}
+		mirrorClient = &rc
+		defer s.commissioner.NodeMirrorSettled(id)
+	}
+
+	globalReserve := s.globalNodeMemoryReserve()
+	var patched store.Target
+	var slotsMoved, mirrorMoved bool
+	var releasedClients []string
+
+	err = s.withTx(ctx, func(q *store.Queries) error {
+		t, gerr := q.GetTargetForUpdate(ctx, id)
+		if gerr != nil {
+			if errors.Is(gerr, pgx.ErrNoRows) {
+				return syserr.NotFound("No target " + id)
+			}
+			return gerr
+		}
+
+		// Mirrors
+		if in.GitMirror != nil || in.ArtifactsMirror != nil || in.ImageMirror != nil {
+			gitBefore, artBefore, imgBefore := t.GitMirror, t.ArtifactsMirror, t.ImageMirror
+			git := gitBefore
+			if in.GitMirror != nil {
+				git = *in.GitMirror
+			}
+			art := artBefore
+			if in.ArtifactsMirror != nil {
+				art = *in.ArtifactsMirror
+			}
+			img := imgBefore
+			if in.ImageMirror != nil {
+				img = *in.ImageMirror
+			}
+			if git || art || img {
+				if t.NodeMirrorClientID != nil && t.NodeMirrorClientSecret != nil {
+					if mirrorClient != nil && mirrorClient.ClientID != *t.NodeMirrorClientID {
+						releasedClients = append(releasedClients, mirrorClient.ClientID)
+					}
+				} else {
+					if mirrorClient == nil {
+						return syserr.BadGateway(syserr.CommissionFailed, "A node mirror is turned on with its client")
+					}
+					if t.NodeMirrorClientID != nil {
+						releasedClients = append(releasedClients, *t.NodeMirrorClientID)
+					}
+					cid, sec := mirrorClient.ClientID, mirrorClient.Secret
+					t.NodeMirrorClientID = &cid
+					t.NodeMirrorClientSecret = &sec
+				}
+				t.GitMirror = git
+				t.ArtifactsMirror = art
+				t.ImageMirror = img
+			} else {
+				if t.NodeMirrorClientID != nil {
+					releasedClients = append(releasedClients, *t.NodeMirrorClientID)
+				}
+				if mirrorClient != nil && (t.NodeMirrorClientID == nil || mirrorClient.ClientID != *t.NodeMirrorClientID) {
+					releasedClients = append(releasedClients, mirrorClient.ClientID)
+				}
+				t.GitMirror = false
+				t.ArtifactsMirror = false
+				t.ImageMirror = false
+				t.NodeMirrorClientID = nil
+				t.NodeMirrorClientSecret = nil
+			}
+			mirrorMoved = gitBefore != t.GitMirror || artBefore != t.ArtifactsMirror || imgBefore != t.ImageMirror
+		}
+
+		if in.HasDescription {
+			if in.Description == nil || strings.TrimSpace(*in.Description) == "" {
+				t.Description = nil
+			} else {
+				d := *in.Description
+				t.Description = &d
+			}
+		}
+		if in.Reservations != nil {
+			if in.Reservations.CI != nil {
+				t.ReservedCi = int32(*in.Reservations.CI)
+			}
+			if in.Reservations.Workspace != nil {
+				t.ReservedWorkspace = int32(*in.Reservations.Workspace)
+			}
+			if in.Reservations.Desk != nil {
+				t.ReservedDesk = int32(*in.Reservations.Desk)
+			}
+			if in.Reservations.Agent != nil {
+				t.ReservedAgent = int32(*in.Reservations.Agent)
+			}
+		}
+		if in.HasMaximums {
+			if v, ok := in.Maximums[SlotCI]; ok {
+				t.MaxCi = intPtrToInt32Ptr(v)
+			}
+			if v, ok := in.Maximums[SlotWorkspace]; ok {
+				t.MaxWorkspace = intPtrToInt32Ptr(v)
+			}
+			if v, ok := in.Maximums[SlotDesk]; ok {
+				t.MaxDesk = intPtrToInt32Ptr(v)
+			}
+			if v, ok := in.Maximums[SlotAgent]; ok {
+				t.MaxAgent = intPtrToInt32Ptr(v)
+			}
+		}
+		if in.HasNodeMemoryReserve {
+			t.NodeMemoryReserveBytes = in.NodeMemoryReserveBytes
+		}
+		if in.HasSlots {
+			t.SlotsSetting = intPtrToInt32Ptr(in.Slots)
+		}
+		wasOffering := targetReleaseMemoryBytes(t) > 0
+		if in.HasReleaseMemory {
+			newRM := intPtrToInt32Ptr(in.ReleaseMemory)
+			if !int32PtrEq(t.MaxReleaseMemory, newRM) {
+				slotsMoved = true
+			}
+			t.MaxReleaseMemory = newRM
+			if capBefore := s.capacityBeforeReleaseOf(t, globalReserve); capBefore != nil && targetReleaseMemoryBytes(t) > *capBefore {
+				return syserr.BadRequestCode(syserr.ReleaseMemoryExceedsMemory,
+					fmt.Sprintf("Target %s holds at most %d MB of release memory (its memory less its node memory reserve), not %d",
+						t.Name, *capBefore/MBBytes, int32OrZero(t.MaxReleaseMemory)))
+			}
+		}
+
+		// requireMirrorsForRelease
+		if targetReleaseMemoryBytes(t) > 0 && !(t.GitMirror && t.ArtifactsMirror) {
+			turnedOff := (in.GitMirror != nil && !*in.GitMirror) || (in.ArtifactsMirror != nil && !*in.ArtifactsMirror)
+			if turnedOff || (in.HasReleaseMemory && !wasOffering) {
+				return syserr.Conflict(syserr.ReleaseNeedsMirrors,
+					fmt.Sprintf("Target %s offers release memory, so it keeps its git and artifacts node mirrors: a release step reads dependencies only through the artifacts mirror and fetches repositories through the git mirror. Offer no release memory first", t.Name))
+			}
+		}
+
+		if in.Reservations != nil || in.HasMaximums || in.HasNodeMemoryReserve || in.HasSlots || in.HasReleaseMemory {
+			moved, rerr := s.recalculateInTx(ctx, q, &t, globalReserve)
+			if rerr != nil {
+				return rerr
+			}
+			slotsMoved = slotsMoved || moved
+		}
+		if in.Reservations != nil || in.HasMaximums || in.HasSlots || in.HasReleaseMemory {
+			if err := requireReservationsWithinTotal(t); err != nil {
+				return err
+			}
+			if err := requireMaximumsCoverReservations(t); err != nil {
+				return err
+			}
+			if err := s.requireMemoryHoldsSlotsInTx(ctx, q, t, globalReserve); err != nil {
+				return err
+			}
+		}
+
+		var uerr error
+		patched, uerr = q.UpdateTarget(ctx, targetToUpdateParams(t))
+		return uerr
+	})
+	if err != nil {
+		if mirrorClient != nil {
+			s.commissioner.DecommissionClient(ctx, mirrorClient.ClientID)
+		}
+		return TargetView{}, err
+	}
+
+	for _, cid := range releasedClients {
+		s.commissioner.DecommissionClient(ctx, cid)
+	}
+	if slotsMoved || mirrorMoved {
+		s.SendAck(ctx, patched.ID)
+		s.RequestPass()
+	}
+	used, _ := s.usedCountsByTarget(ctx, s.q)
+	return s.TargetToView(patched, used[patched.ID], s.releaseMemoryView(ctx, patched)), nil
+}
+
+func (s *Service) ResetNodeMirror(ctx context.Context, id, mirror string) (TargetView, error) {
+	if mirror != "git" && mirror != "artifacts" && mirror != "images" {
+		return TargetView{}, syserr.BadRequestCode(syserr.UnknownMirror,
+			fmt.Sprintf("There is no node mirror '%s' to reset; the ones there are: git, artifacts, images", mirror))
+	}
+	now := time.Now().UTC()
+	var updated store.Target
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		t, gerr := q.GetTargetForUpdate(ctx, id)
+		if gerr != nil {
+			if errors.Is(gerr, pgx.ErrNoRows) {
+				return syserr.NotFound("No target " + id)
+			}
+			return gerr
+		}
+		switch mirror {
+		case "git":
+			t.NodeMirrorGitResetGeneration++
+			t.NodeMirrorGitResetAt = &now
+		case "artifacts":
+			t.NodeMirrorArtifactsResetGeneration++
+			t.NodeMirrorArtifactsResetAt = &now
+		case "images":
+			t.NodeMirrorImagesResetGeneration++
+			t.NodeMirrorImagesResetAt = &now
+		}
+		var uerr error
+		updated, uerr = q.UpdateTarget(ctx, targetToUpdateParams(t))
+		return uerr
+	})
+	if err != nil {
+		return TargetView{}, err
+	}
+	s.SendAck(ctx, updated.ID)
+	used, _ := s.usedCountsByTarget(ctx, s.q)
+	return s.TargetToView(updated, used[updated.ID], s.releaseMemoryView(ctx, updated)), nil
+}
+
+func (s *Service) RecalculateTarget(ctx context.Context, id string) (TargetView, error) {
+	globalReserve := s.globalNodeMemoryReserve()
+	var updated store.Target
+	var moved bool
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		t, gerr := q.GetTargetForUpdate(ctx, id)
+		if gerr != nil {
+			if errors.Is(gerr, pgx.ErrNoRows) {
+				return syserr.NotFound("No target " + id)
+			}
+			return gerr
+		}
+		var rerr error
+		moved, rerr = s.recalculateInTx(ctx, q, &t, globalReserve)
+		if rerr != nil {
+			return rerr
+		}
+		var uerr error
+		updated, uerr = q.UpdateTargetSlotsTotal(ctx, store.UpdateTargetSlotsTotalParams{
+			ID:            t.ID,
+			SlotsByMemory: t.SlotsByMemory,
+			SlotsTotal:    t.SlotsTotal,
+		})
+		return uerr
+	})
+	if err != nil {
+		return TargetView{}, err
+	}
+	if moved {
+		s.SendAck(ctx, updated.ID)
+		s.RequestPass()
+	}
+	used, _ := s.usedCountsByTarget(ctx, s.q)
+	return s.TargetToView(updated, used[updated.ID], s.releaseMemoryView(ctx, updated)), nil
+}
+
+func (s *Service) RecalculateAllTargets(ctx context.Context) {
+	rows, err := s.q.ListTargets(ctx)
+	if err != nil {
+		s.log.Warn("failed to list targets for startup recalculation", "error", err)
+		return
+	}
+	for _, t := range rows {
+		if _, err := s.RecalculateTarget(ctx, t.ID); err != nil {
+			s.log.Warn("failed to recalculate target slots", "targetId", t.ID, "error", err)
+		}
+	}
+}
+
+func (s *Service) DeleteTarget(ctx context.Context, id string) error {
+	var gone store.Target
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		t, gerr := q.GetTargetForUpdate(ctx, id)
+		if gerr != nil {
+			if errors.Is(gerr, pgx.ErrNoRows) {
+				return syserr.NotFound("No target " + id)
+			}
+			return gerr
+		}
+		tid := id
+		live, cerr := q.CountLiveLeasesOnTarget(ctx, &tid)
+		if cerr != nil {
+			return cerr
+		}
+		if live > 0 {
+			return syserr.Conflict(syserr.TargetBusy,
+				fmt.Sprintf("Target %s holds %d lease(s) that have not ended; end them first", t.Name, live))
+		}
+		if err := q.DeleteWorkVolumesByTarget(ctx, id); err != nil {
+			return err
+		}
+		if err := q.DeleteTarget(ctx, id); err != nil {
+			return err
+		}
+		gone = t
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	s.registry.Deleted(gone.ID, "target deleted")
+	if gone.ClientID != nil {
+		s.commissioner.DecommissionClient(ctx, *gone.ClientID)
+	}
+	if gone.NodeMirrorClientID != nil {
+		s.commissioner.DecommissionClient(ctx, *gone.NodeMirrorClientID)
+	}
+	if gone.RegistrationTokenID != nil {
+		s.commissioner.DeleteToken(ctx, *gone.RegistrationTokenID)
+	}
+	if s.loginIssues != nil {
+		s.loginIssues.TargetDeleted(ctx, gone.ID, gone.Name)
+	}
+	s.events.TargetDeleted(ctx, gone.ID, gone.Name)
+	return nil
+}
+
+func (s *Service) RotateRegistrationToken(ctx context.Context, id string, slots *int) (TargetRegistrationView, error) {
+	t, err := s.getTarget(ctx, id)
+	if err != nil {
+		return TargetRegistrationView{}, err
+	}
+	if err := validateInstallSlots(slots, targetReservationsSum(t)); err != nil {
+		return TargetRegistrationView{}, err
+	}
+	if err := s.install.RequireRenderable(); err != nil {
+		return TargetRegistrationView{}, err
+	}
+	issued, err := s.commissioner.RegistrationToken(ctx, id)
+	if err != nil {
+		return TargetRegistrationView{}, err
+	}
+	if err := runner.RequireCarriable(issued.Token); err != nil {
+		s.commissioner.DeleteToken(ctx, issued.TokenID)
+		return TargetRegistrationView{}, err
+	}
+
+	var prevTokenID *string
+	var updated store.Target
+	err = s.withTx(ctx, func(q *store.Queries) error {
+		row, gerr := q.GetTargetForUpdate(ctx, id)
+		if gerr != nil {
+			if errors.Is(gerr, pgx.ErrNoRows) {
+				return syserr.NotFound("No target " + id)
+			}
+			return gerr
+		}
+		prevTokenID = row.RegistrationTokenID
+		var uerr error
+		updated, uerr = q.UpdateTargetRegistrationToken(ctx, store.UpdateTargetRegistrationTokenParams{
+			ID:                       id,
+			RegistrationTokenID:      &issued.TokenID,
+			RegistrationTokenSubject: &issued.Subject,
+		})
+		return uerr
+	})
+	if err != nil {
+		s.commissioner.DeleteToken(ctx, issued.TokenID)
+		return TargetRegistrationView{}, err
+	}
+	if prevTokenID != nil {
+		s.commissioner.DeleteToken(ctx, *prevTokenID)
+	}
+	if slots != nil {
+		if _, perr := s.PatchTarget(ctx, id, PatchTargetInput{Slots: slots, HasSlots: true}); perr == nil {
+			if fresh, ferr := s.getTarget(ctx, id); ferr == nil {
+				updated = fresh
+			}
+		}
+	}
+	installSlots := maxInt(int(updated.SlotsTotal), targetReservationsSum(updated))
+	if slots != nil && *slots > 0 {
+		installSlots = *slots
+	}
+	line, err := s.install.Line(updated.ID, issued.Token, installSlots)
+	if err != nil {
+		return TargetRegistrationView{}, err
+	}
+	used, _ := s.usedCountsByTarget(ctx, s.q)
+	return TargetRegistrationView{
+		Target:            s.TargetToView(updated, used[updated.ID], s.releaseMemoryView(ctx, updated)),
+		RegistrationToken: issued.Token,
+		InstallLine:       line,
+	}, nil
+}
+
+func (s *Service) CheckRegistrationToken(ctx context.Context, id, subject string) (RegistrationCheckView, error) {
+	t, err := s.getTarget(ctx, id)
+	if err != nil {
+		return RegistrationCheckView{}, err
+	}
+	if subject == "" || t.RegistrationTokenSubject == nil || *t.RegistrationTokenSubject != subject {
+		return RegistrationCheckView{}, syserr.Forbidden("", "This registration token is not this target's")
+	}
+	return RegistrationCheckView{TargetID: t.ID, TargetName: t.Name}, nil
+}
+
+func (s *Service) RegisterTarget(ctx context.Context, id, subject string, capabilities map[string]any) (TargetRegisteredView, error) {
+	t, err := s.getTarget(ctx, id)
+	if err != nil {
+		return TargetRegisteredView{}, err
+	}
+	if targetRegistered(t) && t.RegistrationTokenSubject == nil {
+		return TargetRegisteredView{}, syserr.Conflict(syserr.AlreadyRegistered,
+			fmt.Sprintf("Target %s is registered already; rotate its registration token to reinstall it", t.Name))
+	}
+	if subject == "" || t.RegistrationTokenSubject == nil || *t.RegistrationTokenSubject != subject {
+		return TargetRegisteredView{}, syserr.Forbidden("", "This registration token is not this target's")
+	}
+	if err := s.addresses.RequireConfigured(); err != nil {
+		return TargetRegisteredView{}, err
+	}
+	rc, err := s.commissioner.RunnerClient(ctx, id)
+	if err != nil {
+		return TargetRegisteredView{}, err
+	}
+
+	var capsBytes []byte
+	if capabilities != nil {
+		capsBytes = runner.MarshalCapabilities(capabilities)
+	}
+	now := time.Now().UTC()
+	var prevClientID *string
+	var spentTokenID *string
+
+	err = s.withTx(ctx, func(q *store.Queries) error {
+		row, gerr := q.GetTargetForUpdate(ctx, id)
+		if gerr != nil {
+			if errors.Is(gerr, pgx.ErrNoRows) {
+				return syserr.NotFound("No target " + id)
+			}
+			return gerr
+		}
+		if row.RegistrationTokenSubject == nil || *row.RegistrationTokenSubject != subject {
+			if targetRegistered(row) {
+				return syserr.Conflict(syserr.AlreadyRegistered,
+					fmt.Sprintf("Target %s is registered already; rotate its registration token to reinstall it", row.Name))
+			}
+			return syserr.Forbidden("", "This registration token is not this target's")
+		}
+		prevClientID = row.ClientID
+		spentTokenID = row.RegistrationTokenID
+		qAt := row.QuarantinedAt
+		qReason := row.QuarantineReason
+		if qAt == nil {
+			qAt = &now
+			r := AwaitingFirstHealthCheck
+			qReason = &r
+		}
+		caps := row.Capabilities
+		if len(capsBytes) > 0 {
+			caps = capsBytes
+		}
+		cid := rc.ClientID
+		_, uerr := q.UpdateTargetRegistered(ctx, store.UpdateTargetRegisteredParams{
+			ID:               id,
+			ClientID:         &cid,
+			RegisteredAt:     &now,
+			Capabilities:     caps,
+			QuarantinedAt:    qAt,
+			QuarantineReason: qReason,
+		})
+		return uerr
+	})
+	if err != nil {
+		s.commissioner.DecommissionClient(ctx, rc.ClientID)
+		return TargetRegisteredView{}, err
+	}
+
+	if prevClientID != nil && *prevClientID != rc.ClientID {
+		s.registry.ReplacedClient(id, *prevClientID)
+		s.commissioner.DecommissionClient(ctx, *prevClientID)
+	}
+	if spentTokenID != nil {
+		s.commissioner.DeleteToken(ctx, *spentTokenID)
+	}
+
+	socketURL := strings.Replace(strings.TrimRight(s.addresses.ServiceBase(), "/"), "https://", "wss://", 1)
+	socketURL = strings.Replace(socketURL, "http://", "ws://", 1) + protocol.SocketPath
+	return TargetRegisteredView{
+		ClientID:  rc.ClientID,
+		Secret:    rc.Secret,
+		TokenURL:  s.addresses.TokenURL(),
+		Audience:  "qits-platform",
+		SocketURL: socketURL,
+	}, nil
+}
+
+func (s *Service) QuarantineTarget(ctx context.Context, id, reason string) (TargetView, error) {
+	if strings.TrimSpace(reason) == "" {
+		return TargetView{}, syserr.BadRequest("A quarantine reason is required")
+	}
+	t, began, err := s.quarantineFor(ctx, id, strings.TrimSpace(reason), nil)
+	if err != nil {
+		return TargetView{}, err
+	}
+	if began {
+		s.notifyQuarantined(ctx, t)
+	}
+	used, _ := s.usedCountsByTarget(ctx, s.q)
+	return s.TargetToView(t, used[t.ID], s.releaseMemoryView(ctx, t)), nil
+}
+
+type unstartedLeaseInfo struct {
+	LeaseID   string
+	GrantedAt *time.Time
+	SettledAt time.Time
+}
+
+func (s *Service) quarantineFor(ctx context.Context, id, reason string, unstarted *unstartedLeaseInfo) (store.Target, bool, error) {
+	var updated store.Target
+	var began bool
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		t, gerr := q.GetTargetForUpdate(ctx, id)
+		if gerr != nil {
+			if errors.Is(gerr, pgx.ErrNoRows) {
+				return syserr.NotFound("No target " + id)
+			}
+			return gerr
+		}
+		now := time.Now().UTC()
+		if unstarted != nil {
+			lid := unstarted.LeaseID
+			t.UnstartedLeaseID = &lid
+			t.UnstartedLeaseGrantedAt = unstarted.GrantedAt
+			st := unstarted.SettledAt
+			t.UnstartedLeaseAt = &st
+		}
+		if t.QuarantinedAt == nil {
+			began = true
+			t.QuarantinedAt = &now
+		}
+		r := reason
+		t.QuarantineReason = &r
+		var uerr error
+		updated, uerr = q.UpdateTargetQuarantine(ctx, store.UpdateTargetQuarantineParams{
+			ID:                      id,
+			QuarantinedAt:           t.QuarantinedAt,
+			QuarantineReason:        t.QuarantineReason,
+			UnstartedLeaseID:        t.UnstartedLeaseID,
+			UnstartedLeaseGrantedAt: t.UnstartedLeaseGrantedAt,
+			UnstartedLeaseAt:        t.UnstartedLeaseAt,
+		})
+		return uerr
+	})
+	return updated, began, err
+}
+
+func (s *Service) notifyQuarantined(ctx context.Context, t store.Target) {
+	since := time.Now().UTC().Format(time.RFC3339Nano)
+	if t.QuarantinedAt != nil {
+		since = t.QuarantinedAt.UTC().Format(time.RFC3339Nano)
+	}
+	s.registry.SendAll(t.ID, protocol.BuildQuarantined(strOrEmpty(t.QuarantineReason), since))
+	s.SendAck(ctx, t.ID)
+}
+
+func (s *Service) GreenlightTarget(ctx context.Context, id, by string) (TargetView, error) {
+	updated, err := s.q.UpdateTargetGreenlight(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return TargetView{}, syserr.NotFound("No target " + id)
+		}
+		return TargetView{}, err
+	}
+	s.registry.SendAll(id, protocol.BuildReinstated(by))
+	s.SendAck(ctx, id)
+	s.RequestPass()
+	used, _ := s.usedCountsByTarget(ctx, s.q)
+	return s.TargetToView(updated, used[updated.ID], s.releaseMemoryView(ctx, updated)), nil
+}
+
+func (s *Service) GetTargetHealth(ctx context.Context, id string) (map[string]any, error) {
+	t, err := s.getTarget(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(t.Health) == 0 {
+		return map[string]any{
+			"ok":     t.LastHealthCheckOk != nil && *t.LastHealthCheckOk,
+			"detail": nil,
+			"checks": []any{},
+		}, nil
+	}
+	var m map[string]any
+	if err := json.Unmarshal(t.Health, &m); err != nil {
+		return map[string]any{"ok": false, "checks": []any{}}, nil
+	}
+	return m, nil
+}
+
+func (s *Service) TriggerHealthCheck(ctx context.Context, id string) (HealthCheckRequestedView, error) {
+	t, err := s.getTarget(ctx, id)
+	if err != nil {
+		return HealthCheckRequestedView{}, err
+	}
+	reqID := ids.New().String()
+	if !s.registry.SendToServing(id, protocol.BuildHealthCheck(reqID), true) {
+		return HealthCheckRequestedView{}, syserr.Conflict("TARGET_UNAVAILABLE", "Target "+t.Name+" is not connected, so it cannot run a health check now")
+	}
+	return HealthCheckRequestedView{RequestID: reqID}, nil
+}
+
+func (s *Service) ProbeLogin(ctx context.Context, id string) error {
+	t, err := s.getTarget(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !s.registry.SendToServing(id, protocol.BuildProbeLogin(), true) {
+		return syserr.Conflict("TARGET_UNAVAILABLE", "Target "+t.Name+" is not connected, so it cannot check its sign-in now")
+	}
+	return nil
+}
+
+// --- WarmImages ---
+
+func (s *Service) ListWarmImages(ctx context.Context) ([]WarmImageView, error) {
+	rows, err := s.q.ListWarmImages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]WarmImageView, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, WarmImageToView(r))
+	}
+	return out, nil
+}
+
+func (s *Service) OnSoftwareRelease(ctx context.Context, pkg, version string, causationID *string) error {
+	slotTypeStr, ok := s.cfg.Targets.WarmImagePackages[pkg]
+	if !ok {
+		return nil
+	}
+	reg := strings.TrimRight(s.addresses.RegistryHost(), "/")
+	img := pkg + ":" + version
+	if reg != "" {
+		img = reg + "/" + pkg + ":" + version
+	}
+	if _, err := s.q.UpsertWarmImage(ctx, store.UpsertWarmImageParams{
+		SlotType:    slotTypeStr,
+		PackageName: pkg,
+		Version:     version,
+		Image:       img,
+		UpdatedAt:   time.Now().UTC(),
+		CausationID: causationID,
+	}); err != nil {
+		return err
+	}
+	// Push estates to all connected targets so they pull the newly released warm image.
+	for _, tid := range s.registry.ConnectedTargetIDs() {
+		s.PushEstate(ctx, tid)
+	}
+	return nil
+}
+
+// --- Audit Log ---
+
+func (s *Service) RecordAudit(ctx context.Context, actor, roles string, targetID, leaseID *string, op string, resource *string, args any, outcome, detail string) {
+	var argsBytes []byte
+	if args != nil {
+		argsBytes, _ = json.Marshal(args)
+	}
+	var det *string
+	if detail != "" {
+		det = &detail
+	}
+	if err := s.q.InsertTargetAudit(ctx, store.InsertTargetAuditParams{
+		ID:        ids.New().String(),
+		At:        time.Now().UTC(),
+		Actor:     actor,
+		Roles:     roles,
+		TargetID:  targetID,
+		LeaseID:   leaseID,
+		Operation: op,
+		Resource:  resource,
+		Args:      argsBytes,
+		Outcome:   outcome,
+		Detail:    det,
+	}); err != nil {
+		s.log.Warn("failed to insert target_audit row", "op", op, "error", err)
+	}
+}
+
+func (s *Service) ListAudit(ctx context.Context, targetID, leaseID *string, limit int) ([]TargetAuditView, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+	rows, err := s.q.ListTargetAudit(ctx, store.ListTargetAuditParams{
+		TargetID: targetID,
+		Limit:    int32(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TargetAuditView, 0, len(rows))
+	for _, r := range rows {
+		if leaseID != nil && *leaseID != "" && strOrEmpty(r.LeaseID) != *leaseID {
+			continue
+		}
+		out = append(out, AuditToView(r))
+	}
+	return out, nil
+}
+
+// --- Live Target Usage (GET /targets/usage) ---
+
+func (s *Service) RecordUsage(ctx context.Context, targetID string, u protocol.NodeUsage) {
+	now := time.Now().UTC()
+	var memUsed *int64
+	if u.MemoryTotalBytes != nil && u.MemoryAvailableBytes != nil {
+		v := maxInt64(0, *u.MemoryTotalBytes-*u.MemoryAvailableBytes)
+		memUsed = &v
+	}
+	sample := UsageSample{
+		CPUBusyPercent:   u.CPUBusyPercent,
+		CPUCount:         u.CPUCount,
+		MemoryUsedBytes:  memUsed,
+		MemoryTotalBytes: u.MemoryTotalBytes,
+		DiskUsedBytes:    u.DiskUsedBytes,
+		DiskTotalBytes:   u.DiskTotalBytes,
+		SampledAt:        now,
+	}
+
+	s.usageMu.Lock()
+	s.usages[targetID] = sample
+	prev, hadPrev := s.publishedUsage[targetID]
+	shouldPublish := !hadPrev || (now.Sub(prev.at) >= s.cfg.Targets.UsagePublishInterval && usageMoved(prev.sample, sample))
+	if shouldPublish {
+		s.publishedUsage[targetID] = publishedUsage{sample: sample, at: now}
+	}
+	s.usageMu.Unlock()
+
+	if shouldPublish {
+		t, err := s.q.GetTarget(ctx, targetID)
+		if err == nil {
+			s.events.UsageChanged(ctx, targetID, t.Name, sample.CPUBusyPercent, sample.CPUCount,
+				sample.MemoryUsedBytes, sample.MemoryTotalBytes, sample.DiskUsedBytes, sample.DiskTotalBytes, sample.SampledAt)
+		}
+	}
+}
+
+func usageMoved(a, b UsageSample) bool {
+	const bytesStep = 64 * 1024 * 1024
+	if floatMoved(a.CPUBusyPercent, b.CPUBusyPercent, 1.0) {
+		return true
+	}
+	if int64Moved(a.MemoryUsedBytes, b.MemoryUsedBytes, bytesStep) {
+		return true
+	}
+	if int64Moved(a.DiskUsedBytes, b.DiskUsedBytes, bytesStep) {
+		return true
+	}
+	return false
+}
+
+func floatMoved(a, b *float64, step float64) bool {
+	if a == nil && b == nil {
+		return false
+	}
+	if a == nil || b == nil {
+		return true
+	}
+	return math.Abs(*a-*b) >= step
+}
+
+func int64Moved(a, b *int64, step int64) bool {
+	if a == nil && b == nil {
+		return false
+	}
+	if a == nil || b == nil {
+		return true
+	}
+	d := *a - *b
+	if d < 0 {
+		d = -d
+	}
+	return d >= step
+}
+
+func (s *Service) TargetsUsage(ctx context.Context) (TargetsUsageView, error) {
+	rows, err := s.q.ListTargets(ctx)
+	if err != nil {
+		return TargetsUsageView{}, err
+	}
+	runningRows, err := s.q.RunningLeaseCountsExcludingPreparer(ctx)
+	if err != nil {
+		return TargetsUsageView{}, err
+	}
+	runningByTarget := map[string]int{}
+	for _, r := range runningRows {
+		if r.TargetID != nil {
+			runningByTarget[*r.TargetID] = int(r.Cnt)
+		}
+	}
+	queuedLeases, err := s.q.ListQueuedLeases(ctx)
+	if err != nil {
+		return TargetsUsageView{}, err
+	}
+	vols, err := s.q.ListAllWorkVolumes(ctx)
+	if err != nil {
+		return TargetsUsageView{}, err
+	}
+	volTarget := map[string]string{}
+	for _, v := range vols {
+		volTarget[v.OwnerApp+"\x00"+v.WorkKey] = v.TargetID
+	}
+	queuedByTarget := map[string]int{}
+	unplaced := 0
+	for _, l := range queuedLeases {
+		pinned := strOrEmpty(l.PinTargetID)
+		if l.WorkKey != nil {
+			if vt, ok := volTarget[l.OwnerApp+"\x00"+*l.WorkKey]; ok {
+				pinned = vt
+			}
+		}
+		if pinned != "" {
+			queuedByTarget[pinned]++
+		} else {
+			unplaced++
+		}
+	}
+
+	out := make([]TargetUsageView, 0, len(rows))
+	s.usageMu.Lock()
+	for _, t := range rows {
+		state, _, _ := s.registry.ConnectionStateOf(t.ID)
+		sample, hasSample := s.usages[t.ID]
+		var cpu TargetUsageCPUView
+		var mem, stor TargetUsageBytesView
+		var sampledAt *time.Time
+		if hasSample {
+			cpu = TargetUsageCPUView{BusyPercent: sample.CPUBusyPercent, Cores: sample.CPUCount}
+			mem = TargetUsageBytesView{UsedBytes: sample.MemoryUsedBytes, TotalBytes: sample.MemoryTotalBytes}
+			stor = TargetUsageBytesView{UsedBytes: sample.DiskUsedBytes, TotalBytes: sample.DiskTotalBytes}
+			ts := sample.SampledAt
+			sampledAt = &ts
+		}
+		out = append(out, TargetUsageView{
+			ID:              t.ID,
+			Name:            t.Name,
+			Online:          state == runner.ConnConnected || state == runner.ConnUpgrading,
+			ConnectionState: string(state),
+			Quarantined:     targetQuarantined(t),
+			CPU:             cpu,
+			Memory:          mem,
+			Storage:         stor,
+			ReleaseMemory:   s.releaseMemoryView(ctx, t),
+			Leases: TargetUsageLeasesView{
+				Running: runningByTarget[t.ID],
+				Queued:  queuedByTarget[t.ID],
+			},
+			SampledAt: sampledAt,
+		})
+	}
+	s.usageMu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return TargetsUsageView{Targets: out, UnplacedQueued: unplaced}, nil
+}
+
+// --- Validation & Helper functions ---
+
+func validateReservations(r *ReservationsInput) (int, error) {
+	if r == nil {
+		return 0, nil
+	}
+	sum := 0
+	for _, v := range []*int{r.CI, r.Workspace, r.Desk, r.Agent} {
+		if v != nil {
+			if *v < 0 || *v > SlotsMax {
+				return 0, syserr.BadRequest(fmt.Sprintf("A reservation is between 0 and %d, not %d", SlotsMax, *v))
+			}
+			sum += *v
+		}
+	}
+	return sum, nil
+}
+
+func reservationsOrZero(r *ReservationsInput) (ci, ws, dk, ag int) {
+	if r == nil {
+		return 0, 0, 0, 0
+	}
+	if r.CI != nil {
+		ci = *r.CI
+	}
+	if r.Workspace != nil {
+		ws = *r.Workspace
+	}
+	if r.Desk != nil {
+		dk = *r.Desk
+	}
+	if r.Agent != nil {
+		ag = *r.Agent
+	}
+	return
+}
+
+func validateInstallSlots(slots *int, resSum int) error {
+	if slots == nil {
+		return nil
+	}
+	if *slots < 0 || *slots > SlotsMax {
+		return syserr.BadRequest(fmt.Sprintf("A slots total is between 0 and %d, not %d", SlotsMax, *slots))
+	}
+	if *slots < resSum {
+		return syserr.BadRequest(fmt.Sprintf("A slots total of %d is below the reservations, which reserve %d slot(s)", *slots, resSum))
+	}
+	return nil
+}
+
+func validateMaximums(m map[SlotType]*int) error {
+	for _, v := range m {
+		if v != nil && (*v < 0 || *v > SlotsMax) {
+			return syserr.BadRequest(fmt.Sprintf("A maximum is between 0 and %d, or null for none, not %d", SlotsMax, *v))
+		}
+	}
+	return nil
+}
+
+func requireReservationsWithinTotal(t store.Target) error {
+	sum := targetReservationsSum(t)
+	if t.SlotsTotal > 0 && sum > int(t.SlotsTotal) {
+		return syserr.Conflict(syserr.ReservationsExceedTotal,
+			fmt.Sprintf("The reservations sum to %d, above the %d slot(s) of target %s's total", sum, t.SlotsTotal, t.Name))
+	}
+	return nil
+}
+
+func requireMaximumsCoverReservations(t store.Target) error {
+	res := targetReservations(t)
+	maxm := targetMaximums(t)
+	for _, st := range AllSlotTypes {
+		if !st.CountsSlots() {
+			continue
+		}
+		if c := maxm[st]; c != nil && *c < res[st] {
+			return syserr.Conflict(syserr.MaximumBelowReservation,
+				fmt.Sprintf("The %s maximum of %d is below its reservation of %d on target %s", st, *c, res[st], t.Name))
+		}
+	}
+	return nil
+}
+
+func intPtrToInt32Ptr(p *int) *int32 {
+	if p == nil {
+		return nil
+	}
+	v := int32(*p)
+	return &v
+}
+
+func int32PtrEq(a, b *int32) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+func targetToUpdateParams(t store.Target) store.UpdateTargetParams {
+	return store.UpdateTargetParams{
+		ID:                                 t.ID,
+		Description:                        t.Description,
+		SlotsTotal:                         t.SlotsTotal,
+		ReservedCi:                         t.ReservedCi,
+		ReservedWorkspace:                  t.ReservedWorkspace,
+		ReservedDesk:                       t.ReservedDesk,
+		ReservedAgent:                      t.ReservedAgent,
+		MaxCi:                              t.MaxCi,
+		MaxWorkspace:                       t.MaxWorkspace,
+		MaxDesk:                            t.MaxDesk,
+		MaxAgent:                           t.MaxAgent,
+		SlotsReported:                      t.SlotsReported,
+		SlotsSetting:                       t.SlotsSetting,
+		SlotsByMemory:                      t.SlotsByMemory,
+		NodeMemoryReserveBytes:             t.NodeMemoryReserveBytes,
+		GitMirror:                          t.GitMirror,
+		NodeMirrorClientID:                 t.NodeMirrorClientID,
+		NodeMirrorClientSecret:             t.NodeMirrorClientSecret,
+		NodeMirrorGitResetGeneration:       t.NodeMirrorGitResetGeneration,
+		NodeMirrorGitResetAt:               t.NodeMirrorGitResetAt,
+		ArtifactsMirror:                    t.ArtifactsMirror,
+		NodeMirrorArtifactsResetGeneration: t.NodeMirrorArtifactsResetGeneration,
+		NodeMirrorArtifactsResetAt:         t.NodeMirrorArtifactsResetAt,
+		ImageMirror:                        t.ImageMirror,
+		NodeMirrorImagesResetGeneration:    t.NodeMirrorImagesResetGeneration,
+		NodeMirrorImagesResetAt:            t.NodeMirrorImagesResetAt,
+		MaxReleaseMemory:                   t.MaxReleaseMemory,
+	}
+}
+
+func (s *Service) globalNodeMemoryReserve() int64 {
+	if b, ok := ParseDockerSize(s.cfg.Targets.NodeMemoryReserve); ok {
+		return b
+	}
+	return DefaultNodeMemoryReserve
+}
+
+func (s *Service) nodeMemoryReserveBytes(t store.Target) int64 {
+	if t.NodeMemoryReserveBytes != nil {
+		return maxInt64(0, *t.NodeMemoryReserveBytes)
+	}
+	return s.globalNodeMemoryReserve()
+}
+
+func (s *Service) capacityOf(t store.Target, globalReserve int64) *int64 {
+	res := globalReserve
+	if t.NodeMemoryReserveBytes != nil {
+		res = maxInt64(0, *t.NodeMemoryReserveBytes)
+	}
+	return Capacity(res+targetReleaseMemoryBytes(t), t.MemoryMaxBytes, t.MemoryTotalBytes)
+}
+
+func (s *Service) capacityBeforeReleaseOf(t store.Target, globalReserve int64) *int64 {
+	res := globalReserve
+	if t.NodeMemoryReserveBytes != nil {
+		res = maxInt64(0, *t.NodeMemoryReserveBytes)
+	}
+	return Capacity(res, t.MemoryMaxBytes, t.MemoryTotalBytes)
+}
+
+func builderChargeOf(t store.Target) int64 {
+	var reported int64
+	if t.BuilderMemoryBytes != nil && *t.BuilderMemoryBytes > 0 {
+		reported = *t.BuilderMemoryBytes
+	}
+	return maxInt64(0, reported-targetReleaseMemoryBytes(t))
+}
+
+func (s *Service) probeImage() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	for _, st := range []SlotType{SlotWorkspace, SlotDesk, SlotAgent} {
+		if img, err := s.q.NewestImageBySlotType(ctx, string(st)); err == nil && img != "" {
+			return img
+		}
+	}
+	if wi, err := s.q.GetWarmImage(ctx, string(SlotWorkspace)); err == nil && wi.Image != "" {
+		return wi.Image
+	}
+	return s.cfg.Targets.ProbeImageFallback
+}

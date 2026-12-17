@@ -1,0 +1,597 @@
+// Package peers holds outbound HTTP clients to qits-idp, qits-projects, and
+// qits-egress, matching TargetRunnerCommissioner, HttpProjectListing,
+// HttpLoginIssueDesk, and HttpEgressClaudeLogin in qits-system-service.
+package peers
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"qits.wohlben.eu/qits-integrations-golib/httpx"
+	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
+)
+
+const (
+	RunnerKind       = "target-runner"
+	RegistrationKind = "target-runner-registration"
+	NodeMirrorKind   = "node-mirror"
+)
+
+// BearerSource returns a fresh "Bearer <jwt>" authorization header for machine-to-machine calls.
+type BearerSource func(ctx context.Context) (string, error)
+
+// --- IdP Commissioner (qits-idp-service) ---
+
+type RunnerClient struct {
+	ClientID string
+	Secret   string
+}
+
+type IssuedToken struct {
+	TokenID string
+	Token   string
+	Subject string
+}
+
+type LiveClient struct {
+	ClientID    string
+	ContextKind string
+	ContextID   string
+}
+
+type LiveToken struct {
+	TokenID     string
+	ContextKind string
+	ContextID   string
+	CreatedAt   *time.Time
+}
+
+// Commissioner commissions and decommissions runner credentials at qits-idp.
+type Commissioner struct {
+	idpURL       string
+	clientID     string
+	clientSecret string
+	patience     time.Duration
+	httpClient   *http.Client
+	log          *slog.Logger
+
+	mu              sync.Mutex
+	mirrorsInFlight map[string]int
+}
+
+func NewCommissioner(idpURL, clientID, clientSecret string, httpClient *http.Client, log *slog.Logger) *Commissioner {
+	if httpClient == nil {
+		httpClient = httpx.NewClient(nil)
+		httpClient.Timeout = 10 * time.Second
+	}
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Commissioner{
+		idpURL:          strings.TrimRight(strings.TrimSpace(idpURL), "/"),
+		clientID:        strings.TrimSpace(clientID),
+		clientSecret:    strings.TrimSpace(clientSecret),
+		patience:        10 * time.Second,
+		httpClient:      httpClient,
+		log:             log,
+		mirrorsInFlight: map[string]int{},
+	}
+}
+
+func (c *Commissioner) Enabled() bool {
+	return c != nil && c.idpURL != "" && c.clientID != "" && c.clientSecret != ""
+}
+
+func (c *Commissioner) basicHeader() string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(c.clientID+":"+c.clientSecret))
+}
+
+func (c *Commissioner) RegistrationToken(ctx context.Context, targetID string) (IssuedToken, error) {
+	if !c.Enabled() {
+		return IssuedToken{}, syserr.BadGateway(syserr.CommissionFailed, "Cannot commission a "+RegistrationKind+" credential for "+targetID+": no idp client secret configured")
+	}
+	var out IssuedToken
+	err := c.patiently(ctx, func() (bool, error) {
+		body, retryable, err := c.postJSON(ctx, c.idpURL+"/api/tokens", map[string]string{
+			"contextKind": RegistrationKind,
+			"contextId":   targetID,
+		})
+		if err != nil {
+			return retryable, err
+		}
+		tid, _ := body["tokenId"].(string)
+		tok, _ := body["token"].(string)
+		sub, _ := body["subject"].(string)
+		if tid == "" || tok == "" || sub == "" {
+			return false, fmt.Errorf("qits-idp answered token commission for %s with incomplete body", targetID)
+		}
+		out = IssuedToken{TokenID: tid, Token: tok, Subject: sub}
+		return false, nil
+	})
+	if err != nil {
+		return IssuedToken{}, syserr.BadGateway(syserr.CommissionFailed, err.Error())
+	}
+	return out, nil
+}
+
+func (c *Commissioner) RunnerClient(ctx context.Context, targetID string) (RunnerClient, error) {
+	return c.commissionClient(ctx, RunnerKind, targetID)
+}
+
+func (c *Commissioner) NodeMirrorClient(ctx context.Context, targetID string) (RunnerClient, error) {
+	c.mu.Lock()
+	c.mirrorsInFlight[targetID]++
+	c.mu.Unlock()
+	rc, err := c.commissionClient(ctx, NodeMirrorKind, targetID)
+	if err != nil {
+		c.NodeMirrorSettled(targetID)
+		return RunnerClient{}, err
+	}
+	return rc, nil
+}
+
+func (c *Commissioner) NodeMirrorSettled(targetID string) {
+	c.mu.Lock()
+	if n := c.mirrorsInFlight[targetID]; n > 1 {
+		c.mirrorsInFlight[targetID] = n - 1
+	} else {
+		delete(c.mirrorsInFlight, targetID)
+	}
+	c.mu.Unlock()
+}
+
+func (c *Commissioner) CommissioningNodeMirror(contextID string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.mirrorsInFlight[contextID] > 0
+}
+
+func (c *Commissioner) commissionClient(ctx context.Context, kind, targetID string) (RunnerClient, error) {
+	if !c.Enabled() {
+		return RunnerClient{}, syserr.BadGateway(syserr.CommissionFailed, "Cannot commission a "+kind+" credential for "+targetID+": no idp client secret configured")
+	}
+	var out RunnerClient
+	err := c.patiently(ctx, func() (bool, error) {
+		body, retryable, err := c.postJSON(ctx, c.idpURL+"/api/clients", map[string]string{
+			"contextKind": kind,
+			"contextId":   targetID,
+		})
+		if err != nil {
+			return retryable, err
+		}
+		cid, _ := body["clientId"].(string)
+		sec, _ := body["secret"].(string)
+		if cid == "" || sec == "" {
+			return false, fmt.Errorf("qits-idp answered client commission for %s with incomplete body", targetID)
+		}
+		out = RunnerClient{ClientID: cid, Secret: sec}
+		return false, nil
+	})
+	if err != nil {
+		return RunnerClient{}, syserr.BadGateway(syserr.CommissionFailed, err.Error())
+	}
+	return out, nil
+}
+
+func (c *Commissioner) DecommissionClient(ctx context.Context, clientID string) bool {
+	return c.deleteAt(ctx, c.idpURL+"/api/clients", clientID)
+}
+
+func (c *Commissioner) DeleteToken(ctx context.Context, tokenID string) bool {
+	return c.deleteAt(ctx, c.idpURL+"/api/tokens", tokenID)
+}
+
+func (c *Commissioner) LiveClients(ctx context.Context, kind string) ([]LiveClient, bool) {
+	rows, ok := c.listAt(ctx, c.idpURL+"/api/clients")
+	if !ok {
+		return nil, false
+	}
+	out := make([]LiveClient, 0, len(rows))
+	for _, r := range rows {
+		rk, _ := r["contextKind"].(string)
+		cid, _ := r["clientId"].(string)
+		ctxID, _ := r["contextId"].(string)
+		if rk == kind && cid != "" {
+			out = append(out, LiveClient{ClientID: cid, ContextKind: rk, ContextID: ctxID})
+		}
+	}
+	return out, true
+}
+
+func (c *Commissioner) LiveTokens(ctx context.Context) ([]LiveToken, bool) {
+	rows, ok := c.listAt(ctx, c.idpURL+"/api/tokens")
+	if !ok {
+		return nil, false
+	}
+	out := make([]LiveToken, 0, len(rows))
+	for _, r := range rows {
+		tid, _ := r["tokenId"].(string)
+		if tid == "" {
+			continue
+		}
+		rk, _ := r["contextKind"].(string)
+		ctxID, _ := r["contextId"].(string)
+		var created *time.Time
+		if ts, _ := r["createdAt"].(string); ts != "" {
+			if t, err := time.Parse(time.RFC3339Nano, ts); err == nil {
+				created = &t
+			}
+		}
+		out = append(out, LiveToken{TokenID: tid, ContextKind: rk, ContextID: ctxID, CreatedAt: created})
+	}
+	return out, true
+}
+
+func (c *Commissioner) patiently(ctx context.Context, fn func() (bool, error)) error {
+	deadline := time.Now().Add(c.patience)
+	for {
+		retryable, err := fn()
+		if err == nil || !retryable || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(1 * time.Second):
+		}
+	}
+}
+
+func (c *Commissioner) postJSON(ctx context.Context, targetURL string, payload any) (map[string]any, bool, error) {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, false, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(raw))
+	if err != nil {
+		return nil, false, err
+	}
+	req.Header.Set("Authorization", c.basicHeader())
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, true, err
+	}
+	defer resp.Body.Close()
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		return nil, resp.StatusCode == http.StatusUnauthorized || resp.StatusCode >= 500,
+			fmt.Errorf("qits-idp answered %d: %s", resp.StatusCode, strings.TrimSpace(string(bodyBytes)))
+	}
+	var out map[string]any
+	if err := json.Unmarshal(bodyBytes, &out); err != nil {
+		return nil, false, err
+	}
+	return out, false, nil
+}
+
+func (c *Commissioner) deleteAt(ctx context.Context, base, id string) bool {
+	if !c.Enabled() || strings.TrimSpace(id) == "" {
+		return false
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, base+"/"+url.PathEscape(id), nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", c.basicHeader())
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		c.log.Warn("failed to delete commissioned idp credential", "id", id, "error", err)
+		return false
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotFound
+}
+
+func (c *Commissioner) listAt(ctx context.Context, targetURL string) ([]map[string]any, bool) {
+	if !c.Enabled() {
+		return nil, false
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return nil, false
+	}
+	req.Header.Set("Authorization", c.basicHeader())
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		c.log.Warn("failed to list idp credentials", "url", targetURL, "error", err)
+		return nil, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, false
+	}
+	var rows []map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&rows); err != nil {
+		return nil, false
+	}
+	return rows, true
+}
+
+// --- Projects Client (qits-projects-goservice) ---
+
+type Project struct {
+	ID   string
+	Slug string
+}
+
+type ProjectsClient struct {
+	baseURL    string // e.g. https://projects.qits.<domain>/projects
+	bearer     BearerSource
+	httpClient *http.Client
+	log        *slog.Logger
+
+	mu      sync.Mutex
+	slugs   map[string]string
+	fetched time.Time
+}
+
+func NewProjectsClient(baseURL string, bearer BearerSource, httpClient *http.Client, log *slog.Logger) *ProjectsClient {
+	if httpClient == nil {
+		httpClient = httpx.NewClient(nil)
+		httpClient.Timeout = 5 * time.Second
+	}
+	if log == nil {
+		log = slog.Default()
+	}
+	return &ProjectsClient{
+		baseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		bearer:     bearer,
+		httpClient: httpClient,
+		log:        log,
+		slugs:      map[string]string{},
+	}
+}
+
+func (p *ProjectsClient) apiBase() string {
+	if strings.HasSuffix(p.baseURL, "/api") {
+		return p.baseURL
+	}
+	return p.baseURL + "/api"
+}
+
+// Projects calls GET /projects/api/projects and parses entries[].project.{id, slug}.
+func (p *ProjectsClient) Projects(ctx context.Context) ([]Project, error) {
+	if p == nil || p.baseURL == "" {
+		return nil, fmt.Errorf("no address is configured for qits-projects")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.apiBase()+"/projects", nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.attachAuth(ctx, req); err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := p.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("qits-projects answered %d to GET /projects", resp.StatusCode)
+	}
+	var doc struct {
+		Entries []struct {
+			Project struct {
+				ID   string `json:"id"`
+				Slug string `json:"slug"`
+			} `json:"project"`
+		} `json:"entries"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		return nil, err
+	}
+	out := make([]Project, 0, len(doc.Entries))
+	for _, e := range doc.Entries {
+		if e.Project.ID != "" && e.Project.Slug != "" {
+			out = append(out, Project{ID: e.Project.ID, Slug: e.Project.Slug})
+		}
+	}
+	return out, nil
+}
+
+// SlugOf returns the cached project slug for projectID (refreshing on miss, in-memory cache by design).
+func (p *ProjectsClient) SlugOf(ctx context.Context, projectID string) string {
+	if p == nil || projectID == "" {
+		return ""
+	}
+	p.mu.Lock()
+	if slug, ok := p.slugs[projectID]; ok {
+		p.mu.Unlock()
+		return slug
+	}
+	stale := time.Since(p.fetched) > 30*time.Second
+	p.mu.Unlock()
+	if stale && p.baseURL != "" {
+		if list, err := p.Projects(ctx); err == nil {
+			p.mu.Lock()
+			for _, pr := range list {
+				p.slugs[pr.ID] = pr.Slug
+			}
+			p.fetched = time.Now()
+			slug := p.slugs[projectID]
+			p.mu.Unlock()
+			return slug
+		}
+	}
+	return ""
+}
+
+// OpenIssue creates an ISSUE work item in qits-projects (POST /projects/api/work).
+func (p *ProjectsClient) OpenIssue(ctx context.Context, project, title, description string) (string, error) {
+	if p == nil || p.baseURL == "" {
+		return "", fmt.Errorf("no address is configured for qits-projects")
+	}
+	payload := map[string]string{
+		"archetype":   "ISSUE",
+		"project":     project,
+		"title":       title,
+		"description": description,
+	}
+	raw, _ := json.Marshal(payload)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.apiBase()+"/work", bytes.NewReader(raw))
+	if err != nil {
+		return "", err
+	}
+	if err := p.attachAuth(ctx, req); err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := p.httpClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusCreated {
+		return "", fmt.Errorf("qits-projects answered %d to POST /work: %s", resp.StatusCode, strings.TrimSpace(string(bodyBytes)))
+	}
+	var out struct {
+		QualifiedID string `json:"qualifiedId"`
+	}
+	if err := json.Unmarshal(bodyBytes, &out); err != nil || out.QualifiedID == "" {
+		return "", fmt.Errorf("qits-projects answered POST /work without qualifiedId")
+	}
+	return out.QualifiedID, nil
+}
+
+// ResolveIssue resolves a work item (POST /projects/api/work/{qualifiedId}/status).
+func (p *ProjectsClient) ResolveIssue(ctx context.Context, qualifiedID, reason string) error {
+	if p == nil || p.baseURL == "" {
+		return fmt.Errorf("no address is configured for qits-projects")
+	}
+	payload := map[string]string{
+		"target": "RESOLVED",
+		"reason": reason,
+	}
+	raw, _ := json.Marshal(payload)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.apiBase()+"/work/"+url.PathEscape(qualifiedID)+"/status", bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	if err := p.attachAuth(ctx, req); err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := p.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if resp.StatusCode == http.StatusConflict || resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	return fmt.Errorf("qits-projects answered %d resolving %s", resp.StatusCode, qualifiedID)
+}
+
+func (p *ProjectsClient) attachAuth(ctx context.Context, req *http.Request) error {
+	if p.bearer == nil {
+		return nil
+	}
+	authz, err := p.bearer(ctx)
+	if err != nil {
+		return err
+	}
+	if authz != "" {
+		req.Header.Set("Authorization", authz)
+	}
+	return nil
+}
+
+// --- Egress Client (qits-egress-service) ---
+
+type EgressClaudeState struct {
+	Held             bool
+	Usable           bool
+	LastRefreshError *string
+}
+
+type EgressClient struct {
+	baseURL    string // e.g. https://egress.qits.<domain>/egress
+	bearer     BearerSource
+	httpClient *http.Client
+	log        *slog.Logger
+}
+
+func NewEgressClient(baseURL string, bearer BearerSource, httpClient *http.Client, log *slog.Logger) *EgressClient {
+	if httpClient == nil {
+		httpClient = httpx.NewClient(nil)
+		httpClient.Timeout = 5 * time.Second
+	}
+	if log == nil {
+		log = slog.Default()
+	}
+	return &EgressClient{
+		baseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		bearer:     bearer,
+		httpClient: httpClient,
+		log:        log,
+	}
+}
+
+func (e *EgressClient) apiBase() string {
+	if strings.HasSuffix(e.baseURL, "/api") {
+		return e.baseURL
+	}
+	return e.baseURL + "/api"
+}
+
+// ClaudeCredential calls GET /egress/api/claude-credential.
+func (e *EgressClient) ClaudeCredential(ctx context.Context) (*EgressClaudeState, error) {
+	if e == nil || e.baseURL == "" {
+		return nil, nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, e.apiBase()+"/claude-credential", nil)
+	if err != nil {
+		return nil, err
+	}
+	if e.bearer != nil {
+		if authz, err := e.bearer(ctx); err == nil && authz != "" {
+			req.Header.Set("Authorization", authz)
+		}
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := e.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("qits-egress answered %d to GET /claude-credential", resp.StatusCode)
+	}
+	var doc map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		return nil, err
+	}
+	held, _ := doc["held"].(bool)
+	usable := true
+	if u, ok := doc["usable"].(bool); ok {
+		usable = u
+	}
+	var refreshErr *string
+	if s, ok := doc["lastRefreshError"].(string); ok && strings.TrimSpace(s) != "" {
+		refreshErr = &s
+	}
+	return &EgressClaudeState{
+		Held:             held,
+		Usable:           usable,
+		LastRefreshError: refreshErr,
+	}, nil
+}

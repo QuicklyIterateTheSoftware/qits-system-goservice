@@ -1,0 +1,4 @@
+{
+  "code": "UNKNOWN_MIRROR",
+  "message": "There is no node mirror 'image' to reset; the ones there are: git, artifacts, images"
+}

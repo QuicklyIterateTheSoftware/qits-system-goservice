@@ -1,0 +1,7 @@
+{
+  "leaseId": "00000000-0000-4000-8000-000000000002",
+  "text": "2026-01-01T00:00:00Z [INFO] Building qits-system-service\n2026-01-01T00:00:00Z Killed\n",
+  "truncated": false,
+  "next": "2026-01-01T00:00:00Z",
+  "cursor": "2026-01-01T00:00:00Z~1"
+}

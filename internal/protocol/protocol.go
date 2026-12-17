@@ -1,0 +1,705 @@
+// Package protocol implements the exact WebSocket wire codec shared between
+// qits-system-goservice and qits-system-runner-daemon (matching RunnerCodec +
+// SystemRunnerCodec + SystemRunnerProtocol).
+package protocol
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+const (
+	CapabilityVersion = 1
+	SocketPath        = "/system/targets/socket"
+	HeldField         = "heldLeases"
+	AdoptedField      = "adoptedLeases"
+	MaxMessageSize    = 16 * 1024 * 1024
+
+	// Protocol frame type discriminators
+	TypeHello          = "hello"
+	TypeAck            = "ack"
+	TypeHeartbeat      = "heartbeat"
+	TypeUpgrade        = "upgrade"
+	TypeRetire         = "retire"
+	TypeQuarantined    = "quarantined"
+	TypeReinstated     = "reinstated"
+	TypeEstate         = "estate"
+	TypeProbeLogin     = "probeLogin"
+	TypeHealthCheck    = "healthCheck"
+	TypeSignIn         = "signIn"
+	TypeSignInCode     = "signInCode"
+	TypeSignInCancel   = "signInCancel"
+	TypeDocker         = "docker"
+	TypeExec           = "exec"
+	TypeInventory      = "inventory"
+	TypeUsage          = "usage"
+	TypeLoginState     = "loginState"
+	TypeHealthChecked  = "healthChecked"
+	TypeSignInProgress = "signInProgress"
+	TypeDockerResult   = "docker-result"
+	TypeExecResult     = "exec-result"
+	TypeExecExited     = "exec-exited"
+
+	// Runner identity roots
+	Kind            = "targets"
+	EnvPrefix       = "QITS_SYSTEM_RUNNER_"
+	LabelRoot       = "qits.system.runner"
+	NamePrefix      = "qits-system-runner"
+	ImageRepository = "qits/qits-system-runner"
+	StateDir        = "/var/lib/qits-system-runner"
+	RegisterPath    = "/system/api/targets/{id}/register"
+	ServiceName     = "qits-system-runner"
+	WorkLabelSuffix = "lease"
+
+	RolePreparer = "PREPARER"
+)
+
+// Envelope is a decoded raw frame with its type discriminator and original JSON map.
+type Envelope struct {
+	Type string
+	Raw  map[string]any
+}
+
+// DecodeEnvelope parses a JSON text frame into an Envelope.
+func DecodeEnvelope(data []byte) (Envelope, error) {
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		return Envelope{}, fmt.Errorf("malformed JSON frame: %w", err)
+	}
+	t, _ := m["type"].(string)
+	if t == "" {
+		return Envelope{}, fmt.Errorf("runner message has no 'type' field")
+	}
+	return Envelope{Type: t, Raw: m}, nil
+}
+
+// Encode serializes any frame map to JSON bytes.
+func Encode(frame map[string]any) ([]byte, error) {
+	return json.Marshal(frame)
+}
+
+// --- Inbound frames (runner -> qits-system) ---
+
+type Hello struct {
+	RunnerVersion     string
+	CapabilityVersion int
+	Slots             int
+	Capabilities      map[string]any
+	HeldLeases        []string
+	CredentialVolume  string
+}
+
+func DecodeHello(m map[string]any) Hello {
+	caps, _ := m["capabilities"].(map[string]any)
+	credVol := str(m, "credentialVolume")
+	if credVol == "" && caps != nil {
+		credVol = str(caps, "credentialVolume")
+	}
+	return Hello{
+		RunnerVersion:     str(m, "runnerVersion"),
+		CapabilityVersion: intVal(m, "capabilityVersion"),
+		Slots:             intVal(m, "slots"),
+		Capabilities:      caps,
+		HeldLeases:        stringList(m, HeldField),
+		CredentialVolume:  credVol,
+	}
+}
+
+type LeaseReport struct {
+	LeaseID          string
+	State            string
+	SpecHash         *string
+	ExitCode         *int
+	Detail           *string
+	OomKills         *int64
+	OomEvents        *int64
+	MemoryPeakBytes  *int64
+	OomKilled        *bool
+	Resolvers        []string
+	HasResolvers     bool
+	ResolversStale   *bool
+	MemoryLimitBytes *int64
+	Digest           *string
+}
+
+type NodeFacts struct {
+	NodeOomKills             *int64
+	KernelOomKills           *int64
+	MemoryMaxBytes           *int64
+	MemoryTotalBytes         *int64
+	BuilderMemoryBytes       *int64
+	BuilderConcurrentBuilds  *int
+	MemoryAvailableBytes     *int64
+	SwapTotalBytes           *int64
+	SwapFreeBytes            *int64
+	MemoryPressureFullAvg300 *float64
+	CPUCount                 *int
+	CPULoad1                 *float64
+}
+
+type Inventory struct {
+	Leases  []LeaseReport
+	Volumes []string
+	Node    *NodeFacts
+}
+
+func DecodeInventory(m map[string]any) (Inventory, error) {
+	rawLeases, ok := m["leases"].([]any)
+	if !ok {
+		return Inventory{}, fmt.Errorf("inventory missing leases list")
+	}
+	leases := make([]LeaseReport, 0, len(rawLeases))
+	for _, item := range rawLeases {
+		lm, ok := item.(map[string]any)
+		if !ok {
+			return Inventory{}, fmt.Errorf("inventory lease entry is not an object")
+		}
+		lid := str(lm, "leaseId")
+		st := str(lm, "state")
+		if lid == "" || st == "" {
+			return Inventory{}, fmt.Errorf("inventory lease missing leaseId or state")
+		}
+		rep := LeaseReport{
+			LeaseID:          lid,
+			State:            st,
+			SpecHash:         strPtr(lm, "specHash"),
+			ExitCode:         intPtr(lm, "exitCode"),
+			Detail:           strPtr(lm, "detail"),
+			OomKills:         int64Ptr(lm, "oomKills"),
+			OomEvents:        int64Ptr(lm, "oomEvents"),
+			MemoryPeakBytes:  int64Ptr(lm, "memoryPeakBytes"),
+			OomKilled:        boolPtr(lm, "oomKilled"),
+			ResolversStale:   boolPtr(lm, "resolversStale"),
+			MemoryLimitBytes: int64Ptr(lm, "memoryLimitBytes"),
+			Digest:           strPtr(lm, "digest"),
+		}
+		if _, exists := lm["resolvers"]; exists && lm["resolvers"] != nil {
+			rep.HasResolvers = true
+			rep.Resolvers = stringList(lm, "resolvers")
+		}
+		leases = append(leases, rep)
+	}
+	var node *NodeFacts
+	if nm, ok := m["node"].(map[string]any); ok {
+		node = &NodeFacts{
+			NodeOomKills:             int64Ptr(nm, "nodeOomKills"),
+			KernelOomKills:           int64Ptr(nm, "kernelOomKills"),
+			MemoryMaxBytes:           int64Ptr(nm, "memoryMaxBytes"),
+			MemoryTotalBytes:         int64Ptr(nm, "memoryTotalBytes"),
+			BuilderMemoryBytes:       int64Ptr(nm, "builderMemoryBytes"),
+			BuilderConcurrentBuilds:  intPtr(nm, "builderConcurrentBuilds"),
+			MemoryAvailableBytes:     int64Ptr(nm, "memoryAvailableBytes"),
+			SwapTotalBytes:           int64Ptr(nm, "swapTotalBytes"),
+			SwapFreeBytes:            int64Ptr(nm, "swapFreeBytes"),
+			MemoryPressureFullAvg300: float64Ptr(nm, "memoryPressureFullAvg300"),
+			CPUCount:                 intPtr(nm, "cpuCount"),
+			CPULoad1:                 float64Ptr(nm, "cpuLoad1"),
+		}
+	}
+	return Inventory{
+		Leases:  leases,
+		Volumes: stringList(m, "volumes"),
+		Node:    node,
+	}, nil
+}
+
+type NodeUsage struct {
+	CPUBusyPercent       *float64
+	CPUCount             *int
+	MemoryTotalBytes     *int64
+	MemoryAvailableBytes *int64
+	DiskTotalBytes       *int64
+	DiskUsedBytes        *int64
+}
+
+func DecodeNodeUsage(m map[string]any) NodeUsage {
+	return NodeUsage{
+		CPUBusyPercent:       float64Ptr(m, "cpuBusyPercent"),
+		CPUCount:             intPtr(m, "cpuCount"),
+		MemoryTotalBytes:     int64Ptr(m, "memoryTotalBytes"),
+		MemoryAvailableBytes: int64Ptr(m, "memoryAvailableBytes"),
+		DiskTotalBytes:       int64Ptr(m, "diskTotalBytes"),
+		DiskUsedBytes:        int64Ptr(m, "diskUsedBytes"),
+	}
+}
+
+type LoginState struct {
+	Claude    string
+	Kimi      string
+	CheckedAt string
+	Volume    string
+}
+
+func DecodeLoginState(m map[string]any) LoginState {
+	return LoginState{
+		Claude:    normalizeLogin(str(m, "claude")),
+		Kimi:      normalizeLogin(str(m, "kimi")),
+		CheckedAt: str(m, "checkedAt"),
+		Volume:    str(m, "volume"),
+	}
+}
+
+func normalizeLogin(s string) string {
+	switch strings.ToUpper(strings.TrimSpace(s)) {
+	case "PRESENT":
+		return "PRESENT"
+	case "ABSENT":
+		return "ABSENT"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+type HealthCheckItem struct {
+	Name   string  `json:"name"`
+	OK     bool    `json:"ok"`
+	Detail *string `json:"detail"`
+}
+
+type HealthReport struct {
+	RequestID string            `json:"requestId,omitempty"`
+	OK        bool              `json:"ok"`
+	Detail    *string           `json:"detail"`
+	Checks    []HealthCheckItem `json:"checks"`
+}
+
+func DecodeHealthChecked(m map[string]any) HealthReport {
+	rep := HealthReport{
+		RequestID: str(m, "requestId"),
+		OK:        boolVal(m, "ok"),
+		Detail:    strPtr(m, "detail"),
+		Checks:    []HealthCheckItem{},
+	}
+	if arr, ok := m["checks"].([]any); ok {
+		for _, el := range arr {
+			if cm, ok := el.(map[string]any); ok {
+				rep.Checks = append(rep.Checks, HealthCheckItem{
+					Name:   str(cm, "name"),
+					OK:     boolVal(cm, "ok"),
+					Detail: strPtr(cm, "detail"),
+				})
+			}
+		}
+	}
+	return rep
+}
+
+type SignInProgress struct {
+	SignInID string  `json:"signInId"`
+	Harness  string  `json:"harness"`
+	State    string  `json:"state"`
+	URL      *string `json:"url"`
+	UserCode *string `json:"userCode"`
+	Detail   *string `json:"detail"`
+}
+
+func DecodeSignInProgress(m map[string]any) (SignInProgress, error) {
+	id := str(m, "signInId")
+	st := str(m, "state")
+	if id == "" || st == "" {
+		return SignInProgress{}, fmt.Errorf("signInProgress missing signInId or state")
+	}
+	return SignInProgress{
+		SignInID: id,
+		Harness:  str(m, "harness"),
+		State:    strings.ToUpper(st),
+		URL:      strPtr(m, "url"),
+		UserCode: strPtr(m, "userCode"),
+		Detail:   strPtr(m, "detail"),
+	}, nil
+}
+
+type DockerResult struct {
+	RequestID string  `json:"requestId"`
+	Status    string  `json:"status"`
+	Body      *string `json:"body"`
+	Truncated bool    `json:"truncated"`
+	ExitCode  *int    `json:"exitCode"`
+	Stderr    *string `json:"stderr"`
+}
+
+func DecodeDockerResult(m map[string]any) (DockerResult, error) {
+	reqID := str(m, "requestId")
+	status := str(m, "status")
+	if reqID == "" || status == "" {
+		return DockerResult{}, fmt.Errorf("docker-result missing requestId or status")
+	}
+	return DockerResult{
+		RequestID: reqID,
+		Status:    strings.ToUpper(status),
+		Body:      strPtr(m, "body"),
+		Truncated: boolVal(m, "truncated"),
+		ExitCode:  intPtr(m, "exitCode"),
+		Stderr:    strPtr(m, "stderr"),
+	}, nil
+}
+
+type ExecReport struct {
+	ExecID    string  `json:"execId"`
+	State     string  `json:"state"`
+	ExitCode  *int    `json:"exitCode"`
+	OomKilled *bool   `json:"oomKilled"`
+	Detail    *string `json:"detail"`
+}
+
+type ExecResult struct {
+	RequestID string       `json:"requestId"`
+	Status    string       `json:"status"`
+	Detail    *string      `json:"detail"`
+	Text      *string      `json:"text"`
+	Offset    *int64       `json:"offset"`
+	More      bool         `json:"more"`
+	Execs     []ExecReport `json:"execs"`
+}
+
+func DecodeExecResult(m map[string]any) (ExecResult, error) {
+	reqID := str(m, "requestId")
+	status := str(m, "status")
+	if reqID == "" || status == "" {
+		return ExecResult{}, fmt.Errorf("exec-result missing requestId or status")
+	}
+	res := ExecResult{
+		RequestID: reqID,
+		Status:    strings.ToUpper(status),
+		Detail:    strPtr(m, "detail"),
+		Text:      strPtr(m, "text"),
+		Offset:    int64Ptr(m, "offset"),
+		More:      boolVal(m, "more"),
+		Execs:     []ExecReport{},
+	}
+	if arr, ok := m["execs"].([]any); ok {
+		for _, el := range arr {
+			if em, ok := el.(map[string]any); ok {
+				res.Execs = append(res.Execs, ExecReport{
+					ExecID:    str(em, "execId"),
+					State:     strings.ToUpper(str(em, "state")),
+					ExitCode:  intPtr(em, "exitCode"),
+					OomKilled: boolPtr(em, "oomKilled"),
+					Detail:    strPtr(em, "detail"),
+				})
+			}
+		}
+	}
+	return res, nil
+}
+
+type ExecExited struct {
+	LeaseID string
+	Report  ExecReport
+}
+
+func DecodeExecExited(m map[string]any) (ExecExited, error) {
+	lid := str(m, "leaseId")
+	eid := str(m, "execId")
+	st := str(m, "state")
+	if lid == "" || eid == "" || st == "" {
+		return ExecExited{}, fmt.Errorf("exec-exited missing leaseId, execId or state")
+	}
+	return ExecExited{
+		LeaseID: lid,
+		Report: ExecReport{
+			ExecID:    eid,
+			State:     strings.ToUpper(st),
+			ExitCode:  intPtr(m, "exitCode"),
+			OomKilled: boolPtr(m, "oomKilled"),
+			Detail:    strPtr(m, "detail"),
+		},
+	}, nil
+}
+
+// --- Outbound frame builders (qits-system -> runner) ---
+
+func BuildAck(slots int, adopted []string, extensions map[string]any) map[string]any {
+	m := map[string]any{
+		"type":              TypeAck,
+		"capabilityVersion": CapabilityVersion,
+		"slots":             slots,
+	}
+	for k, v := range extensions {
+		m[k] = v
+	}
+	if adopted != nil {
+		m[AdoptedField] = adopted
+	}
+	return m
+}
+
+func BuildHeartbeat() map[string]any {
+	return map[string]any{"type": TypeHeartbeat}
+}
+
+func BuildUpgrade(version, image, sha256 string) map[string]any {
+	return map[string]any{
+		"type":    TypeUpgrade,
+		"version": version,
+		"image":   image,
+		"sha256":  sha256,
+	}
+}
+
+func BuildRetire(reason, kind string) map[string]any {
+	m := map[string]any{
+		"type":   TypeRetire,
+		"reason": reason,
+	}
+	if kind != "" && kind != "SUPERSEDED" {
+		m["kind"] = kind
+	}
+	return m
+}
+
+func BuildQuarantined(reason, since string) map[string]any {
+	return map[string]any{
+		"type":   TypeQuarantined,
+		"reason": reason,
+		"since":  since,
+	}
+}
+
+func BuildReinstated(by string) map[string]any {
+	return map[string]any{
+		"type": TypeReinstated,
+		"by":   by,
+	}
+}
+
+func BuildProbeLogin() map[string]any {
+	return map[string]any{"type": TypeProbeLogin}
+}
+
+func BuildHealthCheck(requestID string) map[string]any {
+	return map[string]any{
+		"type":      TypeHealthCheck,
+		"requestId": requestID,
+	}
+}
+
+func BuildSignIn(signInID, harness string) map[string]any {
+	return map[string]any{
+		"type":     TypeSignIn,
+		"signInId": signInID,
+		"harness":  harness,
+	}
+}
+
+func BuildSignInCode(signInID, code string) map[string]any {
+	return map[string]any{
+		"type":     TypeSignInCode,
+		"signInId": signInID,
+		"code":     code,
+	}
+}
+
+func BuildSignInCancel(signInID string) map[string]any {
+	return map[string]any{
+		"type":     TypeSignInCancel,
+		"signInId": signInID,
+	}
+}
+
+func BuildDocker(requestID, op string, name *string, tail *int, since *string, argv []string, timeoutSeconds *int) map[string]any {
+	var argvVal any
+	if argv != nil {
+		argvVal = argv
+	}
+	return map[string]any{
+		"type":           TypeDocker,
+		"requestId":      requestID,
+		"op":             op,
+		"name":           name,
+		"tail":           tail,
+		"since":          since,
+		"argv":           argvVal,
+		"timeoutSeconds": timeoutSeconds,
+	}
+}
+
+func BuildExec(requestID, op, leaseID string, execID *string, argv []string, env map[string]string, workdir *string, offset *int64, workKey *string, secretEnv *bool, execIDs []string, secretFiles bool) map[string]any {
+	if env == nil {
+		env = map[string]string{}
+	}
+	var argvVal any
+	if argv != nil {
+		argvVal = argv
+	}
+	var execIDsVal any
+	if len(execIDs) > 0 {
+		execIDsVal = execIDs
+	}
+	m := map[string]any{
+		"type":       TypeExec,
+		"requestId":  requestID,
+		"op":         op,
+		"leaseId":    leaseID,
+		"execId":     execID,
+		"argv":       argvVal,
+		"env":        env,
+		"workdir":    workdir,
+		"offset":     offset,
+		"workVolume": workKey,
+		"secretEnv":  secretEnv,
+		"execIds":    execIDsVal,
+	}
+	if secretFiles {
+		m["secretFiles"] = true
+	}
+	return m
+}
+
+func BuildEstate(leases []map[string]any, purges, warmImages, workVolumes []string) map[string]any {
+	if leases == nil {
+		leases = []map[string]any{}
+	}
+	if purges == nil {
+		purges = []string{}
+	}
+	if warmImages == nil {
+		warmImages = []string{}
+	}
+	if workVolumes == nil {
+		workVolumes = []string{}
+	}
+	return map[string]any{
+		"type":        TypeEstate,
+		"leases":      leases,
+		"purges":      purges,
+		"warmImages":  warmImages,
+		"workVolumes": workVolumes,
+	}
+}
+
+// --- Secret key detection (matching SecretKeys.java) ---
+
+var secretMarkers = []string{"SECRET", "TOKEN", "PASSWORD", "PASSWD", "CREDENTIAL", "PRIVATE_KEY", "API_KEY", "AUTH"}
+
+// IsSecretKey reports whether an environment variable name looks like a credential.
+func IsSecretKey(name string) bool {
+	upper := strings.ToUpper(name)
+	for _, marker := range secretMarkers {
+		if strings.Contains(upper, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// --- decoding helpers ---
+
+func str(m map[string]any, k string) string {
+	v, ok := m[k]
+	if !ok || v == nil {
+		return ""
+	}
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return fmt.Sprint(v)
+}
+
+func strPtr(m map[string]any, k string) *string {
+	v, ok := m[k]
+	if !ok || v == nil {
+		return nil
+	}
+	s, ok := v.(string)
+	if !ok {
+		s = fmt.Sprint(v)
+	}
+	return &s
+}
+
+func intVal(m map[string]any, k string) int {
+	p := intPtr(m, k)
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
+func intPtr(m map[string]any, k string) *int {
+	v, ok := m[k]
+	if !ok || v == nil {
+		return nil
+	}
+	switch x := v.(type) {
+	case float64:
+		n := int(x)
+		return &n
+	case int:
+		return &x
+	case int64:
+		n := int(x)
+		return &n
+	default:
+		return nil
+	}
+}
+
+func int64Ptr(m map[string]any, k string) *int64 {
+	v, ok := m[k]
+	if !ok || v == nil {
+		return nil
+	}
+	switch x := v.(type) {
+	case float64:
+		n := int64(x)
+		return &n
+	case int64:
+		return &x
+	case int:
+		n := int64(x)
+		return &n
+	default:
+		return nil
+	}
+}
+
+func float64Ptr(m map[string]any, k string) *float64 {
+	v, ok := m[k]
+	if !ok || v == nil {
+		return nil
+	}
+	switch x := v.(type) {
+	case float64:
+		return &x
+	case int:
+		f := float64(x)
+		return &f
+	case int64:
+		f := float64(x)
+		return &f
+	default:
+		return nil
+	}
+}
+
+func boolVal(m map[string]any, k string) bool {
+	p := boolPtr(m, k)
+	return p != nil && *p
+}
+
+func boolPtr(m map[string]any, k string) *bool {
+	v, ok := m[k]
+	if !ok || v == nil {
+		return nil
+	}
+	if b, ok := v.(bool); ok {
+		return &b
+	}
+	return nil
+}
+
+func stringList(m map[string]any, k string) []string {
+	arr, ok := m[k].([]any)
+	if !ok {
+		return []string{}
+	}
+	out := make([]string, 0, len(arr))
+	for _, el := range arr {
+		if el != nil {
+			out = append(out, fmt.Sprint(el))
+		}
+	}
+	return out
+}

@@ -1,0 +1,32 @@
+{
+  "types": [
+    {
+      "Type": "Images",
+      "TotalCount": "3",
+      "Active": "1",
+      "Size": "2.1GB",
+      "Reclaimable": "1.4GB (66%)"
+    },
+    {
+      "Type": "Containers",
+      "TotalCount": "1",
+      "Active": "1",
+      "Size": "12kB",
+      "Reclaimable": "0B (0%)"
+    },
+    {
+      "Type": "Local Volumes",
+      "TotalCount": "1",
+      "Active": "1",
+      "Size": "48MB",
+      "Reclaimable": "0B (0%)"
+    },
+    {
+      "Type": "Build Cache",
+      "TotalCount": "0",
+      "Active": "0",
+      "Size": "0B",
+      "Reclaimable": "0B"
+    }
+  ]
+}

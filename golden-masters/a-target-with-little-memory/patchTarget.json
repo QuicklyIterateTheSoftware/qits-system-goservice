@@ -1,0 +1,4 @@
+{
+  "code": "RELEASE_MEMORY_EXCEEDS_MEMORY",
+  "message": "Target lab holds at most 6144 MB of release memory (its memory less its node memory reserve), not 8000"
+}

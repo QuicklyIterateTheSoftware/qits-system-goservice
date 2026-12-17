@@ -1,0 +1,28 @@
+# How qits-deployments deploys qits-system-goservice (qits-4040, cutover phase).
+#
+# Runs beside legacy Java qits-system during cutover (`takes_host_from: qits-system`),
+# with its own fresh Postgres databases (`qits_system_goservice` and
+# `qits_system_goservice_eventstream`), own `idp:client`, host docker socket bind, and
+# temporary cutover proxy (`QITS_SYSTEM_JAVA_ORIGIN`, default `http://<env>-qits-system:8080`)
+# gated by the `system-go` toggle in qits-toggles.
+
+application: qits-system-goservice
+host: system
+takes_host_from: qits-system
+routes: /system
+exposure: private
+
+health_path: /system/q/health/ready
+api-docs: /system/q/openapi
+
+tls: wildcard
+ingress: direct
+certificate_reload: memory
+
+update_order: start-first
+
+memory: 256m
+
+binds: /var/run/docker.sock:/var/run/docker.sock
+
+resources: postgresql:db, postgresql:eventstream:qits_system_goservice_eventstream, idp:client
