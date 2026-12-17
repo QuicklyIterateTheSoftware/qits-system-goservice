@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -307,6 +308,9 @@ func (s *Service) GetTargetView(ctx context.Context, id string) (TargetView, err
 }
 
 func (s *Service) getTarget(ctx context.Context, id string) (store.Target, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return store.Target{}, syserr.NotFound("No target " + id)
+	}
 	t, err := s.q.GetTarget(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

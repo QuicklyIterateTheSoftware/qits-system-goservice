@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
@@ -47,6 +48,11 @@ type LeaseFilter struct {
 }
 
 func (s *Service) ListLeases(ctx context.Context, f LeaseFilter) ([]LeaseView, error) {
+	if f.TargetID != nil && *f.TargetID != "" {
+		if _, err := uuid.Parse(*f.TargetID); err != nil {
+			return nil, syserr.BadRequest("targetId is a UUID")
+		}
+	}
 	rows, err := s.q.ListLeasesFiltered(ctx, store.ListLeasesFilteredParams{
 		State:    f.State,
 		SlotType: f.SlotType,
@@ -64,6 +70,9 @@ func (s *Service) ListLeases(ctx context.Context, f LeaseFilter) ([]LeaseView, e
 }
 
 func (s *Service) GetLease(ctx context.Context, id string) (store.Lease, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return store.Lease{}, syserr.NotFound("No lease " + id)
+	}
 	l, err := s.q.GetLease(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1098,6 +1107,9 @@ func (s *Service) ListLeaseExecs(ctx context.Context, leaseID string, startKey *
 }
 
 func (s *Service) GetLeaseExecView(ctx context.Context, leaseID, execID string) (LeaseExecView, error) {
+	if _, err := uuid.Parse(execID); err != nil {
+		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
+	}
 	row, err := s.q.GetLeaseExec(ctx, execID)
 	if err != nil || row.LeaseID != leaseID {
 		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
@@ -1213,6 +1225,9 @@ func (s *Service) ReadLeaseExecLog(ctx context.Context, leaseID, execID, ownerAp
 	if !isOperator && l.OwnerApp != ownerApp {
 		return LeaseExecLogPageView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", leaseID, l.OwnerApp))
 	}
+	if _, err := uuid.Parse(execID); err != nil {
+		return LeaseExecLogPageView{}, syserr.NotFound("No exec " + execID)
+	}
 	execRow, err := s.q.GetLeaseExec(ctx, execID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1263,6 +1278,9 @@ func (s *Service) CancelLeaseExec(ctx context.Context, leaseID, execID, ownerApp
 	}
 	if !isOperator && l.OwnerApp != ownerApp {
 		return LeaseExecView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", leaseID, l.OwnerApp))
+	}
+	if _, err := uuid.Parse(execID); err != nil {
+		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
 	}
 	row, err := s.q.GetLeaseExec(ctx, execID)
 	if err != nil || row.LeaseID != leaseID {
