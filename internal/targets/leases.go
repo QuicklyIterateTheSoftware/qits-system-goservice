@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -1223,18 +1224,20 @@ func (s *Service) ReadLeaseExecLog(ctx context.Context, leaseID, execID, ownerAp
 	if !isOperator && l.OwnerApp != ownerApp {
 		return LeaseExecLogPageView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", leaseID, l.OwnerApp))
 	}
+	// A command this service does not know is the only 404 (NO_SUCH_EXEC), as in Java's
+	// LeaseCommands.page.
 	if _, err := uuid.Parse(execID); err != nil {
-		return LeaseExecLogPageView{}, syserr.NotFound("No exec " + execID)
+		return LeaseExecLogPageView{}, syserr.New(http.StatusNotFound, syserr.NoSuchExec, "No exec "+execID)
 	}
 	execRow, err := s.q.GetLeaseExec(ctx, execID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return LeaseExecLogPageView{}, syserr.NotFound("No exec " + execID)
+			return LeaseExecLogPageView{}, syserr.New(http.StatusNotFound, syserr.NoSuchExec, "No exec "+execID)
 		}
 		return LeaseExecLogPageView{}, err
 	}
 	if execRow.LeaseID != leaseID {
-		return LeaseExecLogPageView{}, syserr.NotFound("No exec " + execID + " in lease " + leaseID)
+		return LeaseExecLogPageView{}, syserr.New(http.StatusNotFound, syserr.NoSuchExec, "No exec "+execID+" in lease "+leaseID)
 	}
 	if l.TargetID == nil || l.State != string(LeaseRunning) {
 		return LeaseExecLogPageView{}, syserr.Conflict(syserr.LeaseNotRunning, fmt.Sprintf("Lease %s is %s; its commands' logs went with its container", leaseID, l.State))
@@ -1242,31 +1245,75 @@ func (s *Service) ReadLeaseExecLog(ctx context.Context, leaseID, execID, ownerAp
 	se := execRow.SecretEnv
 	res, err := s.execs.Call(ctx, *l.TargetID, "LOG_PAGE", leaseID, &execID, nil, nil, nil, &cursor, nil, &se, nil, false, s.cfg.Targets.ExecTimeout)
 	if err != nil {
-		return LeaseExecLogPageView{}, err
+		return LeaseExecLogPageView{}, execLogCallRefusal(err, leaseID)
 	}
-	if res.Status == "REFUSED" && res.Detail != nil && strings.Contains(*res.Detail, "withheld") {
-		return LeaseExecLogPageView{}, syserr.Conflict(syserr.ExecLogWithheld, *res.Detail)
-	}
-	if res.Status == "NOT_FOUND" {
-		detail := strOrEmpty(res.Detail)
-		if strings.HasPrefix(detail, "no exec ") {
-			return LeaseExecLogPageView{}, syserr.Conflict(syserr.ExecLogGone, fmt.Sprintf("Command %s ran in lease %s, but its runner holds no log for it (%s)", execID, leaseID, detail))
+	if res.Status == "OK" {
+		nextCursor := cursor
+		if res.Offset != nil {
+			nextCursor = *res.Offset
 		}
-		return LeaseExecLogPageView{}, syserr.Conflict(syserr.TargetUnavailable, fmt.Sprintf("Runner for lease %s does not hold its container right now (%s)", leaseID, detail))
+		return LeaseExecLogPageView{
+			ExecID:    execID,
+			Text:      strOrEmpty(res.Text),
+			Cursor:    nextCursor,
+			Truncated: res.More,
+		}, nil
 	}
-	if res.Status != "OK" {
-		return LeaseExecLogPageView{}, syserr.BadGateway(syserr.ExecFailed, strOrEmpty(res.Detail))
+	return LeaseExecLogPageView{}, execLogRefusal(res, leaseID, execID, execRow)
+}
+
+// RunnerNoExec is the prefix of a runner's NOT_FOUND answer for a command it has no directory of
+// in the lease's container; its other NOT_FOUND answers are about the lease.
+const RunnerNoExec = "no exec "
+
+// execLogRefusal is the refusal of a log read the runner answered other than OK, as Java's
+// LeaseCommands.page gives it (qits-3969). A command this service knows is never a 404: a runner
+// NOT_FOUND is 409 EXEC_LOG_GONE when the runner has no such command (its container was recreated),
+// else 409 TARGET_UNAVAILABLE (the runner does not hold the lease running now), which a later read
+// may find. qits-release reads the second again and gives up on the first.
+func execLogRefusal(res protocol.ExecResult, leaseID, execID string, row store.LeaseExec) error {
+	detail := strOrEmpty(res.Detail)
+	switch res.Status {
+	case "REFUSED":
+		if strings.Contains(detail, "withheld") {
+			return syserr.Conflict(syserr.ExecLogWithheld, detail)
+		}
+		return syserr.Conflict(syserr.ExecRefused, detail)
+	case "NOT_FOUND":
+		said := detail
+		if strings.TrimSpace(said) == "" {
+			said = "no answer"
+		}
+		if strings.HasPrefix(detail, RunnerNoExec) {
+			exit := ""
+			if row.ExitCode != nil {
+				exit = fmt.Sprintf(", exit code %d", *row.ExitCode)
+			}
+			return syserr.Conflict(syserr.ExecLogGone, fmt.Sprintf(
+				"Command %s (%s%s) ran in lease %s, but its runner holds no log for it: its container was recreated (%s)",
+				execID, row.State, exit, leaseID, said))
+		}
+		return syserr.Conflict(syserr.TargetUnavailable, fmt.Sprintf(
+			"The runner of lease %s does not hold it running now, so command %s's log is not read yet (%s)",
+			leaseID, execID, said))
+	default:
+		return syserr.BadGateway(syserr.DockerFailed, detail)
 	}
-	nextCursor := cursor
-	if res.Offset != nil {
-		nextCursor = *res.Offset
+}
+
+// execLogCallRefusal is the refusal of a log read the runner did not answer, as Java gives it: 409
+// TARGET_UNAVAILABLE while the target is not connected, 504 DOCKER_TIMEOUT when it is late.
+func execLogCallRefusal(err error, leaseID string) error {
+	var se *syserr.Error
+	if errors.As(err, &se) {
+		switch se.Code {
+		case syserr.TargetOffline:
+			return syserr.Conflict(syserr.TargetUnavailable, "The runner of lease "+leaseID+"'s target is not connected")
+		case syserr.ExecTimeout:
+			return syserr.GatewayTimeout(syserr.DockerTimeout, se.Message)
+		}
 	}
-	return LeaseExecLogPageView{
-		ExecID:    execID,
-		Text:      strOrEmpty(res.Text),
-		Cursor:    nextCursor,
-		Truncated: res.More,
-	}, nil
+	return err
 }
 
 func (s *Service) CancelLeaseExec(ctx context.Context, leaseID, execID, ownerApp string, isOperator bool) (LeaseExecView, error) {
