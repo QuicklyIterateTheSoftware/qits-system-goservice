@@ -284,14 +284,56 @@ func (q *Queries) ListLostWorkVolumesByTarget(ctx context.Context, targetID stri
 	return items, nil
 }
 
-const listNewestReleaseRequestPeaks = `-- name: ListNewestReleaseRequestPeaks :many
-select peak_release_memory from release_request_peak
-order by purged_at desc, owner_app, work_key
-limit $1
+const listMountedReleaseWorkVolumeKeys = `-- name: ListMountedReleaseWorkVolumeKeys :many
+select distinct v.owner_app, v.work_key from work_volume v
+join lease l on l.owner_app = v.owner_app and l.work_key = v.work_key
+where l.slot_type = 'RELEASE' and l.requested_at >= v.created_at
+  and v.purge_requested_at is null and v.lost_at is null
 `
 
-func (q *Queries) ListNewestReleaseRequestPeaks(ctx context.Context, limit int32) ([]int32, error) {
-	rows, err := q.db.Query(ctx, listNewestReleaseRequestPeaks, limit)
+type ListMountedReleaseWorkVolumeKeysRow struct {
+	OwnerApp string
+	WorkKey  string
+}
+
+// The release work volumes a RELEASE lease was asked for since the volume was held (qits-4049):
+// a volume no lease mounted yet counts on its target only for the provision grace.
+func (q *Queries) ListMountedReleaseWorkVolumeKeys(ctx context.Context) ([]ListMountedReleaseWorkVolumeKeysRow, error) {
+	rows, err := q.db.Query(ctx, listMountedReleaseWorkVolumeKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMountedReleaseWorkVolumeKeysRow
+	for rows.Next() {
+		var i ListMountedReleaseWorkVolumeKeysRow
+		if err := rows.Scan(&i.OwnerApp, &i.WorkKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNewestReleaseRequestPeaks = `-- name: ListNewestReleaseRequestPeaks :many
+select peak_release_memory from release_request_peak
+where peak_release_memory > $1::int
+order by purged_at desc, owner_app, work_key
+limit $2
+`
+
+type ListNewestReleaseRequestPeaksParams struct {
+	Idle  int32
+	Count int32
+}
+
+// The newest peaks above an idle hold (qits-4016, qits-4049): one at or under it learned nothing,
+// and is left out before the count is taken, as in the Java service.
+func (q *Queries) ListNewestReleaseRequestPeaks(ctx context.Context, arg ListNewestReleaseRequestPeaksParams) ([]int32, error) {
+	rows, err := q.db.Query(ctx, listNewestReleaseRequestPeaks, arg.Idle, arg.Count)
 	if err != nil {
 		return nil, err
 	}

@@ -196,6 +196,11 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 
 	now := time.Now().UTC()
 	var created store.Lease
+	release := st == SlotRelease && in.WorkKey != nil && strings.HasPrefix(*in.WorkKey, ReleaseWorkKeyPrefix)
+	if release {
+		s.releaseAdmitMu.Lock()
+		defer s.releaseAdmitMu.Unlock()
+	}
 	err = s.withTx(ctx, func(q *store.Queries) error {
 		if in.WorkKey != nil {
 			if vol, verr := q.GetWorkVolume(ctx, store.GetWorkVolumeParams{OwnerApp: ownerApp, WorkKey: *in.WorkKey}); verr == nil {
@@ -204,6 +209,19 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 						fmt.Sprintf("Work volume %s was lost (%s); purge it and hold it again before asking for its leases",
 							*in.WorkKey, strOrEmpty(vol.LostDetail)))
 				}
+			}
+		}
+		if release {
+			// qits-4037, qits-4049: a request that counts on no target now
+			// (it waited at a gate, its container ended) gets no container
+			// on a target that holds as many requests as it builds at once.
+			takes, terr := s.takesItsRequestInTx(ctx, q, ownerApp, *in.WorkKey)
+			if terr != nil {
+				return terr
+			}
+			if !takes {
+				return syserr.Conflict(syserr.ReleaseTargetUnavailable, "The target that holds work volume "+*in.WorkKey+
+					" holds as many release requests as it builds at once, and the request counts on it no longer; move it, or purge the volume and hold it again to wait for the next free place")
 			}
 		}
 		var cerr error
@@ -766,6 +784,8 @@ func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, 
 	now := time.Now().UTC()
 	var vol store.WorkVolume
 	var created bool
+	s.releaseAdmitMu.Lock()
+	defer s.releaseAdmitMu.Unlock()
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		existing, gerr := q.GetWorkVolumeForUpdate(ctx, store.GetWorkVolumeForUpdateParams{
 			OwnerApp: ownerApp,
@@ -804,8 +824,20 @@ func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, 
 			if terr != nil {
 				return syserr.NotFound("No target " + *targetID)
 			}
-			if !s.registry.Connected(t.ID) || targetQuarantined(t) || t.MaxReleaseMemory == nil || *t.MaxReleaseMemory <= 0 {
-				return syserr.Conflict(syserr.ReleaseTargetUnavailable, "Target "+t.Name+" is not available for release work")
+			if excluded[t.ID] || !s.registry.Connected(t.ID) || targetQuarantined(t) || t.MaxReleaseMemory == nil || *t.MaxReleaseMemory <= 0 {
+				return syserr.Conflict(syserr.ReleaseTargetUnavailable, "Target "+t.Name+" is unknown, not available, offers no release memory or still holds this request's lost volume")
+			}
+			if !force {
+				// qits-4022, qits-4049: a move is placed by the same bound as
+				// a new request.
+				takes, terr := s.takesAnotherRequestInTx(ctx, q, t.ID)
+				if terr != nil {
+					return terr
+				}
+				if !takes {
+					return syserr.Conflict(syserr.ReleaseTargetUnavailable, "Target "+t.Name+
+						" holds as many release requests as it builds at once; hold the volume without a target to wait for the next free place, or with force to exceed it")
+				}
 			}
 			chosen = t.ID
 		} else {
@@ -815,6 +847,16 @@ func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, 
 				return verr
 			}
 			if chosen == "" {
+				// qits-3950: with a release target that is only full, the
+				// request waits unprovisioned at its place in the queue.
+				offered, aerr := s.anyReleaseTargetInTx(ctx, q)
+				if aerr != nil {
+					return aerr
+				}
+				if offered {
+					return syserr.Conflict(syserr.ReleaseTargetsBusy,
+						"Every release target holds as many requests as it runs at once, or the only one with room still holds this request's lost volume; asked again later, this one is placed once one of them ends")
+				}
 				return syserr.Conflict(syserr.ReleaseTargetUnavailable, NoReleaseTarget)
 			}
 		}

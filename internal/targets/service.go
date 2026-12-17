@@ -87,6 +87,11 @@ type Service struct {
 	loginIssues  *LoginIssues
 	log          *slog.Logger
 
+	// releaseAdmitMu serialises what places a release request on a target
+	// (qits-4049): a volume hold and a RELEASE lease's create each check the
+	// target's bound and then write, so two at once could both pass it.
+	releaseAdmitMu sync.Mutex
+
 	// Single-flight coalesced allocation pass
 	allocMu     sync.Mutex
 	allocQueued atomic.Bool

@@ -82,9 +82,20 @@ on conflict (owner_app, work_key) do update set
     purged_at = excluded.purged_at;
 
 -- name: ListNewestReleaseRequestPeaks :many
+-- The newest peaks above an idle hold (qits-4016, qits-4049): one at or under it learned nothing,
+-- and is left out before the count is taken, as in the Java service.
 select peak_release_memory from release_request_peak
+where peak_release_memory > sqlc.arg('idle')::int
 order by purged_at desc, owner_app, work_key
-limit $1;
+limit sqlc.arg('count');
 
 -- name: DeleteOldReleaseRequestPeaks :exec
 delete from release_request_peak where purged_at < $1;
+
+-- name: ListMountedReleaseWorkVolumeKeys :many
+-- The release work volumes a RELEASE lease was asked for since the volume was held (qits-4049):
+-- a volume no lease mounted yet counts on its target only for the provision grace.
+select distinct v.owner_app, v.work_key from work_volume v
+join lease l on l.owner_app = v.owner_app and l.work_key = v.work_key
+where l.slot_type = 'RELEASE' and l.requested_at >= v.created_at
+  and v.purge_requested_at is null and v.lost_at is null;

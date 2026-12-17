@@ -3,10 +3,12 @@ package targets
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
@@ -919,7 +921,7 @@ func (s *Service) growthOf(l store.Lease, held, wanted int) AllocRequest {
 func (s *Service) requestEstimateInTx(ctx context.Context, q *store.Queries) int {
 	count := maxInt(1, s.cfg.Targets.ReleaseEstimateRequests)
 	idle := s.poolHoldAt(0)
-	rows, err := q.ListNewestReleaseRequestPeaks(ctx, int32(count))
+	rows, err := q.ListNewestReleaseRequestPeaks(ctx, store.ListNewestReleaseRequestPeaksParams{Idle: int32(idle), Count: int32(count)})
 	if err != nil {
 		return s.cfg.Targets.ReleaseImageBuildMemory
 	}
@@ -957,6 +959,18 @@ func (s *Service) provisionedVolumesInTx(ctx context.Context, q *store.Queries) 
 			}
 		}
 	}
+	// qits-4049: a volume counts while a live lease mounts it, or for the
+	// provision grace while no lease has mounted it yet (its container is on
+	// the way). A request whose container ended at a gate counts nowhere, as
+	// in the Java service.
+	mounted, err := q.ListMountedReleaseWorkVolumeKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ever := map[string]bool{}
+	for _, k := range mounted {
+		ever[k.OwnerApp+"/"+k.WorkKey] = true
+	}
 	cutoff := time.Now().UTC().Add(-s.cfg.Targets.ReleaseProvisionGrace)
 	out := map[string][]store.WorkVolume{}
 	for _, v := range allVols {
@@ -964,11 +978,102 @@ func (s *Service) provisionedVolumesInTx(ctx context.Context, q *store.Queries) 
 			continue
 		}
 		key := v.OwnerApp + "/" + v.WorkKey
-		if liveKeys[key] || v.CreatedAt.After(cutoff) {
+		if liveKeys[key] || !ever[key] && v.CreatedAt.After(cutoff) {
 			out[v.TargetID] = append(out[v.TargetID], v)
 		}
 	}
 	return out, nil
+}
+
+// heldOf is what each of vols is expected to hold: its learned peak, else
+// estimate. Placement and the target view read it alike.
+func heldOf(vols []store.WorkVolume, idle, estimate int) []int {
+	held := make([]int, 0, len(vols))
+	for _, v := range vols {
+		if int(v.PeakReleaseMemory) > idle {
+			held = append(held, int(v.PeakReleaseMemory))
+		} else {
+			held = append(held, estimate)
+		}
+	}
+	return held
+}
+
+// takesAnotherRequest says whether t takes one more release request while it
+// holds held (qits-3977, qits-4005): never more requests than it builds at
+// once, and fewer while its memory or its CPUs say no. Every placement of a
+// request on a target passes it: a new hold, a move, a resumed container.
+func (s *Service) takesAnotherRequest(t store.Target, held []int, estimate int) bool {
+	var cores *int
+	if t.CpuCount != nil {
+		v := int(*t.CpuCount)
+		cores = &v
+	}
+	atOnce := s.requestsAtOnce(t, estimate)
+	return TakesAnotherRequest(int32OrZero(t.MaxReleaseMemory), CPUOf(cores, t.CpuLoad), held, estimate, &atOnce)
+}
+
+// takesAnotherRequestInTx says whether targetID takes one more release
+// request now (qits-4022), over the provisioned volumes and estimate
+// placement reads. False for an unknown target.
+func (s *Service) takesAnotherRequestInTx(ctx context.Context, q *store.Queries, targetID string) (bool, error) {
+	t, err := q.GetTarget(ctx, targetID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	provMap, err := s.provisionedVolumesInTx(ctx, q)
+	if err != nil {
+		return false, err
+	}
+	est := s.requestEstimateInTx(ctx, q)
+	return s.takesAnotherRequest(t, heldOf(provMap[targetID], s.poolHoldAt(0), est), est), nil
+}
+
+// takesItsRequestInTx says whether the request of ownerApp's work volume
+// workKey may run on the target that holds the volume (qits-4037): yes while
+// it counts there already (a live lease mounts the volume, or it was held
+// less than the provision grace ago), else only when that target takes one
+// more request. A request that waited at a gate counts nowhere, so one that
+// resumes onto a target that is full again is refused: qits-release moves
+// it, or gives its volume back and lets it wait in the queue. True for a key
+// with no volume.
+func (s *Service) takesItsRequestInTx(ctx context.Context, q *store.Queries, ownerApp, workKey string) (bool, error) {
+	vol, err := q.GetWorkVolume(ctx, store.GetWorkVolumeParams{OwnerApp: ownerApp, WorkKey: workKey})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	provMap, err := s.provisionedVolumesInTx(ctx, q)
+	if err != nil {
+		return false, err
+	}
+	for _, v := range provMap[vol.TargetID] {
+		if v.OwnerApp == ownerApp && v.WorkKey == workKey {
+			return true, nil
+		}
+	}
+	return s.takesAnotherRequestInTx(ctx, q, vol.TargetID)
+}
+
+// anyReleaseTargetInTx says whether an available target offers release
+// memory now: with one, a hold that finds no target with a free place waits
+// for one (RELEASE_TARGETS_BUSY, qits-3950) rather than failing.
+func (s *Service) anyReleaseTargetInTx(ctx context.Context, q *store.Queries) (bool, error) {
+	rows, err := q.ListTargets(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, t := range rows {
+		if s.registry.Connected(t.ID) && !targetQuarantined(t) && t.MaxReleaseMemory != nil && *t.MaxReleaseMemory > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (s *Service) releaseMemoryView(ctx context.Context, t store.Target) *TargetReleaseMemoryView {
@@ -989,15 +1094,7 @@ func (s *Service) releaseMemoryView(ctx context.Context, t store.Target) *Target
 	atOnce := s.requestsAtOnce(t, est)
 	provMap, _ := s.provisionedVolumesInTx(ctx, s.q)
 	provVols := provMap[t.ID]
-	idle := s.poolHoldAt(0)
-	held := make([]int, 0, len(provVols))
-	for _, v := range provVols {
-		if int(v.PeakReleaseMemory) > idle {
-			held = append(held, int(v.PeakReleaseMemory))
-		} else {
-			held = append(held, est)
-		}
-	}
+	held := heldOf(provVols, s.poolHoldAt(0), est)
 	var cores *int
 	if t.CpuCount != nil {
 		v := int(*t.CpuCount)
@@ -1038,23 +1135,11 @@ func (s *Service) volumeTargetInTx(ctx context.Context, q *store.Queries, exclud
 	provisioned := map[string]int{}
 	concurrency := map[string]int{}
 	for _, r := range rows {
-		vols := provMap[r.ID]
-		held := make([]int, 0, len(vols))
-		for _, v := range vols {
-			if int(v.PeakReleaseMemory) > idle {
-				held = append(held, int(v.PeakReleaseMemory))
-			} else {
-				held = append(held, est)
-			}
-		}
+		held := heldOf(provMap[r.ID], idle, est)
 		provisioned[r.ID] = len(held)
-		atOnce := s.requestsAtOnce(r, est)
-		var cores *int
-		if r.CpuCount != nil {
-			v := int(*r.CpuCount)
-			cores = &v
-		}
-		if !TakesAnotherRequest(int32OrZero(r.MaxReleaseMemory), CPUOf(cores, r.CpuLoad), held, est, &atOnce) {
+		// qits-3958: a target that takes no more requests is bounded at what
+		// it holds; the others are not bounded.
+		if !s.takesAnotherRequest(r, held, est) {
 			concurrency[r.ID] = len(held)
 		}
 	}
