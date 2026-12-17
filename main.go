@@ -54,6 +54,7 @@ func start() int {
 	defer stop()
 
 	if err := run(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "qits-system-goservice stopped: %v\n", err)
 		slog.Error("qits-system-goservice stopped", "error", err)
 		return 1
 	}

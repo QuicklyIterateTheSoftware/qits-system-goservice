@@ -169,7 +169,7 @@ func FromEnv() Config {
 
 	togglesURL := strings.TrimSpace(os.Getenv("QITS_TOGGLES_URL"))
 	if togglesURL == "" && domain != "" {
-		togglesURL = fmt.Sprintf("https://toggles.qits.%s/toggles", domain)
+		togglesURL = fmt.Sprintf("https://toggles.qits.%s", domain)
 	}
 
 	projectsURL := strings.TrimSpace(os.Getenv("QITS_PROJECTS_URL"))
@@ -196,7 +196,7 @@ func FromEnv() Config {
 
 	glancesRepo := strings.TrimSpace(os.Getenv("QITS_SYSTEM_GLANCES_IMAGE_REPO"))
 	if glancesRepo == "" && domain != "" {
-		glancesRepo = fmt.Sprintf("artifacts.qits.%s/qits/glances", domain)
+		glancesRepo = fmt.Sprintf("mirror.qits.%s/hub/nicolargo/glances", domain)
 	}
 
 	originDomain := strings.TrimSpace(os.Getenv("QITS_SYSTEM_TERMINALS_ORIGIN_DOMAIN"))
@@ -206,7 +206,7 @@ func FromEnv() Config {
 
 	runnerRegistry := strings.TrimSpace(os.Getenv("QITS_SYSTEM_TARGETS_RUNNER_REGISTRY"))
 	if runnerRegistry == "" && domain != "" {
-		runnerRegistry = "artifacts.qits." + domain
+		runnerRegistry = "registry.qits." + domain
 	}
 
 	slotImages := []string{"qits/"}
@@ -251,7 +251,7 @@ func FromEnv() Config {
 		DockerBinary:           envOr("QITS_SYSTEM_DOCKER_BINARY", "docker"),
 		DockerTimeout:          envDuration("QITS_SYSTEM_DOCKER_TIMEOUT", 10*time.Second),
 		GlancesImageRepo:       glancesRepo,
-		GlancesImageTag:        envOr("QITS_SYSTEM_GLANCES_IMAGE_TAG", "4.5.3.2-full"),
+		GlancesImageTag:        envOr("QITS_SYSTEM_GLANCES_IMAGE_TAG", "4.5.6-full"),
 		TerminalOwner:          envOr("QITS_SYSTEM_TERMINALS_OWNER", appName),
 		TerminalOriginDomain:   originDomain,
 		TerminalMaxSessions:    envInt("QITS_SYSTEM_TERMINALS_MAX_SESSIONS", 4),
