@@ -301,6 +301,16 @@ func (s *Server) handleHoldWorkVolume(w http.ResponseWriter, r *http.Request) {
 		syserr.WriteError(w, err)
 		return
 	}
+	// The documented door takes targetId and force as query parameters (qits-system-service's
+	// WorkVolumeController); the body is still read for callers that sent them there.
+	if q := r.URL.Query(); q.Has("targetId") || q.Has("force") {
+		if v := strings.TrimSpace(q.Get("targetId")); v != "" {
+			body.TargetID = &v
+		}
+		if q.Has("force") {
+			body.Force = strings.EqualFold(q.Get("force"), "true")
+		}
+	}
 	v, created, err := s.deps.Targets.HoldWorkVolume(r.Context(), s.ownerApp(r), r.PathValue("workKey"), body.TargetID, body.Force)
 	if err != nil {
 		syserr.WriteError(w, err)

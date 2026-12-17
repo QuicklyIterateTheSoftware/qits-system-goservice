@@ -1,6 +1,7 @@
 package targets
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"time"
@@ -119,6 +120,102 @@ type TargetView struct {
 	MirrorResets      map[string]TargetMirrorResetView `json:"mirrorResets"`
 	ReleaseMemory     *TargetReleaseMemoryView         `json:"releaseMemory"`
 	UnstartedLease    *TargetUnstartedLeaseView        `json:"unstartedLease"`
+	// Maintenance says whether a maintenance window holds the target now (qits-3705), asked of its
+	// windows at the time of the read. Always present.
+	Maintenance TargetMaintenanceView `json:"maintenance"`
+	// MaintenanceWindow is the ad hoc window as set, active or still to start; nil when it holds
+	// none (or its end has passed).
+	MaintenanceWindow *TargetMaintenanceWindowView `json:"maintenanceWindow"`
+	// MaintenanceSchedules are its recurring windows, oldest first; empty when none.
+	MaintenanceSchedules []TargetMaintenanceScheduleView `json:"maintenanceSchedules"`
+}
+
+// TargetMaintenanceView is what holds a target in maintenance now (qits-3705); Active false and
+// every other member null when nothing does.
+type TargetMaintenanceView struct {
+	Active     bool       `json:"active"`
+	Kind       *string    `json:"kind"`
+	Reason     *string    `json:"reason"`
+	StartedAt  *time.Time `json:"startedAt"`
+	Until      *time.Time `json:"until"`
+	StartedBy  *string    `json:"startedBy"`
+	Leases     *string    `json:"leases"`
+	ScheduleID *string    `json:"scheduleId"`
+}
+
+// TargetMaintenanceWindowView is a target's ad hoc maintenance window as set (qits-3705).
+type TargetMaintenanceWindowView struct {
+	StartsAt time.Time  `json:"startsAt"`
+	Until    *time.Time `json:"until"`
+	Reason   *string    `json:"reason"`
+	Leases   string     `json:"leases"`
+	SetBy    *string    `json:"setBy"`
+	SetAt    *time.Time `json:"setAt"`
+	Active   bool       `json:"active"`
+}
+
+// TargetMaintenanceScheduleView is one recurring maintenance window (qits-3705).
+type TargetMaintenanceScheduleView struct {
+	ID           string     `json:"id"`
+	Days         []string   `json:"days"`
+	Start        string     `json:"start"`
+	End          string     `json:"end"`
+	Zone         string     `json:"zone"`
+	Reason       *string    `json:"reason"`
+	CreatedBy    string     `json:"createdBy"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	NextStartsAt *time.Time `json:"nextStartsAt"`
+}
+
+// MaintenanceToView is status as a read shows it.
+func MaintenanceToView(status MaintenanceStatus) TargetMaintenanceView {
+	return TargetMaintenanceView{
+		Active:     status.Active,
+		Kind:       strOrNil(status.Kind),
+		Reason:     strOrNil(status.Reason),
+		StartedAt:  utcPtr(status.StartedAt),
+		Until:      utcPtr(status.Until),
+		StartedBy:  strOrNil(status.StartedBy),
+		Leases:     strOrNil(status.Leases),
+		ScheduleID: strOrNil(status.ScheduleID),
+	}
+}
+
+// MaintenanceWindowToView is t's ad hoc window as a read shows it; nil when it holds none or its
+// end has passed at now.
+func MaintenanceWindowToView(t store.Target, now time.Time) *TargetMaintenanceWindowView {
+	adHoc := AdHocOf(t)
+	if adHoc == nil || adHoc.OverAt(now) {
+		return nil
+	}
+	return &TargetMaintenanceWindowView{
+		StartsAt: adHoc.StartsAt.UTC(),
+		Until:    utcPtr(adHoc.Until),
+		Reason:   strOrNil(adHoc.Reason),
+		Leases:   adHoc.Leases,
+		SetBy:    strOrNil(adHoc.SetBy),
+		SetAt:    utcPtr(adHoc.SetAt),
+		Active:   adHoc.ActiveAt(now),
+	}
+}
+
+// MaintenanceScheduleToView is row as a read shows it, its next start after now.
+func MaintenanceScheduleToView(row store.TargetMaintenanceSchedule, now time.Time) TargetMaintenanceScheduleView {
+	var next *time.Time
+	if w := RecurringOf(row); w != nil {
+		next = utcPtr(w.NextStartAfter(now))
+	}
+	return TargetMaintenanceScheduleView{
+		ID:           row.ID,
+		Days:         ParseMaintenanceDays(row.Days).Names(),
+		Start:        TimeOfDayOf(row.StartTime).String(),
+		End:          TimeOfDayOf(row.EndTime).String(),
+		Zone:         row.Zone,
+		Reason:       row.Reason,
+		CreatedBy:    row.CreatedBy,
+		CreatedAt:    row.CreatedAt.UTC(),
+		NextStartsAt: next,
+	}
 }
 
 type TargetRegistrationView struct {
@@ -516,7 +613,19 @@ func loginOrUnknown(v *string) *string {
 }
 
 // TargetToView builds the full TargetView for t.
-func (s *Service) TargetToView(t store.Target, used map[SlotType]int, relMem *TargetReleaseMemoryView) TargetView {
+func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[SlotType]int, relMem *TargetReleaseMemoryView) TargetView {
+	// qits-3705: asked of the windows at the time of the read, so a window is never stale here.
+	now := time.Now().UTC()
+	scheduleRows, err := s.q.ListMaintenanceSchedulesByTarget(ctx, t.ID)
+	if err != nil {
+		s.log.Warn("could not read a target's maintenance schedules", "targetId", t.ID, "error", err)
+		scheduleRows = nil
+	}
+	schedules := make([]TargetMaintenanceScheduleView, 0, len(scheduleRows))
+	for _, row := range scheduleRows {
+		schedules = append(schedules, MaintenanceScheduleToView(row, now))
+	}
+
 	connState, upTo, _ := s.registry.ConnectionStateOf(t.ID)
 	var connectedSince *time.Time
 	var upFrom *string
@@ -624,7 +733,10 @@ func (s *Service) TargetToView(t store.Target, used map[SlotType]int, relMem *Ta
 			"artifacts": {Generation: t.NodeMirrorArtifactsResetGeneration, RequestedAt: t.NodeMirrorArtifactsResetAt},
 			"images":    {Generation: t.NodeMirrorImagesResetGeneration, RequestedAt: t.NodeMirrorImagesResetAt},
 		},
-		ReleaseMemory:  relMem,
-		UnstartedLease: unstarted,
+		ReleaseMemory:        relMem,
+		UnstartedLease:       unstarted,
+		Maintenance:          MaintenanceToView(maintenanceStatusOf(t, scheduleRows, now)),
+		MaintenanceWindow:    MaintenanceWindowToView(t, now),
+		MaintenanceSchedules: schedules,
 	}
 }

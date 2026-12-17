@@ -65,6 +65,41 @@
           }
         },
         {
+          "operationId": "setTargetMaintenance",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/maintenance",
+          "body": {
+            "until": "2099-01-01T00:00:00Z",
+            "reason": "kernel upgrade",
+            "leases": "DRAIN"
+          },
+          "status": 200,
+          "file": "a-connected-target/setTargetMaintenance.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.connectedSince",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.createdAt",
+              "$.maintenance.startedAt",
+              "$.maintenance.until",
+              "$.maintenanceWindow.startsAt",
+              "$.maintenanceWindow.until",
+              "$.maintenanceWindow.setAt"
+            ],
+            "strings": [
+              "$.runnerVersion"
+            ],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetMaintenanceStarted"
+          ]
+        },
+        {
           "operationId": "startTargetSignIn",
           "method": "POST",
           "path": "/system/api/targets/{targetId}/sign-ins",
@@ -3292,6 +3327,125 @@
       ]
     },
     {
+      "name": "a target in maintenance",
+      "slug": "a-target-in-maintenance",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "addTargetMaintenanceSchedule",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/maintenance/schedules",
+          "body": {
+            "days": [
+              "SATURDAY",
+              "SUNDAY"
+            ],
+            "start": "22:00",
+            "end": "06:00",
+            "zone": "Europe/Berlin",
+            "reason": "nightly backups"
+          },
+          "status": 201,
+          "file": "a-target-in-maintenance/addTargetMaintenanceSchedule.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.createdAt",
+              "$.nextStartsAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "clearTargetMaintenance",
+          "method": "DELETE",
+          "path": "/system/api/targets/{targetId}/maintenance",
+          "status": 200,
+          "file": "a-target-in-maintenance/clearTargetMaintenance.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.connectedSince",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.runnerVersion"
+            ],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetMaintenanceEnded"
+          ]
+        },
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}",
+          "status": 200,
+          "file": "a-target-in-maintenance/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.connectedSince",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.createdAt",
+              "$.maintenance.startedAt",
+              "$.maintenanceWindow.startsAt",
+              "$.maintenanceWindow.setAt"
+            ],
+            "strings": [
+              "$.runnerVersion"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTargetCapacity",
+          "method": "GET",
+          "path": "/system/api/targets/capacity",
+          "query": {
+            "slotType": "WORKSPACE"
+          },
+          "status": 200,
+          "file": "a-target-in-maintenance/getTargetCapacity.json",
+          "frozen": {
+            "ids": [
+              "$.targets[*].id"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listTargetMaintenanceSchedules",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/maintenance/schedules",
+          "status": 200,
+          "file": "a-target-in-maintenance/listTargetMaintenanceSchedules.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a target keeping a node mirror",
       "slug": "a-target-keeping-a-node-mirror",
       "params": {
@@ -3683,6 +3837,104 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target with a maintenance schedule",
+      "slug": "a-target-with-a-maintenance-schedule",
+      "params": {
+        "scheduleId": "00000000-0000-4000-8000-000000000003",
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}",
+          "status": 200,
+          "file": "a-target-with-a-maintenance-schedule/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id",
+              "$.maintenanceSchedules[*].id"
+            ],
+            "instants": [
+              "$.connectedSince",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.createdAt",
+              "$.maintenance.startedAt",
+              "$.maintenanceWindow.startsAt",
+              "$.maintenanceWindow.setAt",
+              "$.maintenanceSchedules[*].createdAt",
+              "$.maintenanceSchedules[*].nextStartsAt"
+            ],
+            "strings": [
+              "$.runnerVersion"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listTargetMaintenanceSchedules",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/maintenance/schedules",
+          "status": 200,
+          "file": "a-target-with-a-maintenance-schedule/listTargetMaintenanceSchedules.json",
+          "frozen": {
+            "ids": [
+              "$[*].id"
+            ],
+            "instants": [
+              "$[*].createdAt",
+              "$[*].nextStartsAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listTargets",
+          "method": "GET",
+          "path": "/system/api/targets",
+          "status": 200,
+          "file": "a-target-with-a-maintenance-schedule/listTargets.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].maintenanceSchedules[*].id"
+            ],
+            "instants": [
+              "$[*].connectedSince",
+              "$[*].registeredAt",
+              "$[*].lastSeenAt",
+              "$[*].createdAt",
+              "$[*].maintenance.startedAt",
+              "$[*].maintenanceWindow.startsAt",
+              "$[*].maintenanceWindow.setAt",
+              "$[*].maintenanceSchedules[*].createdAt",
+              "$[*].maintenanceSchedules[*].nextStartsAt"
+            ],
+            "strings": [
+              "$[*].runnerVersion"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "removeTargetMaintenanceSchedule",
+          "method": "DELETE",
+          "path": "/system/api/targets/{targetId}/maintenance/schedules/{scheduleId}",
+          "status": 204,
+          "file": "a-target-with-a-maintenance-schedule/removeTargetMaintenanceSchedule.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
             "strings": [],
             "listFilteredTo": null
           }

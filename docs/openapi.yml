@@ -4,6 +4,33 @@
 openapi: 3.1.0
 components:
   schemas:
+    AddTargetMaintenanceScheduleRequest:
+      type: object
+      properties:
+        days:
+          type: array
+          items:
+            type: string
+          description: "The days a window starts on: MONDAY..SUNDAY (or MON..SUN),\
+            \ any case. Absent or empty is every day"
+        start:
+          type: string
+          description: "When each window starts, HH:mm local time in zone"
+        end:
+          type: string
+          description: "When each window ends, HH:mm local time in zone. At or before\
+            \ start ends on the next day (22:00 to 06:00 runs over midnight); equal\
+            \ to start is a whole day"
+        zone:
+          type: string
+          description: "The IANA time zone the times are read in, such as Europe/Berlin"
+        reason:
+          type: string
+          description: "Why, at most 1024 characters"
+      required:
+      - start
+      - end
+      - zone
     ConfigDetail:
       type: object
       properties:
@@ -1118,6 +1145,33 @@ components:
           type: integer
           format: int32
           description: "The lease's priority from now on, higher first"
+    SetTargetMaintenanceRequest:
+      type: object
+      properties:
+        startsAt:
+          type: string
+          description: "When the window starts, an ISO-8601 instant; absent is now.\
+            \ It may lie in the future: the target is in maintenance from then"
+          format: date-time
+        until:
+          type: string
+          description: "When it ends by itself, an ISO-8601 instant after startsAt\
+            \ and after now; absent is until it is cleared by DELETE"
+          format: date-time
+        reason:
+          type: string
+          description: "Why, at most 1024 characters; shown to whoever reads the target"
+        leases:
+          type: string
+          description: "What the window does to the target's running leases when it\
+            \ starts: DRAIN, the DEFAULT when absent (they run to their end; nothing\
+            \ new is granted), or END (they are ended at once when it starts, each\
+            \ lease's detail saying its target went into maintenance; the target's\
+            \ standing release preparer stays). No new lease is granted either way"
+          default: DRAIN
+          enum:
+          - DRAIN
+          - END
     SlotCounts:
       type: object
       properties:
@@ -1364,6 +1418,25 @@ components:
             health check fails until its cool-off has passed. Null when there was
             none
           type: object
+        maintenance:
+          $ref: "#/components/schemas/TargetMaintenance"
+          description: "Whether a maintenance window holds the target now (qits-3705),\
+            \ and which: while active it takes no new lease of any type, and being\
+            \ disconnected is expected, not an outage. Asked of its windows at the\
+            \ time of the read, so it is never stale. Always present"
+          type: object
+        maintenanceWindow:
+          $ref: "#/components/schemas/TargetMaintenanceWindow"
+          description: "The target's ad hoc maintenance window as set, active or still\
+            \ to start; null when it holds none (or its end has passed). Set by POST\
+            \ /system/api/targets/{id}/maintenance, cleared by DELETE on that path"
+          type: object
+        maintenanceSchedules:
+          type: array
+          items:
+            $ref: "#/components/schemas/TargetMaintenanceSchedule"
+          description: "The target's recurring maintenance windows, oldest first;\
+            \ empty when none. Added by POST /system/api/targets/{id}/maintenance/schedules"
     TargetAuditRow:
       type: object
       properties:
@@ -1446,6 +1519,109 @@ components:
           type: string
         checkedAt:
           $ref: "#/components/schemas/Instant"
+    TargetMaintenance:
+      type: object
+      properties:
+        active:
+          type: boolean
+          description: Whether the target is in maintenance now
+        kind:
+          type: string
+          description: "AD_HOC or SCHEDULED: the window that holds it, the ad hoc\
+            \ one first; null when not active"
+          enum:
+          - AD_HOC
+          - SCHEDULED
+        reason:
+          type: string
+          description: That window's reason; null when it gave none
+        startedAt:
+          $ref: "#/components/schemas/Instant"
+          description: "When the maintenance began: the earliest start of the windows\
+            \ active now"
+          type: string
+        until:
+          $ref: "#/components/schemas/Instant"
+          description: "When it ends: the end of the last of the windows that follow\
+            \ one another without a gap; null when an ad hoc window without an end\
+            \ holds it (until cleared)"
+          type: string
+        startedBy:
+          type: string
+          description: Who set the window that holds it
+        leases:
+          type: string
+          description: "What the window does to running leases: DRAIN (they finish;\
+            \ nothing new is granted) or END (they were ended when it started)"
+          enum:
+          - DRAIN
+          - END
+        scheduleId:
+          $ref: "#/components/schemas/UUID"
+          description: The scheduled window's id; null for an ad hoc one
+          type: string
+    TargetMaintenanceSchedule:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        days:
+          type: array
+          items:
+            type: string
+          description: "The days a window starts on, MONDAY..SUNDAY in week order;\
+            \ every day when the schedule was added without days"
+        start:
+          type: string
+          description: "When each window starts, HH:mm local time in zone"
+        end:
+          type: string
+          description: "When each window ends, HH:mm local time in zone; at or before\
+            \ start is the next day (equal is a whole day)"
+        zone:
+          type: string
+          description: The IANA time zone the times are read in
+        reason:
+          type: string
+        createdBy:
+          type: string
+          description: Who added it
+        createdAt:
+          $ref: "#/components/schemas/Instant"
+        nextStartsAt:
+          $ref: "#/components/schemas/Instant"
+          description: When its next window starts after now; whether one is active
+            now is the target's maintenance.scheduleId
+          type: string
+    TargetMaintenanceWindow:
+      type: object
+      properties:
+        startsAt:
+          $ref: "#/components/schemas/Instant"
+          description: When it starts (or started)
+          type: string
+        until:
+          $ref: "#/components/schemas/Instant"
+          description: "When it ends by itself; null: until it is cleared"
+          type: string
+        reason:
+          type: string
+        leases:
+          type: string
+          description: DRAIN (the default) or END
+          enum:
+          - DRAIN
+          - END
+        setBy:
+          type: string
+          description: Who set it
+        setAt:
+          $ref: "#/components/schemas/Instant"
+          description: When it was set
+          type: string
+        active:
+          type: boolean
+          description: Whether it is active now
     TargetMemory:
       type: object
       properties:
@@ -3920,6 +4096,193 @@ paths:
         - qits:admin-agent
         - qits:desk-admin
         - qits:desk
+  /system/api/targets/{id}/maintenance:
+    post:
+      summary: "Put a target in maintenance: set its ad hoc window, now or from startsAt,\
+        \ until a time or until cleared; leases DRAIN (the default) or END"
+      operationId: setTargetMaintenance
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetTargetMaintenanceRequest"
+        required: true
+      responses:
+        "200":
+          description: "The target as it now is; maintenance says whether the window\
+            \ is active. A window that starts now has been announced (TargetMaintenanceStarted)\
+            \ and, with END, its running leases ended, before this answers"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Target"
+        "400":
+          description: "A malformed startsAt or until, an until not after the start\
+            \ and now, a leases other than DRAIN or END, or a reason over 1024 characters"
+        "404":
+          description: No such target
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Target Maintenance Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:desk
+        - qits:system
+    delete:
+      summary: "End a target's ad hoc maintenance window now, active or still to start;\
+        \ its schedules stay"
+      operationId: clearTargetMaintenance
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: "The target as it now is. Its end has been announced (TargetMaintenanceEnded)\
+            \ before this answers, unless a scheduled window still holds it. Clearing\
+            \ a target without an ad hoc window changes nothing and answers the same"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Target"
+        "404":
+          description: No such target
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Target Maintenance Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:desk
+        - qits:system
+  /system/api/targets/{id}/maintenance/schedules:
+    get:
+      summary: "A target's recurring maintenance windows, oldest first"
+      operationId: listTargetMaintenanceSchedules
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Its schedules; empty when none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TargetMaintenanceSchedule"
+        "404":
+          description: No such target
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Target Maintenance Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:system
+        - qits:agent
+    post:
+      summary: "Add a recurring maintenance window: on the given days from start to\
+        \ end, local time in zone. It always drains"
+      operationId: addTargetMaintenanceSchedule
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddTargetMaintenanceScheduleRequest"
+        required: true
+      responses:
+        "201":
+          description: The schedule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TargetMaintenanceSchedule"
+        "400":
+          description: "An unknown day, a start or end that is not HH:mm, an unknown\
+            \ zone, a reason over 1024 characters, or a target that holds 32 schedules\
+            \ already"
+        "404":
+          description: No such target
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Target Maintenance Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:desk
+        - qits:system
+  /system/api/targets/{id}/maintenance/schedules/{scheduleId}:
+    delete:
+      summary: Remove a recurring maintenance window; one active now ends with it
+      operationId: removeTargetMaintenanceSchedule
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: scheduleId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: Removed
+        "404":
+          description: "No such target, or no such schedule on it"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Target Maintenance Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:desk
+        - qits:system
   /system/api/targets/{id}/node-mirror/reset:
     post:
       summary: "Reset a target's node mirror cache: its runner drops it, and clones\
@@ -4597,4 +4960,4 @@ paths:
         - qits:system
 info:
   title: qits-platform-system API
-  version: 2026.1216.220537
+  version: 2026.1217.114945

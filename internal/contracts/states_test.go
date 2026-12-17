@@ -186,6 +186,8 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"a target with little memory":                        p.aTargetWithLittleMemory,
 
 		"a connected target":                                      p.aConnectedTarget,
+		"a target in maintenance":                                 p.aTargetInMaintenance,
+		"a target with a maintenance schedule":                    p.aTargetWithAMaintenanceSchedule,
 		"a connected target with leases":                          p.aConnectedTargetWithLeases,
 		"a connected target with a claude sign-in awaiting its code": p.aClaudeSignInAwaitingCode,
 		"a connected target with a lease container":               p.aConnectedTargetWithLeaseContainer,
@@ -619,6 +621,33 @@ func (p *providerStates) aConnectedTarget() map[string]string {
 	p.seedTarget(gmTargetID, "lab", 4, gmRunnerClient, false)
 	p.connectRunner(4)
 	return map[string]string{"targetId": gmTargetID}
+}
+
+// gmMaintenanceScheduleID is "a target with a maintenance schedule"'s Saturday night window.
+const gmMaintenanceScheduleID = "00000000-0000-4000-8000-000000000020"
+
+// aTargetInMaintenance is "a connected target" in maintenance (qits-3705): its ad hoc window
+// started at gmT0, set by an-operator for "kernel upgrade", draining, with no end (until cleared),
+// and already announced. No schedule.
+func (p *providerStates) aTargetInMaintenance() map[string]string {
+	params := p.aConnectedTarget()
+	p.execSQL(`update target set
+			maintenance_starts_at = $2, maintenance_reason = 'kernel upgrade', maintenance_leases = 'DRAIN',
+			maintenance_set_by = 'an-operator', maintenance_set_at = $2, maintenance_announced_at = $2
+		where id = $1`, gmTargetID, gmT0)
+	return params
+}
+
+// aTargetWithAMaintenanceSchedule is "a target in maintenance" with one recurring window as well:
+// Saturdays 22:00 to 06:00 Europe/Berlin for "nightly backups". The ad hoc window holds the target
+// whatever the time of the replay, so every answer is the same.
+func (p *providerStates) aTargetWithAMaintenanceSchedule() map[string]string {
+	p.aTargetInMaintenance()
+	p.execSQL(`insert into target_maintenance_schedule
+			(id, target_id, days, start_time, end_time, zone, reason, created_by, created_at)
+		values ($1, $2, '6', '22:00', '06:00', 'Europe/Berlin', 'nightly backups', 'an-operator', $3)`,
+		gmMaintenanceScheduleID, gmTargetID, gmT0)
+	return map[string]string{"targetId": gmTargetID, "scheduleId": gmMaintenanceScheduleID}
 }
 
 func (p *providerStates) aConnectedTargetWithLeases() map[string]string {

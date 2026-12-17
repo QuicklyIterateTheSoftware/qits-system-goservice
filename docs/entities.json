@@ -397,6 +397,14 @@
       "dtos": [],
       "operations": [
         {
+          "operationId": "addTargetMaintenanceSchedule",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/maintenance/schedules",
+          "dto": "TargetMaintenanceSchedule",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
           "operationId": "cancelTargetSignIn",
           "method": "DELETE",
           "path": "/system/api/targets/{id}/sign-ins/{signInId}",
@@ -409,6 +417,14 @@
           "method": "POST",
           "path": "/system/api/targets/{id}/registration-check",
           "dto": "TargetRegistrationCheck",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "clearTargetMaintenance",
+          "method": "DELETE",
+          "path": "/system/api/targets/{id}/maintenance",
+          "dto": "Target",
           "kind": "schema",
           "cardinality": "single"
         },
@@ -533,6 +549,14 @@
           "cardinality": "list"
         },
         {
+          "operationId": "listTargetMaintenanceSchedules",
+          "method": "GET",
+          "path": "/system/api/targets/{id}/maintenance/schedules",
+          "dto": "TargetMaintenanceSchedule",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
           "operationId": "listTargets",
           "method": "GET",
           "path": "/system/api/targets",
@@ -637,6 +661,14 @@
           "cardinality": "single"
         },
         {
+          "operationId": "setTargetMaintenance",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/maintenance",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
           "operationId": "startLeaseExec",
           "method": "POST",
           "path": "/system/api/leases/{id}/execs",
@@ -718,6 +750,113 @@
           "dto": "TargetAuditRow",
           "kind": "schema",
           "cardinality": "list"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.TargetMaintenanceSchedule",
+      "table": "target_maintenance_schedule",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "addTargetMaintenanceSchedule",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/maintenance/schedules",
+          "dto": "TargetMaintenanceSchedule",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "clearTargetMaintenance",
+          "method": "DELETE",
+          "path": "/system/api/targets/{id}/maintenance",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "createTarget",
+          "method": "POST",
+          "path": "/system/api/targets",
+          "dto": "TargetRegistration",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{id}",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "greenlightTarget",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/greenlight",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listTargetMaintenanceSchedules",
+          "method": "GET",
+          "path": "/system/api/targets/{id}/maintenance/schedules",
+          "dto": "TargetMaintenanceSchedule",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "listTargets",
+          "method": "GET",
+          "path": "/system/api/targets",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "list"
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{id}",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "recalculateTargetSlots",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/slots/recalculate",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "resetTargetNodeMirror",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/node-mirror/reset",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "rotateTargetRegistrationToken",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/registration-token",
+          "dto": "TargetRegistration",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "setTargetMaintenance",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/maintenance",
+          "dto": "Target",
+          "kind": "schema",
+          "cardinality": "single"
         }
       ]
     },

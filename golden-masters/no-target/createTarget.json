@@ -87,7 +87,19 @@
       }
     },
     "releaseMemory": null,
-    "unstartedLease": null
+    "unstartedLease": null,
+    "maintenance": {
+      "active": false,
+      "kind": null,
+      "reason": null,
+      "startedAt": null,
+      "until": null,
+      "startedBy": null,
+      "leases": null,
+      "scheduleId": null
+    },
+    "maintenanceWindow": null,
+    "maintenanceSchedules": []
   },
   "registrationToken": "qits_tok_suite-1",
   "installLine": "curl -fsSL -H 'Authorization: Bearer qits_tok_suite-1' https://system.qits.wohlben.eu/system/api/targets/install.sh | sudo env QITS_SYSTEM_RUNNER_URL='https://system.qits.wohlben.eu' QITS_SYSTEM_RUNNER_ID='00000000-0000-4000-8000-000000000003' QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='qits_tok_suite-1' QITS_SYSTEM_RUNNER_SLOTS='5' sh"

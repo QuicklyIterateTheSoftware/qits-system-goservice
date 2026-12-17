@@ -33,7 +33,7 @@ func (o EventstreamOutbox) Publish(ctx context.Context, name string, payload any
 	return err
 }
 
-// Events publishes all 7 qits-system domain events matching targets/events/*.java.
+// Events publishes all 9 qits-system domain events matching targets/events/*.java.
 type Events struct {
 	outbox   Outbox
 	projects *peers.ProjectsClient
@@ -334,4 +334,101 @@ func (e *Events) UsageChanged(ctx context.Context, targetID, targetName string, 
 	if err := e.outbox.Publish(ctx, "TargetUsageChanged", ev); err != nil {
 		e.log.Warn("failed to publish TargetUsageChanged", "targetId", targetID, "error", err)
 	}
+}
+
+// TargetMaintenanceStartedEvent: a target went into maintenance (qits-3705): a maintenance window
+// became active where none was, so it takes no new lease of any type until Until (nil: until its ad
+// hoc window is cleared by hand), and being disconnected meanwhile is expected, not an outage.
+// Published once per start by the maintenance sweep or the door that set the window; windows that
+// follow one another without a gap are one maintenance.
+//
+// Kind is AD_HOC or SCHEDULED, the window that holds it (the ad hoc one first); Reason its reason,
+// StartedBy who set it, Leases what it does to running leases (DRAIN: they finish; END: they were
+// ended), ScheduleID the scheduled window's id (nil for an ad hoc one) and StartedAt when the
+// maintenance began.
+type TargetMaintenanceStartedEvent struct {
+	EventID    string     `json:"eventId"`
+	TargetID   string     `json:"targetId"`
+	TargetName string     `json:"targetName"`
+	Kind       *string    `json:"kind"`
+	Reason     *string    `json:"reason"`
+	StartedAt  *time.Time `json:"startedAt"`
+	Until      *time.Time `json:"until"`
+	StartedBy  *string    `json:"startedBy"`
+	Leases     *string    `json:"leases"`
+	ScheduleID *string    `json:"scheduleId"`
+	OccurredAt time.Time  `json:"occurredAt"`
+}
+
+// TargetMaintenanceEndedEvent: a target's maintenance ended (qits-3705): no maintenance window is
+// active any more, so it takes leases again. Published once per end, after a
+// TargetMaintenanceStarted: when the last window's time ran out (EndedBy nil), or when a person
+// cleared the ad hoc window or removed the schedule that held it (EndedBy that principal).
+// StartedAt is the start the matching TargetMaintenanceStarted carried.
+type TargetMaintenanceEndedEvent struct {
+	EventID    string     `json:"eventId"`
+	TargetID   string     `json:"targetId"`
+	TargetName string     `json:"targetName"`
+	StartedAt  *time.Time `json:"startedAt"`
+	EndedAt    time.Time  `json:"endedAt"`
+	EndedBy    *string    `json:"endedBy"`
+	OccurredAt time.Time  `json:"occurredAt"`
+}
+
+// MaintenanceStarted publishes TargetMaintenanceStarted: status, active, now holds the target.
+func (e *Events) MaintenanceStarted(ctx context.Context, targetID, targetName string, status MaintenanceStatus) {
+	if e == nil || e.outbox == nil {
+		return
+	}
+	ev := TargetMaintenanceStartedEvent{
+		EventID:    ids.New().String(),
+		TargetID:   targetID,
+		TargetName: targetName,
+		Kind:       strOrNil(status.Kind),
+		Reason:     strOrNil(status.Reason),
+		StartedAt:  utcPtr(status.StartedAt),
+		Until:      utcPtr(status.Until),
+		StartedBy:  strOrNil(status.StartedBy),
+		Leases:     strOrNil(status.Leases),
+		ScheduleID: strOrNil(status.ScheduleID),
+		OccurredAt: time.Now().UTC(),
+	}
+	if err := e.outbox.Publish(ctx, "TargetMaintenanceStarted", ev); err != nil {
+		e.log.Warn("failed to publish TargetMaintenanceStarted", "targetId", targetID, "error", err)
+	}
+}
+
+// MaintenanceEnded publishes TargetMaintenanceEnded: the maintenance that began at startedAt ended
+// at endedAt, cleared by endedBy or, empty, by time.
+func (e *Events) MaintenanceEnded(ctx context.Context, targetID, targetName string, startedAt *time.Time, endedAt time.Time, endedBy string) {
+	if e == nil || e.outbox == nil {
+		return
+	}
+	ev := TargetMaintenanceEndedEvent{
+		EventID:    ids.New().String(),
+		TargetID:   targetID,
+		TargetName: targetName,
+		StartedAt:  utcPtr(startedAt),
+		EndedAt:    endedAt.UTC(),
+		EndedBy:    strOrNil(endedBy),
+		OccurredAt: time.Now().UTC(),
+	}
+	if err := e.outbox.Publish(ctx, "TargetMaintenanceEnded", ev); err != nil {
+		e.log.Warn("failed to publish TargetMaintenanceEnded", "targetId", targetID, "error", err)
+	}
+}
+
+func strOrNil(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func utcPtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
 }

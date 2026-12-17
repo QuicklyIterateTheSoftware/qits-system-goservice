@@ -192,6 +192,7 @@ func (s *Service) Addresses() *runner.Addresses         { return s.addresses }
 func (s *Service) Pins() *runner.Pins                   { return s.pins }
 func (s *Service) Queries() *store.Queries              { return s.q }
 func (s *Service) LoginIssues() *LoginIssues            { return s.loginIssues }
+func (s *Service) Events() *Events                      { return s.events }
 
 // --- DroppedStore implementation (qits-4040: target.dropped_at in PostgreSQL) ---
 
@@ -289,7 +290,7 @@ func (s *Service) ListTargets(ctx context.Context) ([]TargetView, error) {
 	out := make([]TargetView, 0, len(rows))
 	for _, t := range rows {
 		relMem := s.releaseMemoryView(ctx, t)
-		out = append(out, s.TargetToView(t, used[t.ID], relMem))
+		out = append(out, s.TargetToView(ctx, t, used[t.ID], relMem))
 	}
 	return out, nil
 }
@@ -303,7 +304,7 @@ func (s *Service) GetTargetView(ctx context.Context, id string) (TargetView, err
 	if err != nil {
 		return TargetView{}, err
 	}
-	return s.TargetToView(t, used[t.ID], s.releaseMemoryView(ctx, t)), nil
+	return s.TargetToView(ctx, t, used[t.ID], s.releaseMemoryView(ctx, t)), nil
 }
 
 func (s *Service) getTarget(ctx context.Context, id string) (store.Target, error) {
@@ -403,7 +404,7 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (Targe
 		return TargetRegistrationView{}, err
 	}
 	return TargetRegistrationView{
-		Target:            s.TargetToView(created, map[SlotType]int{}, nil),
+		Target:            s.TargetToView(ctx, created, map[SlotType]int{}, nil),
 		RegistrationToken: issued.Token,
 		InstallLine:       line,
 	}, nil
@@ -623,7 +624,7 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 		s.RequestPass()
 	}
 	used, _ := s.usedCountsByTarget(ctx, s.q)
-	return s.TargetToView(patched, used[patched.ID], s.releaseMemoryView(ctx, patched)), nil
+	return s.TargetToView(ctx, patched, used[patched.ID], s.releaseMemoryView(ctx, patched)), nil
 }
 
 func (s *Service) ResetNodeMirror(ctx context.Context, id, mirror string) (TargetView, error) {
@@ -661,7 +662,7 @@ func (s *Service) ResetNodeMirror(ctx context.Context, id, mirror string) (Targe
 	}
 	s.SendAck(ctx, updated.ID)
 	used, _ := s.usedCountsByTarget(ctx, s.q)
-	return s.TargetToView(updated, used[updated.ID], s.releaseMemoryView(ctx, updated)), nil
+	return s.TargetToView(ctx, updated, used[updated.ID], s.releaseMemoryView(ctx, updated)), nil
 }
 
 func (s *Service) RecalculateTarget(ctx context.Context, id string) (TargetView, error) {
@@ -697,7 +698,7 @@ func (s *Service) RecalculateTarget(ctx context.Context, id string) (TargetView,
 		s.RequestPass()
 	}
 	used, _ := s.usedCountsByTarget(ctx, s.q)
-	return s.TargetToView(updated, used[updated.ID], s.releaseMemoryView(ctx, updated)), nil
+	return s.TargetToView(ctx, updated, used[updated.ID], s.releaseMemoryView(ctx, updated)), nil
 }
 
 func (s *Service) RecalculateAllTargets(ctx context.Context) {
@@ -825,7 +826,7 @@ func (s *Service) RotateRegistrationToken(ctx context.Context, id string, slots 
 	}
 	used, _ := s.usedCountsByTarget(ctx, s.q)
 	return TargetRegistrationView{
-		Target:            s.TargetToView(updated, used[updated.ID], s.releaseMemoryView(ctx, updated)),
+		Target:            s.TargetToView(ctx, updated, used[updated.ID], s.releaseMemoryView(ctx, updated)),
 		RegistrationToken: issued.Token,
 		InstallLine:       line,
 	}, nil
@@ -945,7 +946,7 @@ func (s *Service) QuarantineTarget(ctx context.Context, id, reason string) (Targ
 		s.notifyQuarantined(ctx, t)
 	}
 	used, _ := s.usedCountsByTarget(ctx, s.q)
-	return s.TargetToView(t, used[t.ID], s.releaseMemoryView(ctx, t)), nil
+	return s.TargetToView(ctx, t, used[t.ID], s.releaseMemoryView(ctx, t)), nil
 }
 
 type unstartedLeaseInfo struct {
@@ -1014,7 +1015,7 @@ func (s *Service) GreenlightTarget(ctx context.Context, id, by string) (TargetVi
 	s.SendAck(ctx, id)
 	s.RequestPass()
 	used, _ := s.usedCountsByTarget(ctx, s.q)
-	return s.TargetToView(updated, used[updated.ID], s.releaseMemoryView(ctx, updated)), nil
+	return s.TargetToView(ctx, updated, used[updated.ID], s.releaseMemoryView(ctx, updated)), nil
 }
 
 func (s *Service) GetTargetHealth(ctx context.Context, id string) (map[string]any, error) {

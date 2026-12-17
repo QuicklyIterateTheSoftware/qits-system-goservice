@@ -69,13 +69,13 @@ func TestAdoptFlywaySystemAndEventstreamSchemas(t *testing.T) {
 		t.Fatalf("insert existing target: %v", err)
 	}
 
-	// Apply must adopt V0001 and run V0002 without losing the existing target row.
+	// Apply must adopt V0001 and run V0002 and V0003 without losing the existing target row.
 	n, err := migrations.Apply(ctx, pool)
 	if err != nil {
 		t.Fatalf("migrations.Apply on flyway db: %v", err)
 	}
-	if n != 1 {
-		t.Fatalf("applied %d migrations, want 1 (V0002 only)", n)
+	if n != 2 {
+		t.Fatalf("applied %d migrations, want 2 (V0002 and V0003)", n)
 	}
 
 	var name string

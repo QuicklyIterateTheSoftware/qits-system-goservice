@@ -259,7 +259,7 @@ var unfrozenSwarmStates = map[string]bool{
 	"a swarm node this service cannot reach": true,
 }
 
-// TestGoldenMasters replays all 65 provider states and all 188 recorded interactions
+// TestGoldenMasters replays all 67 provider states and all 198 recorded interactions
 // in golden-masters/index.json against qits-system-goservice, asserting exact
 // frozen JSON equality against the unchanged Java golden masters.
 func TestGoldenMasters(t *testing.T) {

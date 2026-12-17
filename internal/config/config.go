@@ -110,6 +110,11 @@ type TargetsConfig struct {
 	OfflineGrace    time.Duration
 	OfflineInterval time.Duration
 
+	// MaintenanceInterval is how often the targets' maintenance windows are swept (qits-3705): a
+	// window's start and end announced, an END window's leases ended, an ad hoc window past its end
+	// cleared. Placement and the reads never wait for it.
+	MaintenanceInterval time.Duration
+
 	// Dialback streak
 	DialbackThreshold int
 	DialbackCoolOff   time.Duration
@@ -294,6 +299,7 @@ func FromEnv() Config {
 			LeaseExecBatch:          envInt("QITS_SYSTEM_LEASE_EXECS_BATCH", 1000),
 			OfflineGrace:            envDuration("QITS_SYSTEM_TARGETS_OFFLINE_GRACE", 5*time.Minute),
 			OfflineInterval:         envDuration("QITS_SYSTEM_TARGETS_OFFLINE_INTERVAL", 30*time.Second),
+			MaintenanceInterval:     envDuration("QITS_SYSTEM_TARGETS_MAINTENANCE_CHECK_INTERVAL", 30*time.Second),
 			DialbackThreshold:       envInt("QITS_SYSTEM_TARGETS_DIALBACK_THRESHOLD", 2),
 			DialbackCoolOff:         envDuration("QITS_SYSTEM_TARGETS_DIALBACK_COOL_OFF", 5*time.Minute),
 			NodeMemoryReserve:       envOr("QITS_SYSTEM_TARGETS_NODE_MEMORY_RESERVE", "2g"),

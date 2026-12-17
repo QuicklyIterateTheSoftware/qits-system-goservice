@@ -1,0 +1,126 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "name": "lab",
+    "description": null,
+    "slotsTotal": 4,
+    "slots": {
+      "setting": null,
+      "byMemory": null,
+      "reported": 4,
+      "source": "REPORTED"
+    },
+    "reservations": {
+      "ci": 0,
+      "workspace": 0,
+      "desk": 0,
+      "agent": 0
+    },
+    "maximums": {
+      "ci": null,
+      "workspace": null,
+      "desk": null,
+      "agent": null
+    },
+    "used": {
+      "ci": 0,
+      "workspace": 0,
+      "desk": 0,
+      "agent": 0
+    },
+    "login": {
+      "claude": "UNKNOWN",
+      "kimi": "UNKNOWN",
+      "checkedAt": null
+    },
+    "credentialVolume": "qits-system-runner-dot-claude-00000000",
+    "loginCommand": null,
+    "kimiLoginCommand": null,
+    "connected": true,
+    "connectedSince": "2026-01-01T00:00:00Z",
+    "connectionState": "CONNECTED",
+    "upgradingFrom": null,
+    "upgradingTo": null,
+    "upgradingSince": null,
+    "quarantined": false,
+    "quarantineReason": null,
+    "quarantinedAt": null,
+    "runnerVersion": "frozen-token-1",
+    "hostname": "node-1",
+    "engineId": "ENGINE-1",
+    "registered": true,
+    "registeredAt": "2026-01-01T00:00:00Z",
+    "lastSeenAt": "2026-01-01T00:00:00Z",
+    "lastHealthCheckAt": null,
+    "lastHealthCheckOk": null,
+    "createdAt": "2026-01-01T00:00:00Z",
+    "memory": {
+      "nodeOomKills": null,
+      "kernelOomKills": null,
+      "memoryMaxBytes": null,
+      "memoryTotalBytes": null,
+      "builderMemoryBytes": null,
+      "builderConcurrentBuilds": null,
+      "memoryAvailableBytes": null,
+      "swapTotalBytes": null,
+      "swapFreeBytes": null,
+      "memoryPressureFullAvg300": null,
+      "nodeMemoryReserveBytes": 2147483648,
+      "nodeMemoryReserveSource": "GLOBAL",
+      "reportedAt": null
+    },
+    "gitMirror": false,
+    "artifactsMirror": false,
+    "imageMirror": false,
+    "mirrorResets": {
+      "git": {
+        "generation": 0,
+        "requestedAt": null
+      },
+      "artifacts": {
+        "generation": 0,
+        "requestedAt": null
+      },
+      "images": {
+        "generation": 0,
+        "requestedAt": null
+      }
+    },
+    "releaseMemory": null,
+    "unstartedLease": null,
+    "maintenance": {
+      "active": true,
+      "kind": "AD_HOC",
+      "reason": "kernel upgrade",
+      "startedAt": "2026-01-01T00:00:00Z",
+      "until": null,
+      "startedBy": "an-operator",
+      "leases": "DRAIN",
+      "scheduleId": null
+    },
+    "maintenanceWindow": {
+      "startsAt": "2026-01-01T00:00:00Z",
+      "until": null,
+      "reason": "kernel upgrade",
+      "leases": "DRAIN",
+      "setBy": "an-operator",
+      "setAt": "2026-01-01T00:00:00Z",
+      "active": true
+    },
+    "maintenanceSchedules": [
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "days": [
+          "SATURDAY"
+        ],
+        "start": "22:00",
+        "end": "06:00",
+        "zone": "Europe/Berlin",
+        "reason": "nightly backups",
+        "createdBy": "an-operator",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "nextStartsAt": "2026-01-01T00:00:00Z"
+      }
+    ]
+  }
+]

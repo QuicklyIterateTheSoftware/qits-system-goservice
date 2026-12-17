@@ -197,6 +197,9 @@ type TargetSlots struct {
 	Memory       MemoryState
 	Builder      BuilderState
 	Release      ReleasePool
+	// Maintenance is why the target takes nothing now, as DescribeMaintenance words it; empty while
+	// no maintenance window holds it (qits-3705).
+	Maintenance string
 }
 
 func (t TargetSlots) UsedTotal() int {
@@ -209,8 +212,26 @@ func (t TargetSlots) UsedTotal() int {
 	return sum
 }
 
-func (t TargetSlots) Free() int       { return maxInt(0, t.Total-t.UsedTotal()) }
-func (t TargetSlots) Available() bool { return t.Connected && !t.Quarantined }
+func (t TargetSlots) Free() int { return maxInt(0, t.Total-t.UsedTotal()) }
+
+// Available reports whether it may take a lease: connected, not quarantined and in no maintenance
+// window (qits-3705).
+func (t TargetSlots) Available() bool {
+	return t.Connected && !t.Quarantined && t.Maintenance == ""
+}
+
+// InMaintenance reports whether a maintenance window holds the target now (qits-3705).
+func (t TargetSlots) InMaintenance() bool { return t.Maintenance != "" }
+
+// WithMaintenance is the same target in maintenance (qits-3705): maintenance is why it takes
+// nothing, as DescribeMaintenance words it; empty is in none.
+func (t TargetSlots) WithMaintenance(maintenance string) TargetSlots {
+	if strings.TrimSpace(maintenance) == "" {
+		maintenance = ""
+	}
+	t.Maintenance = maintenance
+	return t
+}
 
 func (t TargetSlots) PlusSlot(slotType SlotType, chargeBytes int64, builds bool) TargetSlots {
 	nextUsed := make(map[SlotType]int, len(t.Used)+1)
@@ -258,6 +279,9 @@ type AllocRequest struct {
 	ReleaseUnits int
 	Run          string
 	RunStartedAt *time.Time
+	// Growth marks a placed lease's growth (qits-3601): a running lease's, so a target's draining
+	// maintenance window (qits-3705) does not hold it back.
+	Growth bool
 }
 
 func (r AllocRequest) OrderedAt() time.Time {
@@ -575,9 +599,36 @@ func decide(view map[string]TargetSlots, order []string, req AllocRequest) Alloc
 }
 
 func choose(candidates []TargetSlots, req AllocRequest) AllocDecision {
+	var d AllocDecision
 	if req.Type.UsesReleaseMemory() {
-		return chooseRelease(candidates, req)
+		d = chooseRelease(candidates, req)
+	} else {
+		d = chooseSlot(candidates, req)
 	}
+	if d.Granted() {
+		return d
+	}
+	return alsoInMaintenance(d, candidates, req)
+}
+
+// alsoInMaintenance is d's detail, followed by each target in maintenance that could otherwise have
+// been asked (qits-3705): "no target has a free WORKSPACE slot; target ws-proof is in maintenance
+// until 18:00Z". A release ask names only those that offer release memory.
+func alsoInMaintenance(d AllocDecision, candidates []TargetSlots, req AllocRequest) AllocDecision {
+	var held []string
+	for _, t := range candidates {
+		if t.InMaintenance() && (!req.Type.UsesReleaseMemory() || t.Release.Offered()) {
+			held = append(held, t.Maintenance)
+		}
+	}
+	if len(held) == 0 {
+		return d
+	}
+	return AllocDecision{LeaseID: d.LeaseID, Detail: d.Detail + "; " + strings.Join(held, "; ")}
+}
+
+// chooseSlot is the unpinned rule for a lease that takes a slot.
+func chooseSlot(candidates []TargetSlots, req AllocRequest) AllocDecision {
 	var best *TargetSlots
 	var signedOut *TargetSlots
 	memoryShort := false
@@ -771,6 +822,10 @@ func RequestEstimate(peaks []int, idle, fallback, count, percentile int) int {
 }
 
 func requestRefusal(t TargetSlots, req AllocRequest) string {
+	if req.Growth && t.InMaintenance() {
+		// qits-3705: a growth is a running lease's, which a draining window lets finish.
+		t = t.WithMaintenance("")
+	}
 	if req.Type.UsesReleaseMemory() {
 		return releaseRefusal(t, req.Type, req.ReleaseUnits, req.ChargeBytes)
 	}
@@ -778,6 +833,9 @@ func requestRefusal(t TargetSlots, req AllocRequest) string {
 }
 
 func releaseRefusal(t TargetSlots, slotType SlotType, units int, chargeBytes int64) string {
+	if t.InMaintenance() {
+		return t.Maintenance
+	}
 	if t.Quarantined {
 		return "target " + t.Name + " is quarantined"
 	}
@@ -822,6 +880,9 @@ func builderShort(t TargetSlots, units int) string {
 func slotRefusal(t TargetSlots, slotType SlotType, chargeBytes int64, builds bool) string {
 	if slotType.UsesReleaseMemory() {
 		return releaseRefusal(t, slotType, 0, chargeBytes)
+	}
+	if t.InMaintenance() {
+		return t.Maintenance
 	}
 	if t.Quarantined {
 		return "target " + t.Name + " is quarantined"

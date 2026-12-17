@@ -6,6 +6,8 @@ package store
 
 import (
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Lease struct {
@@ -177,6 +179,14 @@ type Target struct {
 	CpuCount                           *int32
 	CpuLoad                            *float64
 	DroppedAt                          *time.Time
+	MaintenanceStartsAt                *time.Time
+	MaintenanceUntil                   *time.Time
+	MaintenanceReason                  *string
+	MaintenanceLeases                  *string
+	MaintenanceSetBy                   *string
+	MaintenanceSetAt                   *time.Time
+	MaintenanceLeasesEndedAt           *time.Time
+	MaintenanceAnnouncedAt             *time.Time
 }
 
 type TargetAudit struct {
@@ -191,6 +201,18 @@ type TargetAudit struct {
 	Args      []byte
 	Outcome   string
 	Detail    *string
+}
+
+type TargetMaintenanceSchedule struct {
+	ID        string
+	TargetID  string
+	Days      string
+	StartTime pgtype.Time
+	EndTime   pgtype.Time
+	Zone      string
+	Reason    *string
+	CreatedBy string
+	CreatedAt time.Time
 }
 
 type WarmImage struct {

@@ -28,6 +28,7 @@ const (
 	roleDeskAdmin     = "qits:desk-admin"
 	roleSystem        = "qits:system"
 	roleAgent         = "qits:agent"
+	roleDesk          = "qits:desk"
 	roleTargetReg     = "qits:target-runner-registration"
 	roleTargetRunner  = "qits:target-runner"
 )
@@ -38,6 +39,9 @@ var (
 	rolesReadAll         = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem, roleAgent}
 	rolesLeaseOwnerOrOp  = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem}
 	rolesTargetRegister  = []string{roleTargetReg, roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem}
+	// rolesMaintenance are who may change a target's maintenance windows (qits-3705): whoever may
+	// change its settings in qits-system-service's PATCH /targets/{id}.
+	rolesMaintenance = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleDesk, roleSystem}
 )
 
 // Deps holds all handlers' dependencies.
@@ -150,6 +154,13 @@ func (s *Server) registerRoutesOn(m Mux) {
 	m.HandleFunc("POST /system/api/targets/{id}/login-check", s.withRoles(rolesOperatorSystem, s.handleLoginCheck))
 	m.HandleFunc("POST /system/api/targets/{id}/node-mirror/reset", s.withRoles(rolesOperator, s.handleResetNodeMirror))
 	m.HandleFunc("POST /system/api/targets/{id}/slots/recalculate", s.withRoles(rolesOperator, s.handleRecalculateSlots))
+
+	// Target maintenance windows (qits-3705)
+	m.HandleFunc("POST /system/api/targets/{id}/maintenance", s.withRoles(rolesMaintenance, s.handleSetTargetMaintenance))
+	m.HandleFunc("DELETE /system/api/targets/{id}/maintenance", s.withRoles(rolesMaintenance, s.handleClearTargetMaintenance))
+	m.HandleFunc("GET /system/api/targets/{id}/maintenance/schedules", s.withRoles(rolesReadAll, s.handleListTargetMaintenanceSchedules))
+	m.HandleFunc("POST /system/api/targets/{id}/maintenance/schedules", s.withRoles(rolesMaintenance, s.handleAddTargetMaintenanceSchedule))
+	m.HandleFunc("DELETE /system/api/targets/{id}/maintenance/schedules/{scheduleId}", s.withRoles(rolesMaintenance, s.handleRemoveTargetMaintenanceSchedule))
 
 	// Target Sign-Ins
 	m.HandleFunc("POST /system/api/targets/{id}/sign-ins", s.withRoles(rolesOperator, s.handleStartSignIn))

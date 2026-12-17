@@ -250,6 +250,7 @@ func run(ctx context.Context) error {
 	startTicker(cfg.Targets.EstateInterval, func(c context.Context) { targetSvc.EstateTick(c) })
 	startTicker(cfg.Targets.EndingCheckInterval, func(c context.Context) { targetSvc.EndingDeadlineTick(c, time.Now().UTC()) })
 	startTicker(cfg.Targets.OfflineInterval, func(c context.Context) { targetSvc.OfflineTargetsTick(c, time.Now().UTC()) })
+	startTicker(cfg.Targets.MaintenanceInterval, func(c context.Context) { targetSvc.MaintenanceTick(c, time.Now().UTC()) })
 	startTicker(cfg.Targets.LeaseRetentionInterval, func(c context.Context) { targetSvc.RetentionTick(c, time.Now().UTC()) })
 	startTicker(cfg.Targets.HealthInterval, func(c context.Context) { targetSvc.HealthTick(c) })
 	startTicker(cfg.Targets.CommissionInterval, func(c context.Context) { targetSvc.CommissionReconcileTick(c) })

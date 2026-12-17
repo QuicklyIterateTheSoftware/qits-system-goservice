@@ -93,5 +93,17 @@
     "provisioned": 1,
     "requestsFree": 1
   },
-  "unstartedLease": null
+  "unstartedLease": null,
+  "maintenance": {
+    "active": false,
+    "kind": null,
+    "reason": null,
+    "startedAt": null,
+    "until": null,
+    "startedBy": null,
+    "leases": null,
+    "scheduleId": null
+  },
+  "maintenanceWindow": null,
+  "maintenanceSchedules": []
 }

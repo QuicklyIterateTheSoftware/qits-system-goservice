@@ -529,6 +529,7 @@ func (e *Env) Reset(t testing.TB) {
 			warm_image,
 			login_issue,
 			login_issue_sighting,
+			target_maintenance_schedule,
 			target
 		CASCADE
 	`)

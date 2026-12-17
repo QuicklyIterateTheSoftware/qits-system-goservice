@@ -804,6 +804,12 @@ func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, 
 			if terr != nil {
 				return syserr.NotFound("No target " + *targetID)
 			}
+			if why, merr := s.maintenanceInTx(ctx, q, t); merr != nil {
+				return merr
+			} else if why != "" {
+				// qits-3705: a target in maintenance takes no new request, not even by force.
+				return syserr.Conflict(syserr.ReleaseTargetUnavailable, strings.ToUpper(why[:1])+why[1:])
+			}
 			if !s.registry.Connected(t.ID) || targetQuarantined(t) || t.MaxReleaseMemory == nil || *t.MaxReleaseMemory <= 0 {
 				return syserr.Conflict(syserr.ReleaseTargetUnavailable, "Target "+t.Name+" is not available for release work")
 			}

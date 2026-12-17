@@ -527,6 +527,13 @@ func (s *Service) slotsInTx(ctx context.Context, q *store.Queries, targetRows []
 		return nil, err
 	}
 	globalReserve := s.globalNodeMemoryReserve()
+	// qits-3705: a target in a maintenance window takes nothing new, asked at the time of the read.
+	scheduleRows, err := q.ListMaintenanceSchedules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	schedules := recurringByTarget(scheduleRows)
+	now := time.Now().UTC()
 
 	out := make([]TargetSlots, 0, len(targetRows))
 	for _, t := range targetRows {
@@ -566,8 +573,9 @@ func (s *Service) slotsInTx(ctx context.Context, q *store.Queries, targetRows []
 				LastCharge:     lastCharges[t.ID],
 				BuilderBytes:   builderChargeOf(t),
 			},
-			Builder: BuilderState{Width: bWidth, Building: building[t.ID]},
-			Release: pool,
+			Builder:     BuilderState{Width: bWidth, Building: building[t.ID]},
+			Release:     pool,
+			Maintenance: DescribeMaintenance(t.Name, MaintenanceStatusAt(AdHocOf(t), schedules[t.ID], now), now),
 		})
 	}
 	return out, nil
@@ -913,6 +921,7 @@ func (s *Service) growthOf(l store.Lease, held, wanted int) AllocRequest {
 		RequestedAt:  at,
 		PinnedTo:     strOrEmpty(l.TargetID),
 		ReleaseUnits: maxInt(0, wanted-held),
+		Growth:       true,
 	}
 }
 
