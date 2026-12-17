@@ -39,6 +39,15 @@ type gmOperation struct {
 	Body        json.RawMessage   `json:"body"`
 	Status      int               `json:"status"`
 	File        *string           `json:"file"`
+	Frozen      gmFrozen          `json:"frozen"`
+}
+
+// gmFrozen names the answer paths the recording froze. The consumers' pacts read it: an id path is
+// held to a UUID regex, unless strings lists it too, and then to a string.
+type gmFrozen struct {
+	IDs      []string `json:"ids"`
+	Instants []string `json:"instants"`
+	Strings  []string `json:"strings"`
 }
 
 // orderedObj preserves JSON object member order so UUIDs and unique tokens are
