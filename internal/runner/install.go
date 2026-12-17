@@ -58,19 +58,29 @@ func NewAddresses(cfg config.Config) *Addresses {
 		domain:       d,
 		registryHost: strings.TrimSpace(cfg.Targets.RunnerRegistry),
 		idpURL:       strings.TrimRight(strings.TrimSpace(cfg.IdpURL), "/"),
-		eventsURL:    strings.TrimRight(strings.TrimSpace(cfg.EventsURL), "/"),
-		projectsURL:  strings.TrimRight(strings.TrimSpace(cfg.Targets.ProjectsURL), "/"),
+		eventsURL:    serviceBase(cfg.EventsURL, "/events"),
+		projectsURL:  serviceBase(cfg.Targets.ProjectsURL, "/projects"),
 	}
 	if d != "" {
 		a.serviceBase = "https://system.qits." + d
 		a.networkAccess = "https://network-access.qits." + d + "/network-access"
-		a.githostURL = "https://githost.qits." + d
+		// The node mirror's bases, as the Java TargetAddresses gave them (qits-4052):
+		// the mirror adds /events/… and /projects/api/… itself, and reads git under /git.
+		a.eventsURL = "https://events.qits." + d
+		a.projectsURL = "https://projects.qits." + d
+		a.githostURL = "https://githost.qits." + d + "/git"
 		a.artifactsURL = "https://artifacts.qits." + d
 		if a.registryHost == "" {
 			a.registryHost = "registry.qits." + d
 		}
 	}
 	return a
+}
+
+// serviceBase strips the service's own path from a service URL, so
+// https://events.qits.<d>/events gives https://events.qits.<d>.
+func serviceBase(raw, path string) string {
+	return strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(raw), "/"), path)
 }
 
 func (a *Addresses) RequireConfigured() error {

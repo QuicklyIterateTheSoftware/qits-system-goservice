@@ -22,6 +22,7 @@ const (
 	ReleaseNeedsMirrors         = "RELEASE_NEEDS_MIRRORS"
 	ReleaseMemoryNeverFits      = "RELEASE_MEMORY_NEVER_FITS"
 	ReleaseTargetUnavailable    = "RELEASE_TARGET_UNAVAILABLE"
+	ReleaseTargetsBusy          = "RELEASE_TARGETS_BUSY"
 	ReleaseIsolationUnsupported = "RELEASE_ISOLATION_UNSUPPORTED"
 	NotAReleaseLease            = "NOT_A_RELEASE_LEASE"
 	NotAReleaseWorkKey          = "NOT_A_RELEASE_WORK_KEY"

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
@@ -47,6 +48,11 @@ type LeaseFilter struct {
 }
 
 func (s *Service) ListLeases(ctx context.Context, f LeaseFilter) ([]LeaseView, error) {
+	if f.TargetID != nil && *f.TargetID != "" {
+		if _, err := uuid.Parse(*f.TargetID); err != nil {
+			return nil, syserr.BadRequest("targetId is a UUID")
+		}
+	}
 	rows, err := s.q.ListLeasesFiltered(ctx, store.ListLeasesFilteredParams{
 		State:    f.State,
 		SlotType: f.SlotType,
@@ -64,6 +70,9 @@ func (s *Service) ListLeases(ctx context.Context, f LeaseFilter) ([]LeaseView, e
 }
 
 func (s *Service) GetLease(ctx context.Context, id string) (store.Lease, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return store.Lease{}, syserr.NotFound("No lease " + id)
+	}
 	l, err := s.q.GetLease(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -196,6 +205,11 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 
 	now := time.Now().UTC()
 	var created store.Lease
+	release := st == SlotRelease && in.WorkKey != nil && strings.HasPrefix(*in.WorkKey, ReleaseWorkKeyPrefix)
+	if release {
+		s.releaseAdmitMu.Lock()
+		defer s.releaseAdmitMu.Unlock()
+	}
 	err = s.withTx(ctx, func(q *store.Queries) error {
 		if in.WorkKey != nil {
 			if vol, verr := q.GetWorkVolume(ctx, store.GetWorkVolumeParams{OwnerApp: ownerApp, WorkKey: *in.WorkKey}); verr == nil {
@@ -204,6 +218,19 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 						fmt.Sprintf("Work volume %s was lost (%s); purge it and hold it again before asking for its leases",
 							*in.WorkKey, strOrEmpty(vol.LostDetail)))
 				}
+			}
+		}
+		if release {
+			// qits-4037, qits-4049: a request that counts on no target now
+			// (it waited at a gate, its container ended) gets no container
+			// on a target that holds as many requests as it builds at once.
+			takes, terr := s.takesItsRequestInTx(ctx, q, ownerApp, *in.WorkKey)
+			if terr != nil {
+				return terr
+			}
+			if !takes {
+				return syserr.Conflict(syserr.ReleaseTargetUnavailable, "The target that holds work volume "+*in.WorkKey+
+					" holds as many release requests as it builds at once, and the request counts on it no longer; move it, or purge the volume and hold it again to wait for the next free place")
 			}
 		}
 		var cerr error
@@ -766,6 +793,8 @@ func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, 
 	now := time.Now().UTC()
 	var vol store.WorkVolume
 	var created bool
+	s.releaseAdmitMu.Lock()
+	defer s.releaseAdmitMu.Unlock()
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		existing, gerr := q.GetWorkVolumeForUpdate(ctx, store.GetWorkVolumeForUpdateParams{
 			OwnerApp: ownerApp,
@@ -813,6 +842,21 @@ func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, 
 			if !s.registry.Connected(t.ID) || targetQuarantined(t) || t.MaxReleaseMemory == nil || *t.MaxReleaseMemory <= 0 {
 				return syserr.Conflict(syserr.ReleaseTargetUnavailable, "Target "+t.Name+" is not available for release work")
 			}
+			if excluded[t.ID] {
+				return syserr.Conflict(syserr.ReleaseTargetUnavailable, "Target "+t.Name+" still holds this request's lost volume")
+			}
+			if !force {
+				// qits-4022, qits-4049: a move is placed by the same bound as
+				// a new request.
+				takes, terr := s.takesAnotherRequestInTx(ctx, q, t.ID)
+				if terr != nil {
+					return terr
+				}
+				if !takes {
+					return syserr.Conflict(syserr.ReleaseTargetUnavailable, "Target "+t.Name+
+						" holds as many release requests as it builds at once; hold the volume without a target to wait for the next free place, or with force to exceed it")
+				}
+			}
 			chosen = t.ID
 		} else {
 			var verr error
@@ -821,6 +865,16 @@ func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, 
 				return verr
 			}
 			if chosen == "" {
+				// qits-3950: with a release target that is only full, the
+				// request waits unprovisioned at its place in the queue.
+				offered, aerr := s.anyReleaseTargetInTx(ctx, q)
+				if aerr != nil {
+					return aerr
+				}
+				if offered {
+					return syserr.Conflict(syserr.ReleaseTargetsBusy,
+						"Every release target holds as many requests as it runs at once, or the only one with room still holds this request's lost volume; asked again later, this one is placed once one of them ends")
+				}
 				return syserr.Conflict(syserr.ReleaseTargetUnavailable, NoReleaseTarget)
 			}
 		}
@@ -1104,6 +1158,9 @@ func (s *Service) ListLeaseExecs(ctx context.Context, leaseID string, startKey *
 }
 
 func (s *Service) GetLeaseExecView(ctx context.Context, leaseID, execID string) (LeaseExecView, error) {
+	if _, err := uuid.Parse(execID); err != nil {
+		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
+	}
 	row, err := s.q.GetLeaseExec(ctx, execID)
 	if err != nil || row.LeaseID != leaseID {
 		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
@@ -1219,6 +1276,9 @@ func (s *Service) ReadLeaseExecLog(ctx context.Context, leaseID, execID, ownerAp
 	if !isOperator && l.OwnerApp != ownerApp {
 		return LeaseExecLogPageView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", leaseID, l.OwnerApp))
 	}
+	if _, err := uuid.Parse(execID); err != nil {
+		return LeaseExecLogPageView{}, syserr.NotFound("No exec " + execID)
+	}
 	execRow, err := s.q.GetLeaseExec(ctx, execID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1269,6 +1329,9 @@ func (s *Service) CancelLeaseExec(ctx context.Context, leaseID, execID, ownerApp
 	}
 	if !isOperator && l.OwnerApp != ownerApp {
 		return LeaseExecView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", leaseID, l.OwnerApp))
+	}
+	if _, err := uuid.Parse(execID); err != nil {
+		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
 	}
 	row, err := s.q.GetLeaseExec(ctx, execID)
 	if err != nil || row.LeaseID != leaseID {

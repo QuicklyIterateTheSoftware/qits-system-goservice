@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -86,6 +87,11 @@ type Service struct {
 	events       *Events
 	loginIssues  *LoginIssues
 	log          *slog.Logger
+
+	// releaseAdmitMu serialises what places a release request on a target
+	// (qits-4049): a volume hold and a RELEASE lease's create each check the
+	// target's bound and then write, so two at once could both pass it.
+	releaseAdmitMu sync.Mutex
 
 	// Single-flight coalesced allocation pass
 	allocMu     sync.Mutex
@@ -308,6 +314,9 @@ func (s *Service) GetTargetView(ctx context.Context, id string) (TargetView, err
 }
 
 func (s *Service) getTarget(ctx context.Context, id string) (store.Target, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return store.Target{}, syserr.NotFound("No target " + id)
+	}
 	t, err := s.q.GetTarget(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
