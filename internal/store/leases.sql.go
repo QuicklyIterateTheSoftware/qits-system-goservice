@@ -1420,7 +1420,7 @@ update lease set
     release_memory_requested_at = $24,
     memory_limit_bytes = $25,
     digest = $26,
-    memory_generation = $27,
+    memory_generation = greatest(memory_generation, $27),
     memory_limit_generation = $28
 where id = $1
 returning id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest, memory_generation, memory_limit_generation

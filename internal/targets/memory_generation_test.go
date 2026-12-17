@@ -130,3 +130,28 @@ func TestTheEstateSendsTheMemoryGeneration(t *testing.T) {
 	}
 	t.Fatalf("lease %s is not in the estate", id)
 }
+
+// An inventory reads its target's leases without a row lock and writes each back whole. One that
+// read the lease before the shrink and wrote it back after the growth must not take the memory
+// generation back with it, or the stale report it carries would read as applied again.
+func TestAWriteBackFromBeforeTheResizeKeepsTheMemoryGeneration(t *testing.T) {
+	f := newOfflineFleet(t)
+	id := runningReleaseAt6000(f, "write-back")
+	g := f.leaseRow(id).MemoryGeneration
+	readBefore := f.leaseRow(id)
+
+	f.shrinkAndGrowBack(id)
+	current := f.leaseRow(id).MemoryGeneration
+
+	bytes := sixGB
+	readBefore.MemoryLimitBytes, readBefore.MemoryLimitGeneration = &bytes, &g
+	if _, err := f.q.UpdateLease(f.ctx, targets.LeaseToUpdateParams(readBefore)); err != nil {
+		t.Fatalf("write back: %v", err)
+	}
+	if got := f.leaseRow(id).MemoryGeneration; got != current {
+		t.Fatalf("memory generation after the stale write-back = %d, want %d", got, current)
+	}
+	if got := f.viewedLimit(id); got != nil {
+		t.Fatalf("memoryLimitBytes after the stale write-back = %d, want null", *got)
+	}
+}
