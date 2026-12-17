@@ -1,16 +1,25 @@
 # How this repository releases: the packaged go-service recipe.
 #
-# Owns the qits-system API docs (@apidocs/qits-system) and contract bundle (@contracts/qits-system),
-# and verifies the deployed consumer pacts published against qits-system-service.
+# Owns the qits-system API docs (@apidocs/qits-system) and contract bundle (@contracts/qits-system).
+# The Java qits-system-service is retired (qits-4058).
 archetype: go-service
 
 artifacts:
   - { type: docker, name: qits/qits-system-go, sbom: .sbom/sbom.json }
   - { type: docs, name: "@apidocs/qits-system", path: docs/openapi.yml }
 
+# THE CONTRACTS.
+# - application: qits-system, so the golden masters and @apidocs/qits-system keep their names.
+# - provider: the consumers publish their pacts for this repository (pacts are named by
+#   repository), and TestConsumerPacts verifies those, as published (deployed and rollback
+#   versions).
+# - former-providers: the consumers' pacts for the Java service are verified too, until every
+#   consumer has moved to this name. The release fetches the pacts of every name. Remove the line
+#   when no deployed consumer has a pact for qits-system-service.
 contracts:
   application: qits-system
-  provider: qits-system-service
+  provider: qits-system-goservice
+  former-providers: [qits-system-service]
   golden-masters: { from: golden-masters/, packages: [maven, npm, go] }
   entities: docs/entities.json
   database: docs/database/
