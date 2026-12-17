@@ -20,7 +20,9 @@ erDiagram
     bigint generation "not null"
     timestamptz granted_at
     jsonb image_build
+    bigint memory_generation "not null"
     bigint memory_limit_bytes
+    bigint memory_limit_generation
     bigint memory_peak_bytes
     bigint oom_events
     boolean oom_killed
