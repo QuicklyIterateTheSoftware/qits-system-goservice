@@ -2,7 +2,9 @@ package targets
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
+	"sync"
 	"time"
 
 	"qits.wohlben.eu/qits-eventstream-golib"
@@ -38,13 +40,60 @@ type Events struct {
 	outbox   Outbox
 	projects *peers.ProjectsClient
 	log      *slog.Logger
+
+	// qits-4152: the view of each live lease last published, so a write that
+	// changes nothing a TargetLeaseChanged carries (a memory resize) publishes
+	// nothing. Each such event woke qits-release, whose next resize published
+	// again: a loop of ~1000 identical events a minute.
+	leaseMu   sync.Mutex
+	leaseSent map[string]string
 }
 
 func NewEvents(outbox Outbox, projects *peers.ProjectsClient, log *slog.Logger) *Events {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Events{outbox: outbox, projects: projects, log: log}
+	return &Events{outbox: outbox, projects: projects, log: log, leaseSent: map[string]string{}}
+}
+
+// leaseSentLimit bounds leaseSent: past it the map starts again empty, which
+// at worst publishes one repeated view per lease.
+const leaseSentLimit = 10000
+
+// forgetLeaseView drops the view recorded for a lease, so its next change publishes.
+func (e *Events) forgetLeaseView(leaseID string) {
+	e.leaseMu.Lock()
+	delete(e.leaseSent, leaseID)
+	e.leaseMu.Unlock()
+}
+
+// leaseViewChanged answers whether ev differs from the view last published
+// for its lease, and records it. A lease that reached an end state is
+// forgotten after this publish.
+func (e *Events) leaseViewChanged(ev targetLeaseChangedEvent) bool {
+	view := ev
+	view.EventID = ""
+	view.OccurredAt = time.Time{}
+	raw, err := json.Marshal(view)
+	if err != nil {
+		return true
+	}
+	key := string(raw)
+	e.leaseMu.Lock()
+	defer e.leaseMu.Unlock()
+	if e.leaseSent == nil || len(e.leaseSent) >= leaseSentLimit {
+		e.leaseSent = map[string]string{}
+	}
+	if prev, ok := e.leaseSent[ev.LeaseID]; ok && prev == key {
+		return false
+	}
+	switch LeaseState(ev.State) {
+	case LeaseExited, LeaseFailed, LeaseEnded:
+		delete(e.leaseSent, ev.LeaseID)
+	default:
+		e.leaseSent[ev.LeaseID] = key
+	}
+	return true
 }
 
 // SetOutbox installs or replaces the eventstream outbox after bootstrap.
@@ -187,8 +236,12 @@ func (e *Events) LeaseChanged(ctx context.Context, lease store.Lease, targetName
 		TargetName: targetName,
 		OomKilled:  lease.OomKilled,
 	}
+	if !e.leaseViewChanged(ev) {
+		return
+	}
 	if err := e.outbox.Publish(ctx, "TargetLeaseChanged", ev); err != nil {
 		e.log.Warn("failed to publish TargetLeaseChanged", "leaseId", lease.ID, "error", err)
+		e.forgetLeaseView(lease.ID)
 	}
 }
 
