@@ -107,6 +107,7 @@ erDiagram
     text work_key PK "not null"
     integer peak_release_memory "not null"
     timestamptz purged_at "not null"
+    timestamptz run_started_at
     uuid target_id "not null"
   }
   %% target: qits.wohlben.eu/qits-system-goservice/internal/store.Target (service)
@@ -225,6 +226,7 @@ erDiagram
     text lost_detail
     integer peak_release_memory "not null"
     timestamptz purge_requested_at
+    timestamptz run_started_at
     uuid target_id "not null"
     text volume_name "not null"
   }
