@@ -13,13 +13,9 @@ artifacts:
 # - provider: the consumers publish their pacts for this repository (pacts are named by
 #   repository), and TestConsumerPacts verifies those, as published (deployed and rollback
 #   versions).
-# - former-providers: the consumers' pacts for the Java service are verified too, until every
-#   consumer has moved to this name. The release fetches the pacts of every name. Remove the line
-#   when no deployed consumer has a pact for qits-system-service.
 contracts:
   application: qits-system
   provider: qits-system-goservice
-  former-providers: [qits-system-service]
   golden-masters: { from: golden-masters/, packages: [maven, npm, go] }
   entities: docs/entities.json
   database: docs/database/
