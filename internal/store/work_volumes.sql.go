@@ -12,10 +12,10 @@ import (
 
 const createWorkVolume = `-- name: CreateWorkVolume :one
 insert into work_volume (
-    owner_app, work_key, target_id, volume_name, created_at, peak_release_memory
+    owner_app, work_key, target_id, volume_name, created_at, peak_release_memory, run_started_at
 ) values (
-    $1, $2, $3, $4, $5, $6
-) returning owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail
+    $1, $2, $3, $4, $5, $6, $7
+) returning owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail, run_started_at
 `
 
 type CreateWorkVolumeParams struct {
@@ -25,6 +25,7 @@ type CreateWorkVolumeParams struct {
 	VolumeName        string
 	CreatedAt         time.Time
 	PeakReleaseMemory int32
+	RunStartedAt      *time.Time
 }
 
 func (q *Queries) CreateWorkVolume(ctx context.Context, arg CreateWorkVolumeParams) (WorkVolume, error) {
@@ -35,6 +36,7 @@ func (q *Queries) CreateWorkVolume(ctx context.Context, arg CreateWorkVolumePara
 		arg.VolumeName,
 		arg.CreatedAt,
 		arg.PeakReleaseMemory,
+		arg.RunStartedAt,
 	)
 	var i WorkVolume
 	err := row.Scan(
@@ -47,6 +49,7 @@ func (q *Queries) CreateWorkVolume(ctx context.Context, arg CreateWorkVolumePara
 		&i.PeakReleaseMemory,
 		&i.LostAt,
 		&i.LostDetail,
+		&i.RunStartedAt,
 	)
 	return i, err
 }
@@ -97,8 +100,25 @@ func (q *Queries) DeleteWorkVolumesByTarget(ctx context.Context, targetID string
 	return err
 }
 
+const getReleaseRequestRunStartedAt = `-- name: GetReleaseRequestRunStartedAt :one
+select run_started_at from release_request_peak
+where owner_app = $1 and work_key = $2
+`
+
+type GetReleaseRequestRunStartedAtParams struct {
+	OwnerApp string
+	WorkKey  string
+}
+
+func (q *Queries) GetReleaseRequestRunStartedAt(ctx context.Context, arg GetReleaseRequestRunStartedAtParams) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, getReleaseRequestRunStartedAt, arg.OwnerApp, arg.WorkKey)
+	var run_started_at *time.Time
+	err := row.Scan(&run_started_at)
+	return run_started_at, err
+}
+
 const getWorkVolume = `-- name: GetWorkVolume :one
-select owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail from work_volume where owner_app = $1 and work_key = $2
+select owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail, run_started_at from work_volume where owner_app = $1 and work_key = $2
 `
 
 type GetWorkVolumeParams struct {
@@ -119,12 +139,13 @@ func (q *Queries) GetWorkVolume(ctx context.Context, arg GetWorkVolumeParams) (W
 		&i.PeakReleaseMemory,
 		&i.LostAt,
 		&i.LostDetail,
+		&i.RunStartedAt,
 	)
 	return i, err
 }
 
 const getWorkVolumeForUpdate = `-- name: GetWorkVolumeForUpdate :one
-select owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail from work_volume where owner_app = $1 and work_key = $2 for update
+select owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail, run_started_at from work_volume where owner_app = $1 and work_key = $2 for update
 `
 
 type GetWorkVolumeForUpdateParams struct {
@@ -145,12 +166,13 @@ func (q *Queries) GetWorkVolumeForUpdate(ctx context.Context, arg GetWorkVolumeF
 		&i.PeakReleaseMemory,
 		&i.LostAt,
 		&i.LostDetail,
+		&i.RunStartedAt,
 	)
 	return i, err
 }
 
 const listAllWorkVolumes = `-- name: ListAllWorkVolumes :many
-select owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail from work_volume order by owner_app, work_key
+select owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail, run_started_at from work_volume order by owner_app, work_key
 `
 
 func (q *Queries) ListAllWorkVolumes(ctx context.Context) ([]WorkVolume, error) {
@@ -172,6 +194,7 @@ func (q *Queries) ListAllWorkVolumes(ctx context.Context) ([]WorkVolume, error) 
 			&i.PeakReleaseMemory,
 			&i.LostAt,
 			&i.LostDetail,
+			&i.RunStartedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -184,7 +207,7 @@ func (q *Queries) ListAllWorkVolumes(ctx context.Context) ([]WorkVolume, error) 
 }
 
 const listHeldWorkVolumesByTarget = `-- name: ListHeldWorkVolumesByTarget :many
-select owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail from work_volume
+select owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail, run_started_at from work_volume
 where target_id = $1 and purge_requested_at is null and lost_at is null
 order by work_key
 `
@@ -208,6 +231,7 @@ func (q *Queries) ListHeldWorkVolumesByTarget(ctx context.Context, targetID stri
 			&i.PeakReleaseMemory,
 			&i.LostAt,
 			&i.LostDetail,
+			&i.RunStartedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -353,7 +377,7 @@ func (q *Queries) ListNewestReleaseRequestPeaks(ctx context.Context, arg ListNew
 }
 
 const listPurgingWorkVolumesByTarget = `-- name: ListPurgingWorkVolumesByTarget :many
-select owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail from work_volume
+select owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail, run_started_at from work_volume
 where target_id = $1 and purge_requested_at is not null
 order by work_key
 `
@@ -377,6 +401,7 @@ func (q *Queries) ListPurgingWorkVolumesByTarget(ctx context.Context, targetID s
 			&i.PeakReleaseMemory,
 			&i.LostAt,
 			&i.LostDetail,
+			&i.RunStartedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -389,7 +414,7 @@ func (q *Queries) ListPurgingWorkVolumesByTarget(ctx context.Context, targetID s
 }
 
 const listReleaseWorkVolumesByTargetForUpdate = `-- name: ListReleaseWorkVolumesByTargetForUpdate :many
-select owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail from work_volume
+select owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail, run_started_at from work_volume
 where target_id = $1 and lost_at is null and work_key like 'rel-%'
 order by work_key
 for update
@@ -414,6 +439,7 @@ func (q *Queries) ListReleaseWorkVolumesByTargetForUpdate(ctx context.Context, t
 			&i.PeakReleaseMemory,
 			&i.LostAt,
 			&i.LostDetail,
+			&i.RunStartedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -426,7 +452,7 @@ func (q *Queries) ListReleaseWorkVolumesByTargetForUpdate(ctx context.Context, t
 }
 
 const listWorkVolumesFiltered = `-- name: ListWorkVolumesFiltered :many
-select owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail from work_volume
+select owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail, run_started_at from work_volume
 where ($1::text is null or owner_app = $1::text)
   and ($2::uuid is null or target_id = $2::uuid)
 order by owner_app, work_key
@@ -456,6 +482,7 @@ func (q *Queries) ListWorkVolumesFiltered(ctx context.Context, arg ListWorkVolum
 			&i.PeakReleaseMemory,
 			&i.LostAt,
 			&i.LostDetail,
+			&i.RunStartedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -471,7 +498,7 @@ const updateWorkVolumeLost = `-- name: UpdateWorkVolumeLost :one
 update work_volume
 set lost_at = $3, lost_detail = $4
 where owner_app = $1 and work_key = $2
-returning owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail
+returning owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail, run_started_at
 `
 
 type UpdateWorkVolumeLostParams struct {
@@ -499,6 +526,7 @@ func (q *Queries) UpdateWorkVolumeLost(ctx context.Context, arg UpdateWorkVolume
 		&i.PeakReleaseMemory,
 		&i.LostAt,
 		&i.LostDetail,
+		&i.RunStartedAt,
 	)
 	return i, err
 }
@@ -524,7 +552,7 @@ const updateWorkVolumePurgeRequested = `-- name: UpdateWorkVolumePurgeRequested 
 update work_volume
 set purge_requested_at = $3
 where owner_app = $1 and work_key = $2
-returning owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail
+returning owner_app, work_key, target_id, volume_name, created_at, purge_requested_at, peak_release_memory, lost_at, lost_detail, run_started_at
 `
 
 type UpdateWorkVolumePurgeRequestedParams struct {
@@ -546,6 +574,7 @@ func (q *Queries) UpdateWorkVolumePurgeRequested(ctx context.Context, arg Update
 		&i.PeakReleaseMemory,
 		&i.LostAt,
 		&i.LostDetail,
+		&i.RunStartedAt,
 	)
 	return i, err
 }
@@ -576,12 +605,17 @@ func (q *Queries) UpsertLostWorkVolume(ctx context.Context, arg UpsertLostWorkVo
 }
 
 const upsertReleaseRequestPeak = `-- name: UpsertReleaseRequestPeak :exec
-insert into release_request_peak (owner_app, work_key, target_id, peak_release_memory, purged_at)
-values ($1, $2, $3, $4, $5)
+insert into release_request_peak (owner_app, work_key, target_id, peak_release_memory, purged_at, run_started_at)
+values ($1, $2, $3, $4, $5, $6)
 on conflict (owner_app, work_key) do update set
     target_id = excluded.target_id,
-    peak_release_memory = excluded.peak_release_memory,
-    purged_at = excluded.purged_at
+    peak_release_memory = greatest(release_request_peak.peak_release_memory, excluded.peak_release_memory),
+    purged_at = excluded.purged_at,
+    run_started_at = case
+        when release_request_peak.run_started_at is null then excluded.run_started_at
+        when excluded.run_started_at is null then release_request_peak.run_started_at
+        else least(release_request_peak.run_started_at, excluded.run_started_at)
+    end
 `
 
 type UpsertReleaseRequestPeakParams struct {
@@ -590,6 +624,7 @@ type UpsertReleaseRequestPeakParams struct {
 	TargetID          string
 	PeakReleaseMemory int32
 	PurgedAt          time.Time
+	RunStartedAt      *time.Time
 }
 
 func (q *Queries) UpsertReleaseRequestPeak(ctx context.Context, arg UpsertReleaseRequestPeakParams) error {
@@ -599,6 +634,7 @@ func (q *Queries) UpsertReleaseRequestPeak(ctx context.Context, arg UpsertReleas
 		arg.TargetID,
 		arg.PeakReleaseMemory,
 		arg.PurgedAt,
+		arg.RunStartedAt,
 	)
 	return err
 }

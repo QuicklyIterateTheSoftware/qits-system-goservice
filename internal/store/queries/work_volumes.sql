@@ -1,8 +1,8 @@
 -- name: CreateWorkVolume :one
 insert into work_volume (
-    owner_app, work_key, target_id, volume_name, created_at, peak_release_memory
+    owner_app, work_key, target_id, volume_name, created_at, peak_release_memory, run_started_at
 ) values (
-    $1, $2, $3, $4, $5, $6
+    $1, $2, $3, $4, $5, $6, $7
 ) returning *;
 
 -- name: GetWorkVolume :one
@@ -74,12 +74,21 @@ select * from lost_work_volume where owner_app = $1 and work_key = $2;
 delete from lost_work_volume where target_id = $1 and volume_name = $2;
 
 -- name: UpsertReleaseRequestPeak :exec
-insert into release_request_peak (owner_app, work_key, target_id, peak_release_memory, purged_at)
-values ($1, $2, $3, $4, $5)
+insert into release_request_peak (owner_app, work_key, target_id, peak_release_memory, purged_at, run_started_at)
+values ($1, $2, $3, $4, $5, $6)
 on conflict (owner_app, work_key) do update set
     target_id = excluded.target_id,
-    peak_release_memory = excluded.peak_release_memory,
-    purged_at = excluded.purged_at;
+    peak_release_memory = greatest(release_request_peak.peak_release_memory, excluded.peak_release_memory),
+    purged_at = excluded.purged_at,
+    run_started_at = case
+        when release_request_peak.run_started_at is null then excluded.run_started_at
+        when excluded.run_started_at is null then release_request_peak.run_started_at
+        else least(release_request_peak.run_started_at, excluded.run_started_at)
+    end;
+
+-- name: GetReleaseRequestRunStartedAt :one
+select run_started_at from release_request_peak
+where owner_app = $1 and work_key = $2;
 
 -- name: ListNewestReleaseRequestPeaks :many
 -- The newest peaks above an idle hold (qits-4016, qits-4049): one at or under it learned nothing,

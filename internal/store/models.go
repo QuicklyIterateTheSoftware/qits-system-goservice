@@ -112,6 +112,7 @@ type ReleaseRequestPeak struct {
 	TargetID          string
 	PeakReleaseMemory int32
 	PurgedAt          time.Time
+	RunStartedAt      *time.Time
 }
 
 type Target struct {
@@ -231,4 +232,5 @@ type WorkVolume struct {
 	PeakReleaseMemory int32
 	LostAt            *time.Time
 	LostDetail        *string
+	RunStartedAt      *time.Time
 }

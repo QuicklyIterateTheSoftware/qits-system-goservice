@@ -219,12 +219,14 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 				return uerr
 			}
 			if volKey := volumeKeyOf(l); volKey != "" && !hasVol[l.ID] {
+				startedAt := s.priorRunStartedAtInTx(ctx, q, l.OwnerApp, volKey, now)
 				if _, cerr := q.CreateWorkVolume(ctx, store.CreateWorkVolumeParams{
-					OwnerApp:   l.OwnerApp,
-					WorkKey:    volKey,
-					TargetID:   target.ID,
-					VolumeName: workVolumeNameForLease(l, target.ID),
-					CreatedAt:  now,
+					OwnerApp:     l.OwnerApp,
+					WorkKey:      volKey,
+					TargetID:     target.ID,
+					VolumeName:   workVolumeNameForLease(l, target.ID),
+					CreatedAt:    now,
+					RunStartedAt: &startedAt,
 				}); cerr != nil && !isUniqueViolation(cerr) {
 					return cerr
 				}
@@ -732,7 +734,7 @@ func (r *releaseRuns) order(l store.Lease, req AllocRequest) AllocRequest {
 		return req
 	}
 	req.Run = run
-	ts := vol.CreatedAt
+	ts := runStartedAtOf(vol)
 	req.RunStartedAt = &ts
 	if p, ok := r.priorities[run]; ok {
 		req.Priority = p
@@ -764,6 +766,32 @@ func runOf(l store.Lease) string {
 		return ""
 	}
 	return l.OwnerApp + "/" + *l.WorkKey
+}
+
+// runStartedAtOf is the queue timestamp of v: its preserved run_started_at
+// when set, else created_at (qits-4151).
+func runStartedAtOf(v store.WorkVolume) time.Time {
+	if v.RunStartedAt != nil {
+		return *v.RunStartedAt
+	}
+	return v.CreatedAt
+}
+
+// priorRunStartedAtInTx returns the earliest recorded queue timestamp for a
+// release work_key across prior volume purges, or now when none is recorded
+// (qits-4151).
+func (s *Service) priorRunStartedAtInTx(ctx context.Context, q *store.Queries, ownerApp, workKey string, now time.Time) time.Time {
+	if !strings.HasPrefix(workKey, ReleaseWorkKeyPrefix) {
+		return now
+	}
+	prior, err := q.GetReleaseRequestRunStartedAt(ctx, store.GetReleaseRequestRunStartedAtParams{
+		OwnerApp: ownerApp,
+		WorkKey:  workKey,
+	})
+	if err == nil && prior != nil && prior.Before(now) {
+		return *prior
+	}
+	return now
 }
 
 func isPreparer(l store.Lease) bool {
@@ -834,7 +862,7 @@ func (s *Service) runsInTx(ctx context.Context, q *store.Queries, allVols []stor
 		entry := RunKeep{
 			TargetID:  vol.TargetID,
 			Run:       run,
-			StartedAt: vol.CreatedAt,
+			StartedAt: runStartedAtOf(vol),
 			KeepMB:    keep,
 			Priority:  priorities[run],
 		}

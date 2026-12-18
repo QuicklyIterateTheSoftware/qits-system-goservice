@@ -3,6 +3,7 @@ package targets
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
@@ -158,6 +159,17 @@ func (s *Service) loseWorkVolumesOn(ctx context.Context, targetID string, now ti
 				LostAt:     now,
 			}); err != nil {
 				return err
+			}
+			if strings.HasPrefix(v.WorkKey, ReleaseWorkKeyPrefix) {
+				startedAt := runStartedAtOf(v)
+				_ = q.UpsertReleaseRequestPeak(ctx, store.UpsertReleaseRequestPeakParams{
+					OwnerApp:          v.OwnerApp,
+					WorkKey:           v.WorkKey,
+					TargetID:          v.TargetID,
+					PeakReleaseMemory: v.PeakReleaseMemory,
+					PurgedAt:          now,
+					RunStartedAt:      &startedAt,
+				})
 			}
 			if v.PurgeRequestedAt != nil {
 				if err := q.DeleteWorkVolume(ctx, store.DeleteWorkVolumeParams{OwnerApp: v.OwnerApp, WorkKey: v.WorkKey}); err != nil {

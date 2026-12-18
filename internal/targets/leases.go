@@ -829,13 +829,15 @@ func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, 
 			}
 		}
 
+		startedAt := s.priorRunStartedAtInTx(ctx, q, ownerApp, workKey, now)
 		var cerr error
 		vol, cerr = q.CreateWorkVolume(ctx, store.CreateWorkVolumeParams{
-			OwnerApp:   ownerApp,
-			WorkKey:    workKey,
-			TargetID:   chosen,
-			VolumeName: WorkVolumeName(workKey, chosen),
-			CreatedAt:  now,
+			OwnerApp:     ownerApp,
+			WorkKey:      workKey,
+			TargetID:     chosen,
+			VolumeName:   WorkVolumeName(workKey, chosen),
+			CreatedAt:    now,
+			RunStartedAt: &startedAt,
 		})
 		created = true
 		return cerr
@@ -879,14 +881,19 @@ func (s *Service) PurgeWorkVolume(ctx context.Context, ownerApp, workKey string,
 		if inUse > 0 {
 			return syserr.Conflict(syserr.WorkVolumeInUse, fmt.Sprintf("Work volume %s is mounted by %d live lease(s)", workKey, inUse))
 		}
-		// Record peak memory for release requests before purge.
-		if strings.HasPrefix(v.WorkKey, ReleaseWorkKeyPrefix) && v.PeakReleaseMemory > 0 {
+		// Record peak memory and original run_started_at for release requests
+		// before purge so a yielded or relocated request keeps its queue spot
+		// when re-held (qits-4151). ListNewestReleaseRequestPeaks filters out
+		// zero/idle peaks, so recording zero-peak yields does not affect it.
+		if strings.HasPrefix(v.WorkKey, ReleaseWorkKeyPrefix) {
+			startedAt := runStartedAtOf(v)
 			_ = q.UpsertReleaseRequestPeak(ctx, store.UpsertReleaseRequestPeakParams{
 				OwnerApp:          v.OwnerApp,
 				WorkKey:           v.WorkKey,
 				TargetID:          v.TargetID,
 				PeakReleaseMemory: v.PeakReleaseMemory,
 				PurgedAt:          now,
+				RunStartedAt:      &startedAt,
 			})
 		}
 		targetID = v.TargetID
