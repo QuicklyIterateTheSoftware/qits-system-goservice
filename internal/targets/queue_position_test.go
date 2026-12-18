@@ -43,7 +43,7 @@ func TestYieldedWorkVolumePreservesQueuePosition(t *testing.T) {
 
 	// rel-older is re-held on qits-laptop (force=true so both share the 13000 MB
 	// node), AFTER rel-newer's created_at.
-	reheld, created, err := a.svc.HoldWorkVolume(a.ctx, admitRelease, "rel-older", &a.laptop, true)
+	reheld, created, err := a.svc.HoldWorkVolume(a.ctx, admitRelease, "rel-older", &a.laptop, true, nil)
 	if err != nil || !created {
 		t.Fatalf("re-hold rel-older: created=%v err=%v", created, err)
 	}

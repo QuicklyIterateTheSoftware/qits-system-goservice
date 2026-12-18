@@ -18,3 +18,14 @@ the project, and reconciling the wrapper is what puts a stray one back.
   chain. It is read in-container per workspace from your branch's checkout, so editing it is an
   ordinary commit.
 - `.gitignore` — build output and local state, per language. Add yours as the component grows.
+
+## Lease requirements on target capabilities (qits-4171)
+
+A lease may name `requires` (today only `kvm`): the capabilities its target's runner must report
+true in its hello. It is stored in the lease's spec as `spec.requires`, which the runner reads.
+An unknown or repeated value answers 400 `UNKNOWN_CAPABILITY`; a pin (`pinTargetId`) to a target
+that reported the capability as not true answers 409 `CAPABILITY_UNSUPPORTED`. Placement asks only
+capable targets: while no connected target is, the lease stays `QUEUED` with the detail
+`waits for a target with kvm (connected: workstation=no, ws-proof=no)`, and it is placed once one
+connects. A release work volume held with `?requires=kvm` goes only to a capable target. A
+target's view shows what its runner reported under `capabilities`.

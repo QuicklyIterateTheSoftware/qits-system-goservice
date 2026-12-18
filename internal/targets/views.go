@@ -105,6 +105,7 @@ type TargetView struct {
 	RunnerVersion     *string                          `json:"runnerVersion"`
 	Hostname          *string                          `json:"hostname"`
 	EngineID          *string                          `json:"engineId"`
+	Capabilities      map[string]any                   `json:"capabilities,omitempty"` // the runner's hello's (qits-4171); absent before one
 	Registered        bool                             `json:"registered"`
 	RegisteredAt      *time.Time                       `json:"registeredAt"`
 	LastSeenAt        *time.Time                       `json:"lastSeenAt"`
@@ -709,6 +710,7 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 		RunnerVersion:     t.RunnerVersion,
 		Hostname:          capabilityText(t.Capabilities, "hostname"),
 		EngineID:          capabilityText(t.Capabilities, "engineId"),
+		Capabilities:      CapabilitiesOf(t.Capabilities),
 		Registered:        targetRegistered(t),
 		RegisteredAt:      t.RegisteredAt,
 		LastSeenAt:        t.LastSeenAt,

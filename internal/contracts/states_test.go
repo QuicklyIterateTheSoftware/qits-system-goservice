@@ -266,7 +266,7 @@ func (p *providerStates) connectRunner(slots int) {
 
 func (p *providerStates) aDeclaredTarget() map[string]string {
 	p.seedTarget(gmTargetID, "lab", 6, gmRunnerClient, false)
-	caps := `{"runnerVersion":"2026.1023.1","docker":true,"arch":"amd64","os":"linux","slots":6,"engineId":"ENGINE-LAB","hostname":"lab-host","credentialVolume":"qits-system-runner-dot-claude-00000000","buildkit":true}`
+	caps := `{"runnerVersion":"2026.1023.1","docker":true,"arch":"amd64","os":"linux","slots":6,"engineId":"ENGINE-LAB","hostname":"lab-host","credentialVolume":"qits-system-runner-dot-claude-00000000","buildkit":true,"kvm":true}`
 	health := `{"at":"2026-01-01T00:00:00Z","ok":true,"detail":"","requestId":null,"checks":[{"name":"docker","ok":true,"detail":null,"data":{}},{"name":"login","ok":true,"detail":null,"data":{"claude":"PRESENT","kimi":"ABSENT"}},{"name":"slots","ok":true,"detail":null,"data":{"reservations":3,"total":6}}]}`
 	p.execSQL(`
 		update target set

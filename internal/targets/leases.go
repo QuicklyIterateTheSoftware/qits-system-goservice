@@ -38,6 +38,9 @@ type CreateLeaseInput struct {
 	ReleaseMemory *int              `json:"releaseMemory"`
 	Repository    *RepositoryInput  `json:"repository"`
 	ImageBuild    map[string]any    `json:"imageBuild"`
+	// Requires are the capabilities the lease's target must report true (qits-4171), each one
+	// of KnownCapabilities; stored in the lease's spec as spec.requires.
+	Requires []string `json:"requires"`
 }
 
 type LeaseFilter struct {
@@ -185,11 +188,15 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 		adoptBytes, _ = CanonicalJSON(map[string]string{"container": c, "volume": v})
 	}
 
+	requires, err := ValidateRequires(in.Requires)
+	if err != nil {
+		return LeaseView{}, err
+	}
 	specMap, _, _, err := ValidateSpec(in.Spec, st, s.cfg.Targets.SlotImages)
 	if err != nil {
 		return LeaseView{}, err
 	}
-	specMap = s.applyReleaseLimit(specMap, st, releaseMem)
+	specMap = s.applyReleaseLimit(withRequires(specMap, requires), st, releaseMem)
 	canonSpec, err := CanonicalJSON(specMap)
 	if err != nil {
 		return LeaseView{}, syserr.BadRequest("spec could not be encoded")
@@ -197,6 +204,9 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 	hash := SpecHash(canonSpec)
 
 	if err := s.requireIsolationWhereKnown(ctx, canonSpec, ownerApp, in.WorkKey, in.PinTargetID, nil); err != nil {
+		return LeaseView{}, err
+	}
+	if err := s.requireCapabilitiesWhereKnown(ctx, requires, in.PinTargetID); err != nil {
 		return LeaseView{}, err
 	}
 
@@ -336,6 +346,25 @@ func (s *Service) requireIsolationWhereKnown(ctx context.Context, specBytes []by
 	return nil
 }
 
+// requireCapabilitiesWhereKnown refuses a lease pinned to a target whose runner's hello reports a
+// capability it requires as not true (409 CAPABILITY_UNSUPPORTED, qits-4171). A target that has
+// not reported yet is not refused: the lease waits for it. A lease whose work volume sits on such a
+// target is not refused either; it waits with its reason in the queue.
+func (s *Service) requireCapabilitiesWhereKnown(ctx context.Context, requires []string, pinTargetID *string) error {
+	if len(requires) == 0 || strOrEmpty(pinTargetID) == "" {
+		return nil
+	}
+	t, err := s.q.GetTarget(ctx, *pinTargetID)
+	if err != nil {
+		return nil
+	}
+	if c := missingCapability(t.Capabilities, requires); c != "" {
+		return syserr.Conflict(syserr.CapabilityUnsupported,
+			fmt.Sprintf("The lease requires %s, which target %s's runner does not report", c, t.Name))
+	}
+	return nil
+}
+
 func (s *Service) ResizeLease(ctx context.Context, id, ownerApp string, memoryMB *int) (LeaseView, error) {
 	if memoryMB == nil || *memoryMB < 0 {
 		return LeaseView{}, syserr.BadRequest("memoryMb is the MB of release memory the lease takes, 0 or more")
@@ -440,7 +469,8 @@ func (s *Service) ReplaceLeaseSpec(ctx context.Context, id, ownerApp string, giv
 	if err != nil {
 		return LeaseView{}, err
 	}
-	specMap = s.applyReleaseLimit(specMap, st, current.ReleaseMemory)
+	// qits-4171: requires is the lease's, not its spec's; a new spec keeps it.
+	specMap = s.applyReleaseLimit(withRequires(specMap, RequiresOf(current.Spec)), st, current.ReleaseMemory)
 	canon, err := CanonicalJSON(specMap)
 	if err != nil {
 		return LeaseView{}, syserr.BadRequest("spec could not be encoded")
@@ -733,11 +763,18 @@ func (s *Service) ListWorkVolumes(ctx context.Context, ownerApp *string, targetI
 	return out, nil
 }
 
-func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, targetID *string, force bool) (WorkVolumeView, bool, error) {
+// HoldWorkVolume holds ownerApp's release work volume workKey, on targetID or on a target it
+// chooses; a new volume goes only to a target that reports every capability in requires
+// (qits-4171), because the request's leases follow it there.
+func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, targetID *string, force bool, requires []string) (WorkVolumeView, bool, error) {
 	if !reWorkKey.MatchString(workKey) {
 		return WorkVolumeView{}, false, syserr.BadRequest("Invalid workKey: " + workKey)
 	}
 	if err := requireReleaseWorkKey(workKey); err != nil {
+		return WorkVolumeView{}, false, err
+	}
+	requires, err := ValidateRequires(requires)
+	if err != nil {
 		return WorkVolumeView{}, false, err
 	}
 	now := time.Now().UTC()
@@ -745,7 +782,7 @@ func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, 
 	var created bool
 	s.releaseAdmitMu.Lock()
 	defer s.releaseAdmitMu.Unlock()
-	err := s.withTx(ctx, func(q *store.Queries) error {
+	err = s.withTx(ctx, func(q *store.Queries) error {
 		existing, gerr := q.GetWorkVolumeForUpdate(ctx, store.GetWorkVolumeForUpdateParams{
 			OwnerApp: ownerApp,
 			WorkKey:  workKey,
@@ -795,6 +832,10 @@ func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, 
 			if excluded[t.ID] {
 				return syserr.Conflict(syserr.ReleaseTargetUnavailable, "Target "+t.Name+" still holds this request's lost volume")
 			}
+			if c := missingCapability(t.Capabilities, requires); c != "" {
+				return syserr.Conflict(syserr.CapabilityUnsupported,
+					fmt.Sprintf("The request requires %s, which target %s's runner does not report", c, t.Name))
+			}
 			if !force {
 				// qits-4022, qits-4049: a move is placed by the same bound as
 				// a new request.
@@ -810,9 +851,17 @@ func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, 
 			chosen = t.ID
 		} else {
 			var verr error
-			chosen, verr = s.volumeTargetInTx(ctx, q, excluded)
+			chosen, verr = s.volumeTargetInTx(ctx, q, excluded, requires)
 			if verr != nil {
 				return verr
+			}
+			if chosen == "" && len(requires) > 0 {
+				// qits-4171: with no capable target connected, the request waits for one.
+				if waits, werr := s.waitsForCapabilitiesInTx(ctx, q, requires); werr != nil {
+					return werr
+				} else if waits != "" {
+					return syserr.Conflict(syserr.ReleaseTargetsBusy, strings.ToUpper(waits[:1])+waits[1:])
+				}
 			}
 			if chosen == "" {
 				// qits-3950: with a release target that is only full, the

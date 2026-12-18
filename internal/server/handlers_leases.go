@@ -294,8 +294,9 @@ func (s *Server) handleListWorkVolumes(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleHoldWorkVolume(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		TargetID *string `json:"targetId"`
-		Force    bool    `json:"force"`
+		TargetID *string  `json:"targetId"`
+		Force    bool     `json:"force"`
+		Requires []string `json:"requires"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		syserr.WriteError(w, err)
@@ -311,7 +312,19 @@ func (s *Server) handleHoldWorkVolume(w http.ResponseWriter, r *http.Request) {
 			body.Force = strings.EqualFold(q.Get("force"), "true")
 		}
 	}
-	v, created, err := s.deps.Targets.HoldWorkVolume(r.Context(), s.ownerApp(r), r.PathValue("workKey"), body.TargetID, body.Force)
+	// qits-4171: requires, repeated or comma separated, puts a new volume only on a target that
+	// reports those capabilities.
+	if q := r.URL.Query(); q.Has("requires") {
+		body.Requires = nil
+		for _, v := range q["requires"] {
+			for _, c := range strings.Split(v, ",") {
+				if c = strings.TrimSpace(c); c != "" {
+					body.Requires = append(body.Requires, c)
+				}
+			}
+		}
+	}
+	v, created, err := s.deps.Targets.HoldWorkVolume(r.Context(), s.ownerApp(r), r.PathValue("workKey"), body.TargetID, body.Force, body.Requires)
 	if err != nil {
 		syserr.WriteError(w, err)
 		return

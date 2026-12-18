@@ -164,7 +164,7 @@ func (a *admission) startContainer(workKey, ownerRef string) error {
 }
 
 func (a *admission) hold(workKey string, on *string, force bool) (targets.WorkVolumeView, error) {
-	v, _, err := a.svc.HoldWorkVolume(a.ctx, admitRelease, workKey, on, force)
+	v, _, err := a.svc.HoldWorkVolume(a.ctx, admitRelease, workKey, on, force, nil)
 	return v, err
 }
 

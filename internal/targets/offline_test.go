@@ -163,7 +163,7 @@ func (f *offlineFleet) drop(targetID string) time.Time {
 }
 
 func (f *offlineFleet) hold(workKey string, on *string) (targets.WorkVolumeView, error) {
-	v, _, err := f.svc.HoldWorkVolume(f.ctx, admitRelease, workKey, on, false)
+	v, _, err := f.svc.HoldWorkVolume(f.ctx, admitRelease, workKey, on, false, nil)
 	return v, err
 }
 

@@ -182,6 +182,9 @@ type TargetSlots struct {
 	// Maintenance is why the target takes nothing now, as DescribeMaintenance words it; empty while
 	// no maintenance window holds it (qits-3705).
 	Maintenance string
+	// Capabilities are the flags its runner's hello reports true (qits-4171): a lease that
+	// requires one is placed only where it is.
+	Capabilities map[string]bool
 }
 
 func (t TargetSlots) UsedTotal() int {
@@ -258,6 +261,8 @@ type AllocRequest struct {
 	// Growth marks a placed lease's growth (qits-3601): a running lease's, so a target's draining
 	// maintenance window (qits-3705) does not hold it back.
 	Growth bool
+	// Requires are the capabilities its target must report true (qits-4171).
+	Requires []string
 }
 
 func (r AllocRequest) OrderedAt() time.Time {
@@ -423,7 +428,7 @@ func viewFor(state map[string]TargetSlots, req AllocRequest, keeps map[string]ma
 
 func waitsOn(view map[string]TargetSlots, order []string, req AllocRequest) string {
 	if req.PinnedTo != "" {
-		if t, ok := view[req.PinnedTo]; ok && waitsForPool(t, req) {
+		if t, ok := view[req.PinnedTo]; ok && t.Capable(req.Requires) && waitsForPool(t, req) {
 			return req.PinnedTo
 		}
 		return ""
@@ -434,7 +439,7 @@ func waitsOn(view map[string]TargetSlots, order []string, req AllocRequest) stri
 	var best *TargetSlots
 	for _, id := range order {
 		t := view[id]
-		if t.ID == req.Avoiding || !waitsForPool(t, req) {
+		if t.ID == req.Avoiding || !t.Capable(req.Requires) || !waitsForPool(t, req) {
 			continue
 		}
 		if best == nil || t.Release.Open() > best.Release.Open() {
@@ -551,10 +556,34 @@ func decide(view map[string]TargetSlots, order []string, req AllocRequest) Alloc
 		if !ok {
 			return AllocDecision{LeaseID: req.LeaseID, Detail: "the target it is pinned to is gone"}
 		}
+		if !pinned.Capable(req.Requires) {
+			return AllocDecision{LeaseID: req.LeaseID, Detail: WaitsForPinnedCapabilities(req.Requires, pinned)}
+		}
 		if why := requestRefusal(pinned, req); why != "" {
 			return AllocDecision{LeaseID: req.LeaseID, Detail: why}
 		}
 		return AllocDecision{LeaseID: req.LeaseID, TargetID: pinned.ID}
+	}
+	if len(req.Requires) > 0 {
+		// qits-4171: only a target that reports every required capability is asked; while no
+		// connected one does, the lease waits and says which it waits for.
+		capable := make([]string, 0, len(order))
+		var connected []TargetSlots
+		anyCapable := false
+		for _, id := range order {
+			t := view[id]
+			if t.Connected {
+				connected = append(connected, t)
+			}
+			if t.Capable(req.Requires) {
+				capable = append(capable, id)
+				anyCapable = anyCapable || t.Connected
+			}
+		}
+		if !anyCapable {
+			return AllocDecision{LeaseID: req.LeaseID, Detail: WaitsForCapabilities(req.Requires, connected)}
+		}
+		order = capable
 	}
 	if req.Avoiding != "" {
 		others := make([]TargetSlots, 0, len(order))
@@ -705,10 +734,10 @@ func morePoolFree(a TargetSlots, aPending int64, b TargetSlots, bPending int64) 
 	return freeA > freeB || (freeA == freeB && a.Name < b.Name)
 }
 
-func VolumeTarget(targets []TargetSlots, pending map[string]int64, provisioned map[string]int, concurrency map[string]int) string {
+func VolumeTarget(targets []TargetSlots, pending map[string]int64, provisioned map[string]int, concurrency map[string]int, requires []string) string {
 	var best *TargetSlots
 	for _, t := range targets {
-		if !t.Available() || !t.Release.Offered() {
+		if !t.Available() || !t.Release.Offered() || !t.Capable(requires) {
 			continue
 		}
 		if bound, ok := concurrency[t.ID]; ok && provisioned[t.ID] >= bound {

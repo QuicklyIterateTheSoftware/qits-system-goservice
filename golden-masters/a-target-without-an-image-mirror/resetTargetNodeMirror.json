@@ -44,6 +44,18 @@
   "runnerVersion": "2026.1023.1",
   "hostname": "lab-host",
   "engineId": "ENGINE-LAB",
+  "capabilities": {
+    "arch": "amd64",
+    "buildkit": true,
+    "credentialVolume": "qits-system-runner-dot-claude-00000000",
+    "docker": true,
+    "engineId": "ENGINE-LAB",
+    "kvm": true,
+    "hostname": "lab-host",
+    "os": "linux",
+    "runnerVersion": "2026.1023.1",
+    "slots": 6
+  },
   "registered": true,
   "registeredAt": "2026-01-01T00:00:00Z",
   "lastSeenAt": "2026-01-01T00:00:00Z",

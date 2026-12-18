@@ -45,6 +45,17 @@
     "runnerVersion": "frozen-token-1",
     "hostname": "node-1",
     "engineId": "ENGINE-1",
+    "capabilities": {
+      "arch": "amd64",
+      "buildkit": true,
+      "credentialVolume": "qits-system-runner-dot-claude-00000000",
+      "docker": true,
+      "engineId": "ENGINE-1",
+      "hostname": "node-1",
+      "os": "linux",
+      "releaseIsolation": true,
+      "slots": 6
+    },
     "registered": true,
     "registeredAt": "2026-01-01T00:00:00Z",
     "lastSeenAt": "2026-01-01T00:00:00Z",

@@ -256,6 +256,22 @@ components:
             \ outputDir, buildArgs, tags, cacheFrom, cacheInline}. Required on IMAGE_BUILD,\
             \ refused on every other type"
           type: array
+        requires:
+          type: array
+          items:
+            type: string
+            enum:
+            - kvm
+          description: "The capabilities the lease's target must report true in its\
+            \ runner's hello (qits-4171), each named once: kvm. Stored in the lease's\
+            \ spec as spec.requires, which a replaced spec keeps. Anything else answers\
+            \ 400 UNKNOWN_CAPABILITY. The lease is placed only on a target that reports\
+            \ them; while no connected target does, it waits QUEUED with the detail\
+            \ \"waits for a target with kvm (connected: <name>=no, ...)\", and one\
+            \ whose work volume or pin is on a target without them waits with \"waits\
+            \ for a target with kvm (pinned to: <name>=no)\". Pinned (pinTargetId)\
+            \ to a target whose runner reported it as not true, the create answers\
+            \ 409 CAPABILITY_UNSUPPORTED"
     CreateTargetRequest:
       type: object
       required:
@@ -1348,6 +1364,12 @@ components:
           type: string
           description: "docker info's engine ID, from the runner's hello; null before\
             \ one"
+        capabilities:
+          type: object
+          additionalProperties: true
+          description: "The capabilities the runner's hello reported (qits-4171),\
+            \ e.g. {\"kvm\": true, \"releaseIsolation\": true}; a lease that requires\
+            \ one is placed only where it is true. Absent before a hello"
         registered:
           type: boolean
         registeredAt:
@@ -2133,7 +2155,8 @@ paths:
         "400":
           description: "A malformed request, IMAGE_NOT_ALLOWED, NOT_A_RELEASE_WORK_KEY:\
             \ a RELEASE lease's work key does not start with rel-, or MOUNT_POLICY_NOT_ALLOWED:\
-            \ a mountPolicy on a lease that is not a RELEASE request's"
+            \ a mountPolicy on a lease that is not a RELEASE request's; UNKNOWN_CAPABILITY:\
+            \ requires names a capability other than kvm, or one twice (qits-4171)"
         "403":
           description: "NOT_A_TENANT, SLOT_TYPE_NOT_YOURS, or REPOSITORY_NOT_IN_PROJECT:\
             \ the repository is not of the lease's own project"
@@ -2143,7 +2166,9 @@ paths:
             \ it and hold it again first; RELEASE_TARGET_UNAVAILABLE: a RELEASE lease\
             \ of a request that counts on no target now (it waited at a gate) while\
             \ the target of its volume holds as many requests as it builds at once\
-            \ (qits-4037), so move it, or purge the volume and hold it again"
+            \ (qits-4037), so move it, or purge the volume and hold it again; CAPABILITY_UNSUPPORTED:\
+            \ pinTargetId names a target whose runner reports a required capability\
+            \ as not true (qits-4171)"
         "401":
           description: Not Authorized
       tags:
@@ -4905,6 +4930,15 @@ paths:
         in: query
         schema:
           type: string
+      - description: "The capabilities the request's leases require (qits-4171),\
+          \ repeated or comma separated: kvm. A new volume goes only on a target\
+          \ that reports them; anything else answers 400 UNKNOWN_CAPABILITY"
+        name: requires
+        in: query
+        schema:
+          type: array
+          items:
+            type: string
       responses:
         "201":
           description: Held; the target's runner makes it with its next estate
@@ -4931,7 +4965,11 @@ paths:
             \ it runs at once, so ask again later; RELEASE_TARGET_UNAVAILABLE: the\
             \ target named is unknown, not available, offers no release memory or\
             \ still holds the request's lost volume (qits-3964), or, without force,\
-            \ holds as many requests as it builds at once (qits-4022)"
+            \ holds as many requests as it builds at once (qits-4022); CAPABILITY_UNSUPPORTED:\
+            \ the target named reports a required capability as not true (qits-4171);\
+            \ RELEASE_TARGETS_BUSY as well while no connected release target reports\
+            \ the required capabilities: \"Waits for a target with kvm (connected:\
+            \ <name>=no, ...)\""
         "401":
           description: Not Authorized
       tags:

@@ -575,8 +575,9 @@ func (s *Service) slotsInTx(ctx context.Context, q *store.Queries, targetRows []
 				CommittedBytes: committed[t.ID],
 				LastCharge:     lastCharges[t.ID],
 			},
-			Release:     pool,
-			Maintenance: DescribeMaintenance(t.Name, MaintenanceStatusAt(AdHocOf(t), schedules[t.ID], now), now),
+			Release:      pool,
+			Maintenance:  DescribeMaintenance(t.Name, MaintenanceStatusAt(AdHocOf(t), schedules[t.ID], now), now),
+			Capabilities: capabilityFlags(t.Capabilities),
 		})
 	}
 	return out, nil
@@ -941,6 +942,7 @@ func (s *Service) requestOf(l store.Lease, pinned string) AllocRequest {
 		ChargeBytes:  ChargeOfSpec(l.Spec),
 		Avoiding:     strOrEmpty(l.AvoidTargetID),
 		ReleaseUnits: int32OrZero(l.ReleaseMemory),
+		Requires:     RequiresOf(l.Spec),
 	}
 }
 
@@ -1118,6 +1120,27 @@ func (s *Service) anyReleaseTargetInTx(ctx context.Context, q *store.Queries) (b
 	return false, nil
 }
 
+// waitsForCapabilitiesInTx is why a new request that requires requires waits (qits-4171), while
+// no connected target that offers release memory reports them; "" once one does.
+func (s *Service) waitsForCapabilitiesInTx(ctx context.Context, q *store.Queries, requires []string) (string, error) {
+	rows, err := q.ListTargets(ctx)
+	if err != nil {
+		return "", err
+	}
+	var connected []TargetSlots
+	for _, t := range rows {
+		if !s.registry.Connected(t.ID) || t.MaxReleaseMemory == nil || *t.MaxReleaseMemory <= 0 {
+			continue
+		}
+		ts := TargetSlots{ID: t.ID, Name: t.Name, Capabilities: capabilityFlags(t.Capabilities)}
+		if ts.Capable(requires) {
+			return "", nil
+		}
+		connected = append(connected, ts)
+	}
+	return WaitsForCapabilities(requires, connected), nil
+}
+
 func (s *Service) releaseMemoryView(ctx context.Context, t store.Target) *TargetReleaseMemoryView {
 	if t.MaxReleaseMemory == nil {
 		return nil
@@ -1153,7 +1176,9 @@ func (s *Service) releaseMemoryView(ctx context.Context, t store.Target) *Target
 	}
 }
 
-func (s *Service) volumeTargetInTx(ctx context.Context, q *store.Queries, excluded map[string]bool) (string, error) {
+// volumeTargetInTx chooses the target of a new release work volume: an available one that offers
+// release memory, reports every capability in requires (qits-4171) and takes one more request.
+func (s *Service) volumeTargetInTx(ctx context.Context, q *store.Queries, excluded map[string]bool, requires []string) (string, error) {
 	allTargets, err := q.ListTargets(ctx)
 	if err != nil {
 		return "", err
@@ -1190,7 +1215,7 @@ func (s *Service) volumeTargetInTx(ctx context.Context, q *store.Queries, exclud
 	for tid, vols := range provMap {
 		pending[tid] += int64(len(vols)) * checkout
 	}
-	return VolumeTarget(slots, pending, provisioned, concurrency), nil
+	return VolumeTarget(slots, pending, provisioned, concurrency, requires), nil
 }
 
 func workVolumeNameForLease(l store.Lease, targetID string) string {
