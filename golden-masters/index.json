@@ -445,7 +445,9 @@
               "$[*].grantedAt",
               "$[*].startedAt"
             ],
-            "strings": [],
+            "strings": [
+              "$[*].ownerRef"
+            ],
             "listFilteredTo": null
           }
         },
