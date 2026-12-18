@@ -27,6 +27,15 @@ const (
 		"    set -- \"$@\" --device /dev/kmsg:/dev/kmsg:r --cap-add SYSLOG\n" +
 		"  fi\n" +
 		"  set -- \"$@\" \\\n"
+	// kvmBlock is InstallScript.KVM_BLOCK of qits-runner-javalib (qits-2397), byte for byte: this
+	// service only ever serves the system runner's script, the one kind that uses kvm.
+	kvmBlock = "\n" +
+		"  # This kind hands /dev/kvm on to its leases, where the node has one: docker run --device\n" +
+		"  # fails outright on a host without it, and a runner start must not.\n" +
+		"  if [ -c /dev/kvm ]; then\n" +
+		"    set -- \"$@\" --device /dev/kvm\n" +
+		"  fi\n" +
+		"  set -- \"$@\" \\\n"
 )
 
 var (
@@ -215,6 +224,7 @@ func (s *InstallScript) Script() (string, error) {
 		"NETWORK_ACCESS_URL": netURL,
 		"HOST_CGROUP":        "    -v " + hostCgroupBind + " \\\n",
 		"KERNEL_LOG":         kernelLogBlock,
+		"KVM":                kvmBlock,
 	}
 	for k, v := range repls {
 		marker := "{{" + k + "}}"
