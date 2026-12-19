@@ -1,0 +1,287 @@
+package containermem
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+)
+
+const (
+	javaID  = "1111111111111111111111111111111111111111111111111111111111111111"
+	goID    = "2222222222222222222222222222222222222222222222222222222222222222"
+	deadID  = "3333333333333333333333333333333333333333333333333333333333333333"
+	oldID   = "4444444444444444444444444444444444444444444444444444444444444444"
+	strayID = "5555555555555555555555555555555555555555555555555555555555555555"
+)
+
+var now = time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+
+type fakeDocker struct {
+	listed    []string
+	inspected []inspected
+	calls     []string
+	failBulk  bool
+}
+
+func (f *fakeDocker) Binary() string { return "docker" }
+
+func (f *fakeDocker) Run(_ context.Context, argv []string) (string, error) {
+	f.calls = append(f.calls, strings.Join(argv[1:3], " "))
+	switch argv[1] {
+	case "info":
+		return "systemd\n", nil
+	case "ps":
+		return strings.Join(f.listed, "\n") + "\n", nil
+	case "inspect":
+		ids := argv[4:]
+		if f.failBulk && len(ids) > 1 {
+			return "", errors.New("Error: No such object")
+		}
+		var out []inspected
+		for _, id := range ids {
+			for _, c := range f.inspected {
+				if c.ID == id {
+					out = append(out, c)
+				}
+			}
+		}
+		if len(out) == 0 {
+			return "", errors.New("Error: No such object")
+		}
+		b, _ := json.Marshal(out)
+		return string(b), nil
+	}
+	return "", errors.New("unexpected " + argv[1])
+}
+
+type fakeExporter struct{ got []*metricdata.ResourceMetrics }
+
+func (f *fakeExporter) Export(_ context.Context, rm *metricdata.ResourceMetrics) error {
+	f.got = append(f.got, rm)
+	return nil
+}
+
+func svc(id, app, env, image string, running, oom bool, finished time.Time) inspected {
+	var c inspected
+	c.ID, c.Name = id, "/"+app+".1.task"
+	c.Config.Image = image
+	c.Config.Labels = map[string]string{AppNameLabel: app}
+	if env != "" {
+		c.Config.Env = []string{"PATH=/bin", "QITS_RESOURCE_DB_PASSWORD=secret", env}
+	}
+	c.State.Running, c.State.OOMKilled = running, oom
+	c.State.StartedAt = now.Add(-time.Hour).Format(time.RFC3339Nano)
+	if !finished.IsZero() {
+		c.State.FinishedAt = finished.Format(time.RFC3339Nano)
+	} else {
+		c.State.FinishedAt = "0001-01-01T00:00:00Z"
+	}
+	return c
+}
+
+func cgroup(t *testing.T, root, id string, files map[string]string) {
+	t.Helper()
+	dir := filepath.Join(root, "system.slice", "docker-"+id+".scope")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for n, c := range files {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func attrs(rm *metricdata.ResourceMetrics) map[string]string {
+	out := map[string]string{}
+	for _, kv := range rm.Resource.Attributes() {
+		out[string(kv.Key)] = kv.Value.AsString()
+	}
+	return out
+}
+
+func gauge(t *testing.T, rm *metricdata.ResourceMetrics, name string) (int64, bool) {
+	t.Helper()
+	for _, m := range rm.ScopeMetrics[0].Metrics {
+		if m.Name == name {
+			return m.Data.(metricdata.Gauge[int64]).DataPoints[0].Value, true
+		}
+	}
+	return 0, false
+}
+
+func events(rm *metricdata.ResourceMetrics) map[string]int64 {
+	out := map[string]int64{}
+	for _, m := range rm.ScopeMetrics[0].Metrics {
+		if m.Name != "container.memory.events" {
+			continue
+		}
+		sum := m.Data.(metricdata.Sum[int64])
+		for _, dp := range sum.DataPoints {
+			v, _ := dp.Attributes.Value(attribute.Key("event"))
+			out[v.AsString()] = dp.Value
+		}
+	}
+	return out
+}
+
+func byService(f *fakeExporter) map[string]*metricdata.ResourceMetrics {
+	out := map[string]*metricdata.ResourceMetrics{}
+	for _, rm := range f.got {
+		out[attrs(rm)["service.name"]] = rm
+	}
+	return out
+}
+
+func TestTickExportsEveryServiceContainerUnderItsOwnName(t *testing.T) {
+	root := t.TempDir()
+	full := map[string]string{
+		"memory.current": "104857600\n",
+		"memory.peak":    "209715200\n",
+		"memory.max":     "268435456\n",
+		"memory.stat":    "anon 90000000\nfile 10000000\n",
+		"memory.events":  "low 0\nhigh 0\nmax 12\noom 1\noom_kill 0\n",
+	}
+	cgroup(t, root, javaID, full)
+	cgroup(t, root, goID, map[string]string{"memory.current": "5", "memory.peak": "7", "memory.max": "max\n"})
+
+	docker := &fakeDocker{
+		listed: []string{javaID, goID, oldID},
+		inspected: []inspected{
+			svc(javaID, "qits-agents", "OTEL_RESOURCE_ATTRIBUTES=service.version=2026.1219.1,deployment.environment.name=dev,service.instance.id=dev-qits-agents",
+				"registry.qits.example/qits/qits-agents:2026.1219.1@sha256:abc", true, false, time.Time{}),
+			svc(goID, "qits-githost-goservice", "", "registry.qits.example:5000/qits/qits-githost-goservice:2026.1219.2", true, false, time.Time{}),
+			// Exited two days ago: left alone.
+			svc(oldID, "qits-old", "", "qits/old:1", false, true, now.Add(-48*time.Hour)),
+		},
+	}
+	exp := &fakeExporter{}
+	s := &Sampler{Docker: docker, Exporter: exp, Root: root, Now: func() time.Time { return now }}
+	n, err := s.Tick(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("exported %d containers, want 2", n)
+	}
+	got := byService(exp)
+
+	java := got["qits-agents"]
+	if java == nil {
+		t.Fatal("qits-agents was not exported")
+	}
+	a := attrs(java)
+	want := map[string]string{
+		"service.name": "qits-agents", "service.version": "2026.1219.1", "deployment.environment.name": "dev",
+		"service.instance.id": "dev-qits-agents", "container.id": javaID, "container.name": "qits-agents.1.task",
+	}
+	for k, v := range want {
+		if a[k] != v {
+			t.Errorf("%s = %q, want %q", k, a[k], v)
+		}
+	}
+	for name, v := range map[string]int64{
+		"container.memory.usage": 104857600, "container.memory.peak": 209715200, "container.memory.limit": 268435456,
+		"container.memory.anon": 90000000, "container.memory.file": 10000000,
+	} {
+		if got, ok := gauge(t, java, name); !ok || got != v {
+			t.Errorf("%s = %d (%v), want %d", name, got, ok, v)
+		}
+	}
+	if ev := events(java); ev["max"] != 12 || ev["oom"] != 1 || ev["oom_kill"] != 0 || len(ev) != 3 {
+		t.Errorf("events = %v", ev)
+	}
+
+	goSvc := got["qits-githost-goservice"]
+	if goSvc == nil {
+		t.Fatal("qits-githost-goservice was not exported")
+	}
+	if v := attrs(goSvc)["service.version"]; v != "2026.1219.2" {
+		t.Errorf("version from the image tag = %q", v)
+	}
+	if _, ok := gauge(t, goSvc, "container.memory.limit"); ok {
+		t.Error("an unlimited container reported a limit")
+	}
+	if docker.calls[0] != "info --format" {
+		t.Errorf("the cgroup driver was not asked first: %v", docker.calls)
+	}
+}
+
+// An OOM-killed container's cgroup is gone by the next look: its last sample
+// is exported with oom_kill at least 1.
+func TestTickReportsTheKillOfAContainerThatDied(t *testing.T) {
+	root := t.TempDir()
+	cgroup(t, root, deadID, map[string]string{"memory.current": "250", "memory.peak": "256", "memory.max": "256",
+		"memory.events": "max 40\noom 2\noom_kill 0\n"})
+	running := svc(deadID, "qits-release", "", "qits/qits-release:1", true, false, time.Time{})
+	docker := &fakeDocker{listed: []string{deadID}, inspected: []inspected{running}}
+	exp := &fakeExporter{}
+	s := &Sampler{Docker: docker, Exporter: exp, Root: root, Now: func() time.Time { return now }}
+	if _, err := s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Killed: the cgroup went with it.
+	if err := os.RemoveAll(filepath.Join(root, "system.slice")); err != nil {
+		t.Fatal(err)
+	}
+	docker.inspected = []inspected{svc(deadID, "qits-release", "", "qits/qits-release:1", false, true, now.Add(-time.Minute))}
+	exp.got = nil
+	if n, err := s.Tick(context.Background()); err != nil || n != 1 {
+		t.Fatalf("Tick = %d, %v", n, err)
+	}
+	rm := exp.got[0]
+	if peak, _ := gauge(t, rm, "container.memory.peak"); peak != 256 {
+		t.Errorf("peak = %d, want the last read 256", peak)
+	}
+	if ev := events(rm); ev["oom_kill"] != 1 || ev["max"] != 40 {
+		t.Errorf("events = %v, want oom_kill 1 and max 40", ev)
+	}
+
+	// A container the sampler never saw run, that was not killed, is left alone.
+	docker.listed = []string{strayID}
+	docker.inspected = []inspected{svc(strayID, "qits-x", "", "qits/x:1", false, false, now.Add(-time.Minute))}
+	exp.got = nil
+	if n, _ := s.Tick(context.Background()); n != 0 {
+		t.Errorf("exported %d, want 0", n)
+	}
+	if len(s.known) != 1 {
+		t.Errorf("the gone container is still known: %v", s.known)
+	}
+}
+
+func TestInspectLeavesOutAContainerThatWent(t *testing.T) {
+	root := t.TempDir()
+	cgroup(t, root, javaID, map[string]string{"memory.current": "1", "memory.peak": "2"})
+	docker := &fakeDocker{
+		listed:    []string{javaID, goID},
+		inspected: []inspected{svc(javaID, "qits-agents", "", "qits/a:1", true, false, time.Time{})},
+		failBulk:  true,
+	}
+	exp := &fakeExporter{}
+	s := &Sampler{Docker: docker, Exporter: exp, Root: root, Now: func() time.Time { return now }}
+	if n, err := s.Tick(context.Background()); err != nil || n != 1 {
+		t.Fatalf("Tick = %d, %v", n, err)
+	}
+}
+
+func TestImageTag(t *testing.T) {
+	for in, want := range map[string]string{
+		"registry.qits.example/qits/a:2026.1219.1@sha256:abc": "2026.1219.1",
+		"registry:5000/qits/a":                               "",
+		"a:1":                                                "1",
+		"":                                                   "",
+	} {
+		if got := imageTag(in); got != want {
+			t.Errorf("imageTag(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
