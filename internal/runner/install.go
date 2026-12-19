@@ -114,10 +114,7 @@ func (a *Addresses) GithostURL() string       { return a.githostURL }
 func (a *Addresses) ArtifactsURL() string     { return a.artifactsURL }
 func (a *Addresses) Domain() string           { return a.domain }
 func (a *Addresses) MirrorHost() string {
-	if a.domain == "" {
-		return ""
-	}
-	return "mirror.qits." + a.domain
+	return a.registryHost
 }
 func (a *Addresses) MirrorURL() string {
 	if h := a.MirrorHost(); h != "" {

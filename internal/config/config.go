@@ -215,7 +215,7 @@ func FromEnv() Config {
 
 	glancesRepo := strings.TrimSpace(os.Getenv("QITS_SYSTEM_GLANCES_IMAGE_REPO"))
 	if glancesRepo == "" && domain != "" {
-		glancesRepo = fmt.Sprintf("mirror.qits.%s/hub/nicolargo/glances", domain)
+		glancesRepo = fmt.Sprintf("registry.qits.%s/hub/nicolargo/glances", domain)
 	}
 
 	originDomain := strings.TrimSpace(os.Getenv("QITS_SYSTEM_TERMINALS_ORIGIN_DOMAIN"))
