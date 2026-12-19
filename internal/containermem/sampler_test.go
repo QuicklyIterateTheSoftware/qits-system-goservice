@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,6 +90,7 @@ func svc(id, app, env, image string, running, oom bool, finished time.Time) insp
 
 func cgroup(t *testing.T, root, id string, files map[string]string) {
 	t.Helper()
+	tree(t, root)
 	dir := filepath.Join(root, "system.slice", "docker-"+id+".scope")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -97,6 +99,14 @@ func cgroup(t *testing.T, root, id string, files map[string]string) {
 		if err := os.WriteFile(filepath.Join(dir, n), []byte(c), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// tree makes root a cgroup v2 root.
+func tree(t *testing.T, root string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(root, "cgroup.controllers"), []byte("cpu memory pids\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -276,12 +286,56 @@ func TestInspectLeavesOutAContainerThatWent(t *testing.T) {
 func TestImageTag(t *testing.T) {
 	for in, want := range map[string]string{
 		"registry.qits.example/qits/a:2026.1219.1@sha256:abc": "2026.1219.1",
-		"registry:5000/qits/a":                               "",
-		"a:1":                                                "1",
-		"":                                                   "",
+		"registry:5000/qits/a":                                "",
+		"a:1":                                                 "1",
+		"":                                                    "",
 	} {
 		if got := imageTag(in); got != want {
 			t.Errorf("imageTag(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// Without the host's tree (the bind never reached the container) the sampler
+// asks docker nothing, says so once as one error, and resumes once the tree is
+// there.
+func TestTickWithoutTheHostTreeSaysSoOnce(t *testing.T) {
+	root := t.TempDir()
+	docker := &fakeDocker{
+		listed:    []string{javaID, goID},
+		inspected: []inspected{svc(javaID, "qits-agents", "", "qits/a:1", true, false, time.Time{}), svc(goID, "qits-b", "", "qits/b:1", true, false, time.Time{})},
+	}
+	exp := &fakeExporter{}
+	var logs strings.Builder
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	s := &Sampler{Docker: docker, Exporter: exp, Root: filepath.Join(root, "absent"), Now: func() time.Time { return now }, Log: log}
+	for range 3 {
+		if n, err := s.Tick(context.Background()); err != nil || n != 0 {
+			t.Fatalf("Tick = %d, %v", n, err)
+		}
+	}
+	if len(docker.calls) != 0 {
+		t.Errorf("docker was asked without a tree to read: %v", docker.calls)
+	}
+	if c := strings.Count(logs.String(), "no host cgroup tree"); c != 1 {
+		t.Errorf("said %d times, want once:\n%s", c, logs.String())
+	}
+	if strings.Contains(logs.String(), "no cgroup found for a service container") {
+		t.Errorf("blamed a container:\n%s", logs.String())
+	}
+
+	// An empty directory (a bind target with nothing behind it) is no tree either.
+	s.Root = root
+	if n, _ := s.Tick(context.Background()); n != 0 {
+		t.Errorf("exported %d from an empty root", n)
+	}
+
+	cgroup(t, root, javaID, map[string]string{"memory.current": "1", "memory.peak": "2"})
+	cgroup(t, root, goID, map[string]string{"memory.current": "3", "memory.peak": "4"})
+	if n, err := s.Tick(context.Background()); err != nil || n != 2 {
+		t.Fatalf("Tick with the tree = %d, %v", n, err)
+	}
+	if !strings.Contains(logs.String(), "host cgroup tree found") {
+		t.Errorf("the recovery was not said:\n%s", logs.String())
 	}
 }
