@@ -81,6 +81,10 @@ type Config struct {
 	TelemetryEnabled bool
 	TelemetryURL     string
 
+	// Every service container's memory, read from the host's cgroup tree (qits-3830).
+	ContainerMemoryInterval time.Duration
+	HostCgroup              string
+
 	// Local Docker & Glances terminals
 	DockerBinary           string
 	DockerTimeout          time.Duration
@@ -262,6 +266,9 @@ func FromEnv() Config {
 		ShutdownDelay:          envDuration("QITS_SHUTDOWN_DELAY", 0),
 		TelemetryEnabled:       envBool("QITS_TELEMETRY_ENABLED", true),
 		TelemetryURL:           telemetryURL,
+
+		ContainerMemoryInterval: envDuration("QITS_SYSTEM_CONTAINER_MEMORY_INTERVAL", time.Minute),
+		HostCgroup:              envOr("QITS_SYSTEM_HOST_CGROUP", "/qits/host-cgroup"),
 
 		DockerBinary:           envOr("QITS_SYSTEM_DOCKER_BINARY", "docker"),
 		DockerTimeout:          envDuration("QITS_SYSTEM_DOCKER_TIMEOUT", 10*time.Second),

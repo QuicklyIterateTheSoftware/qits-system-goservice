@@ -26,6 +26,7 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/tlsserve"
 	"qits.wohlben.eu/qits-system-goservice/internal/bus"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
+	"qits.wohlben.eu/qits-system-goservice/internal/containermem"
 	"qits.wohlben.eu/qits-system-goservice/internal/dockercli"
 	"qits.wohlben.eu/qits-system-goservice/internal/ingress"
 	"qits.wohlben.eu/qits-system-goservice/internal/peers"
@@ -234,6 +235,22 @@ func run(ctx context.Context) error {
 		_ = loginIssues.Sweep(c, time.Now().UTC(), registry.Connected)
 	})
 	startTicker(15*time.Second, func(_ context.Context) { termSessions.Reap(time.Now().UTC()) })
+
+	// Every service container's memory (qits-3830): read from the host's
+	// cgroup tree and exported as each service's own container.memory.*.
+	if cfg.TelemetryEnabled && cfg.ContainerMemoryInterval > 0 {
+		if exp, err := containermem.NewExporter(ctx, cfg.TelemetryURL, tokens); err == nil {
+			sampler := &containermem.Sampler{Docker: dcli, Exporter: exp, Root: cfg.HostCgroup, Log: log}
+			log.Info("sampling service container memory", "cgroup", cfg.HostCgroup, "interval", cfg.ContainerMemoryInterval)
+			startTicker(cfg.ContainerMemoryInterval, func(c context.Context) {
+				if _, err := sampler.Tick(c); err != nil {
+					log.Warn("container memory look failed", "error", err)
+				}
+			})
+		} else if !errors.Is(err, telemetry.ErrNoEndpoint) {
+			log.Warn("container memory export unavailable", "error", err)
+		}
+	}
 
 	// --- HTTP + Direct Ingress ---
 	var probes health.Registry

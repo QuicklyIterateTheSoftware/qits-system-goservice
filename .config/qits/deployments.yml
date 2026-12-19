@@ -21,6 +21,8 @@ update_order: stop-first
 
 memory: 256m
 
-binds: /var/run/docker.sock:/var/run/docker.sock
+# The host's cgroup tree, read-only, so the container memory sampler can read every
+# service container's cgroup (qits-3830, internal/containermem).
+binds: /var/run/docker.sock:/var/run/docker.sock, /sys/fs/cgroup:/qits/host-cgroup:ro
 
 resources: postgresql:db:qits_system, postgresql:eventstream:qits_system_eventstream, idp:client
