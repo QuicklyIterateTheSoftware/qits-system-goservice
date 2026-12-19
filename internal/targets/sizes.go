@@ -18,14 +18,14 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
-// SlotType matches SlotType.java in exact priority order (WORKSPACE, DESK, AGENT, RELEASE, IMAGE_BUILD).
+// SlotType matches SlotType.java in exact priority order (WORKSPACE, DESK, RELEASE, IMAGE_BUILD).
 // The CI type is removed (qits-4010): qits-ci is retired.
+// The AGENT type is removed (qits-4213): qits-agents is retired.
 type SlotType string
 
 const (
 	SlotWorkspace  SlotType = "WORKSPACE"
 	SlotDesk       SlotType = "DESK"
-	SlotAgent      SlotType = "AGENT"
 	SlotRelease    SlotType = "RELEASE"
 	SlotImageBuild SlotType = "IMAGE_BUILD"
 )
@@ -34,7 +34,6 @@ const (
 var AllSlotTypes = []SlotType{
 	SlotWorkspace,
 	SlotDesk,
-	SlotAgent,
 	SlotRelease,
 	SlotImageBuild,
 }
@@ -45,8 +44,6 @@ func ParseSlotType(s string) (SlotType, bool) {
 		return SlotWorkspace, true
 	case SlotDesk:
 		return SlotDesk, true
-	case SlotAgent:
-		return SlotAgent, true
 	case SlotRelease:
 		return SlotRelease, true
 	case SlotImageBuild:
@@ -65,7 +62,7 @@ func (s SlotType) CountsSlots() bool {
 }
 
 func (s SlotType) NeedsSignIn() bool {
-	return s == SlotWorkspace || s == SlotDesk || s == SlotAgent
+	return s == SlotWorkspace || s == SlotDesk
 }
 
 // LeaseState matches LeaseState.java.
@@ -312,7 +309,7 @@ func RedactSpec(specBytes []byte) map[string]any {
 }
 
 // ResolveOwnerApp resolves the logical owner application name from JWT subject
-// (matching OwnerIdentity.java: strips leading "<env>-" prefix like "dev-qits-agents" -> "qits-agents").
+// (matching OwnerIdentity.java: strips leading "<env>-" prefix like "dev-qits-workspaces" -> "qits-workspaces").
 func ResolveOwnerApp(subject, env string) string {
 	s := strings.TrimSpace(subject)
 	if s == "" {

@@ -29,14 +29,14 @@ func TestNoCIOlderCallersCiMembersAreIgnored(t *testing.T) {
 		t.Errorf("maximums still name ci: %v", at(body, "maximums"))
 	}
 
-	status, body, _ = s.call(mtAgentBearer, "POST", "/system/api/leases",
-		`{"slotType":"AGENT","ownerRef":"old-run","builds":true,"spec":{"image":"`+mtAgentImage+`","user":"1000"}}`)
+	status, body, _ = s.call(mtWorkspaceBearer, "POST", "/system/api/leases",
+		`{"slotType":"WORKSPACE","ownerRef":"old-run","builds":true,"spec":{"image":"`+mtWorkspaceImage+`","user":"1000"}}`)
 	s.expect(status, 201, body)
 	if _, has := body["builds"]; has {
 		t.Errorf("the lease still answers builds: %v", body)
 	}
 
-	status, body, _ = s.call(mtAgentBearer, "POST", "/system/api/leases",
-		`{"slotType":"CI","ownerRef":"ci-run","spec":{"image":"`+mtAgentImage+`","user":"1000"}}`)
+	status, body, _ = s.call(mtWorkspaceBearer, "POST", "/system/api/leases",
+		`{"slotType":"CI","ownerRef":"ci-run","spec":{"image":"`+mtWorkspaceImage+`","user":"1000"}}`)
 	s.expect(status, 400, body)
 }

@@ -69,7 +69,7 @@ func TestAdoptFlywaySystemAndEventstreamSchemas(t *testing.T) {
 		t.Fatalf("insert existing target: %v", err)
 	}
 
-	// Apply must adopt V0001 and run V0002 through V0006 without losing the existing target row.
+	// Apply must adopt V0001 and run V0002 through latest without losing the existing target row.
 	n, err := migrations.Apply(ctx, pool)
 	if err != nil {
 		t.Fatalf("migrations.Apply on flyway db: %v", err)
@@ -204,5 +204,89 @@ func TestNoCISlotTypeClearsStoredCIState(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO lease (id, slot_type, owner_app, owner_ref, state, spec, requested_at)
 			VALUES ('44444444-4444-4444-8444-444444444444', 'CI', 'qits-ci', 'run-2', 'QUEUED', '{}'::jsonb, now())`); err == nil {
 		t.Error("a CI lease was stored after V0004")
+	}
+}
+
+// TestNoAgentSlotTypeClearsStoredAgentState is qits-4213: V0007 removes the AGENT slot type. A
+// database with AGENT leases (and their execs), an AGENT warm image and AGENT reservations and
+// maximums keeps everything else, and no AGENT lease can be stored again.
+func TestNoAgentSlotTypeClearsStoredAgentState(t *testing.T) {
+	ctx := context.Background()
+	pool := openEmptyDB(t, "no_agent")
+	migs, err := db.Load(migrations.FS)
+	if err != nil {
+		t.Fatalf("load migrations: %v", err)
+	}
+	// Apply V0001..V0006 so the database sits right before V0007.
+	for i := 0; i < 6; i++ {
+		if _, err := pool.Exec(ctx, migs[i].SQL); err != nil {
+			t.Fatalf("seed %s: %v", migs[i].Name, err)
+		}
+	}
+	const (
+		target     = "d2616b57-95a8-4e1b-865f-c10d8225ce5d"
+		agentLease = "11111111-1111-4111-8111-111111111112"
+		agentExec  = "22222222-2222-4222-8222-222222222223"
+		workspace  = "33333333-3333-4333-8333-333333333334"
+	)
+	for _, stmt := range []string{
+		`INSERT INTO target (id, name, created_at, reserved_agent, max_agent, reserved_workspace, max_workspace, reserved_desk, max_desk)
+			VALUES ('` + target + `', 'lab', now(), 2, 3, 1, 2, 1, 4)`,
+		`INSERT INTO lease (id, slot_type, owner_app, owner_ref, target_id, state, spec, requested_at)
+			VALUES ('` + agentLease + `', 'AGENT', 'qits-agents', 'agent-1', '` + target + `', 'RUNNING', '{}'::jsonb, now())`,
+		`INSERT INTO lease_exec (id, lease_id, argv, env_keys, secret_env, state, created_at)
+			VALUES ('` + agentExec + `', '` + agentLease + `', '[]'::jsonb, '[]'::jsonb, false, 'RUNNING', now())`,
+		`INSERT INTO lease (id, slot_type, owner_app, owner_ref, target_id, state, spec, requested_at)
+			VALUES ('` + workspace + `', 'WORKSPACE', 'qits-workspaces-goservice', '17', '` + target + `', 'RUNNING', '{}'::jsonb, now())`,
+		`INSERT INTO warm_image (slot_type, package_name, version, image, updated_at)
+			VALUES ('AGENT', 'qits/agent', '1', 'registry/qits/agent:1', now()),
+			       ('WORKSPACE', 'qits/qits-workspace', '1', 'registry/qits/qits-workspace:1', now())`,
+	} {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("seed: %v\n%s", err, stmt)
+		}
+	}
+
+	if _, err := pool.Exec(ctx, migs[6].SQL); err != nil {
+		t.Fatalf("apply %s: %v", migs[6].Name, err)
+	}
+
+	count := func(query string) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, query).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		return n
+	}
+	if n := count(`SELECT count(*) FROM lease WHERE slot_type = 'AGENT'`); n != 0 {
+		t.Errorf("AGENT leases left: %d", n)
+	}
+	if n := count(`SELECT count(*) FROM lease_exec WHERE id = '` + agentExec + `'`); n != 0 {
+		t.Errorf("AGENT lease execs left: %d", n)
+	}
+	if n := count(`SELECT count(*) FROM lease WHERE id = '` + workspace + `'`); n != 1 {
+		t.Errorf("workspace leases left: %d, want 1", n)
+	}
+	if n := count(`SELECT count(*) FROM warm_image WHERE slot_type = 'AGENT'`); n != 0 {
+		t.Errorf("AGENT warm images left: %d", n)
+	}
+	if n := count(`SELECT count(*) FROM warm_image WHERE slot_type = 'WORKSPACE'`); n != 1 {
+		t.Errorf("workspace warm images left: %d, want 1", n)
+	}
+	if n := count(`SELECT count(*) FROM information_schema.columns
+			WHERE table_name = 'target' AND column_name IN ('reserved_agent', 'max_agent')`); n != 0 {
+		t.Errorf("AGENT columns left: %d", n)
+	}
+	if n := count(`SELECT reserved_workspace + coalesce(max_workspace, 0) + reserved_desk + coalesce(max_desk, 0) FROM target WHERE id = '` + target + `'`); n != 8 {
+		t.Errorf("workspace+desk reservation + maximum = %d, want 8", n)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO lease (id, slot_type, owner_app, owner_ref, state, spec, requested_at)
+			VALUES ('44444444-4444-4444-8444-444444444445', 'AGENT', 'qits-agents', 'agent-2', 'QUEUED', '{}'::jsonb, now())`); err == nil {
+		t.Error("an AGENT lease was stored after V0007")
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO warm_image (slot_type, package_name, version, image, updated_at)
+			VALUES ('AGENT', 'qits/agent', '2', 'registry/qits/agent:2', now())`); err == nil {
+		t.Error("an AGENT warm image was stored after V0007")
 	}
 }

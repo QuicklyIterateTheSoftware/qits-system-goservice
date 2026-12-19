@@ -111,7 +111,7 @@ func (li *LoginIssues) Sweep(ctx context.Context, now time.Time, connected func(
 func targetNeedsLogin(t store.Target) bool {
 	res := targetReservations(t)
 	maxm := targetMaximums(t)
-	for _, st := range []SlotType{SlotWorkspace, SlotDesk, SlotAgent} {
+	for _, st := range []SlotType{SlotWorkspace, SlotDesk} {
 		if CanEverRun(int(t.SlotsTotal), res, maxm, st) {
 			return true
 		}

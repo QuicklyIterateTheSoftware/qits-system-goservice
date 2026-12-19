@@ -143,7 +143,6 @@ erDiagram
     text maintenance_set_by
     timestamptz maintenance_starts_at
     timestamptz maintenance_until
-    integer max_agent
     integer max_desk
     integer max_release_memory
     integer max_workspace
@@ -168,7 +167,6 @@ erDiagram
     timestamptz registered_at
     text registration_token_id
     text registration_token_subject
-    integer reserved_agent "not null"
     integer reserved_desk "not null"
     integer reserved_workspace "not null"
     text runner_version

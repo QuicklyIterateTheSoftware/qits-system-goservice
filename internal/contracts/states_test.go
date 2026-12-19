@@ -28,14 +28,13 @@ const (
 
 	gmTargetID          = "00000000-0000-4000-8000-000000000001"
 	gmLeaseID           = "00000000-0000-4000-8000-000000000002"
-	// gmAgentLeaseID was qits-ci's CI lease before qits-4010: the same id, state and shape (no work key).
-	gmAgentLeaseID      = "00000000-0000-4000-8000-000000000003"
+	// gmDeskLeaseID was qits-ci's CI lease before qits-4010 and qits-agents's AGENT lease before qits-4213.
+	gmDeskLeaseID       = "00000000-0000-4000-8000-000000000003"
 	gmWorkspaceLeaseID  = "00000000-0000-4000-8000-000000000004"
 	gmQueuedReleaseID   = "00000000-0000-4000-8000-000000000005"
 	gmExecID            = "00000000-0000-4000-8000-000000000006"
 	gmEarlierExecID     = "00000000-0000-4000-8000-000000000007"
 	gmProjectID         = "00000000-0000-4000-8000-000000000010"
-	gmAgentID           = "00000000-0000-4000-8000-000000000011"
 	gmSizingLeaseID     = "00000000-0000-4000-8000-0000000000c1"
 
 	gmLeaseContainer         = "qits-system-runner-lease-" + gmLeaseID + "-00000000"
@@ -51,12 +50,10 @@ const (
 	gmNetworkAccessBearer = "Bearer qits_tok_contract-qits-network-access"
 	gmWorkspacesBearer    = "Bearer qits_tok_contract-qits-workspaces"
 	gmProjectsBearer      = "Bearer qits_tok_contract-qits-projects"
-	gmAgentsBearer        = "Bearer qits_tok_contract-qits-agents"
 	gmReleaseBearer       = "Bearer qits_tok_contract-qits-release"
 
 	gmWorkspaceImage = "registry.qits.wohlben.eu/qits/workspace:2026.1"
 	gmDeskImage      = "registry.qits.wohlben.eu/qits/project-agent:2026.1"
-	gmAgentImage     = "registry.qits.wohlben.eu/qits/agent:2026.1"
 	gmReleaseImage   = "registry.qits.wohlben.eu/qits/build-images/maven:2026.1"
 	gmWarmVersion    = "2026.1"
 
@@ -87,7 +84,6 @@ type gmTenant struct {
 var (
 	tenantWorkspaces = gmTenant{"qits-workspaces-goservice", "dev-qits-workspaces-goservice", gmWorkspacesBearer, "WORKSPACE", gmWorkspaceImage, "17", "ws-17"}
 	tenantProjects   = gmTenant{"qits-projects", "dev-qits-projects", gmProjectsBearer, "DESK", gmDeskImage, gmProjectID, "desk-" + gmProjectID}
-	tenantAgents     = gmTenant{"qits-agents", "dev-qits-agents", gmAgentsBearer, "AGENT", gmAgentImage, gmAgentID, "agent-" + gmAgentID}
 	tenantReleases   = gmTenant{"qits-release", "dev-qits-release", gmReleaseBearer, "RELEASE", gmReleaseImage, "rr-1-build", "rel-rr-1"}
 )
 
@@ -159,14 +155,7 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"a queued desk lease":       func() map[string]string { return p.tenantLease(tenantProjects, "QUEUED") },
 		"a running desk lease":      func() map[string]string { return p.tenantLease(tenantProjects, "RUNNING") },
 		"an unused desk work volume": func() map[string]string { return p.tenantLease(tenantProjects, "ENDED") },
-		"a queued agent lease":      func() map[string]string { return p.tenantLease(tenantAgents, "QUEUED") },
-		"a running agent lease":     func() map[string]string { return p.tenantLease(tenantAgents, "RUNNING") },
-		"an unused agent work volume": func() map[string]string {
-			m := p.tenantLease(tenantAgents, "ENDED")
-			m["ownerApp"] = tenantAgents.app
-			return m
-		},
-		"a queued release lease": func() map[string]string { return p.tenantLease(tenantReleases, "QUEUED") },
+		"a queued release lease":     func() map[string]string { return p.tenantLease(tenantReleases, "QUEUED") },
 		"a running release lease": func() map[string]string {
 			m := p.tenantLease(tenantReleases, "RUNNING")
 			p.runner.OnExec(execAnswer)
@@ -632,7 +621,7 @@ func (p *providerStates) aTargetWithAMaintenanceSchedule() map[string]string {
 func (p *providerStates) aConnectedTargetWithLeases() map[string]string {
 	p.aDeclaredTarget()
 	p.connectRunner(6)
-	p.seedRunningLease(gmAgentLeaseID, tenantAgents.slotType, tenantAgents.app, tenantAgents.ownerRef, "", tenantAgents.image, "1000")
+	p.seedRunningLease(gmDeskLeaseID, tenantProjects.slotType, tenantProjects.app, tenantProjects.ownerRef, tenantProjects.workKey, tenantProjects.image, "1000")
 	p.seedRunningLease(gmWorkspaceLeaseID, tenantWorkspaces.slotType, tenantWorkspaces.app, gmListedWorkspaceRef, tenantWorkspaces.workKey, tenantWorkspaces.image, "1000")
 	return map[string]string{"targetId": gmTargetID}
 }

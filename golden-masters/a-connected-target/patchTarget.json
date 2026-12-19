@@ -11,18 +11,15 @@
   },
   "reservations": {
     "workspace": 0,
-    "desk": 0,
-    "agent": 0
+    "desk": 0
   },
   "maximums": {
     "workspace": null,
-    "desk": null,
-    "agent": null
+    "desk": null
   },
   "used": {
     "workspace": 0,
-    "desk": 0,
-    "agent": 0
+    "desk": 0
   },
   "login": {
     "claude": "UNKNOWN",

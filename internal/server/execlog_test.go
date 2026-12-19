@@ -29,7 +29,7 @@ func TestExecLogReadRefusalsMatchJava(t *testing.T) {
 	}
 	read := func(path string, wantStatus int, wantCode string) map[string]any {
 		t.Helper()
-		status, body, _ := s.call(mtAgentBearer, "GET", path, "")
+		status, body, _ := s.call(mtWorkspaceBearer, "GET", path, "")
 		if status != wantStatus || body["code"] != wantCode {
 			t.Fatalf("GET %s = %d %v, want %d %s", path, status, body, wantStatus, wantCode)
 		}

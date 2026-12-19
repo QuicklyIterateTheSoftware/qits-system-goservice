@@ -184,8 +184,7 @@ components:
       properties:
         slotType:
           type: string
-          description: "WORKSPACE, DESK, AGENT, RELEASE or IMAGE_BUILD; must be the\
-            \ caller's"
+          description: "WORKSPACE, DESK, RELEASE or IMAGE_BUILD; must be the caller's"
         ownerRef:
           type: string
           description: "The owner's own key for the work (a run id, a row id)"
@@ -193,7 +192,7 @@ components:
           $ref: "#/components/schemas/UUID"
         workKey:
           type: string
-          description: "ws-<rowId>, desk-<deskId>, agent-<agentId>, or rel-<request>:\
+          description: "ws-<rowId>, desk-<deskId>, or rel-<request>:\
             \ the work volume, kept between leases. Required on a RELEASE lease, and\
             \ there it must start with rel- (qits-3408)"
         priority:
@@ -905,9 +904,6 @@ components:
             desk:
               type: integer
               format: int32
-            agent:
-              type: integer
-              format: int32
           description: "The most leases per type the target runs at once, 0..1024\
             \ and at least that type's reservation; absent members leave theirs, an\
             \ explicit null clears one (no ceiling). 0 is a ceiling: that type never\
@@ -1186,15 +1182,11 @@ components:
         desk:
           type: integer
           format: int32
-        agent:
-          type: integer
-          format: int32
     SlotType:
       type: string
       enum:
       - WORKSPACE
       - DESK
-      - AGENT
       - RELEASE
       - IMAGE_BUILD
     StartExecRequest:
@@ -4795,7 +4787,7 @@ paths:
         \ (qits:admin, qits:admin-agent, qits:desk-admin)"
       operationId: listWorkVolumes
       parameters:
-      - description: "Only this owner's volumes (qits-workspaces, qits-projects, qits-agents)"
+      - description: "Only this owner's volumes (qits-workspaces, qits-projects)"
         name: ownerApp
         in: query
         schema:

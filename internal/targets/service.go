@@ -252,12 +252,11 @@ func isUniqueViolation(err error) bool {
 
 // --- Targets CRUD & Configuration ---
 
-// ReservationsInput is a target's reservations as a caller sends them. A ci member from an older
-// CLI is ignored (qits-4010: the CI slot type is removed).
+// ReservationsInput is a target's reservations as a caller sends them. A ci or agent member from an
+// older CLI is ignored (qits-4010: CI removed; qits-4213: AGENT removed).
 type ReservationsInput struct {
 	Workspace *int `json:"workspace"`
 	Desk      *int `json:"desk"`
-	Agent     *int `json:"agent"`
 }
 
 type CreateTargetInput struct {
@@ -372,7 +371,7 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (Targe
 		slotsSetting = &v
 	}
 	slotsTotal := int32(EffectiveSlots(slotsSetting, nil, nil))
-	ws, dk, ag := reservationsOrZero(in.Reservations)
+	ws, dk := reservationsOrZero(in.Reservations)
 	reason := AwaitingFirstHealthCheck
 
 	var created store.Target
@@ -385,7 +384,6 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (Targe
 			SlotsTotal:               slotsTotal,
 			ReservedWorkspace:        int32(ws),
 			ReservedDesk:             int32(dk),
-			ReservedAgent:            int32(ag),
 			SlotsSetting:             slotsSetting,
 			RegistrationTokenID:      &issued.TokenID,
 			RegistrationTokenSubject: &issued.Subject,
@@ -544,9 +542,6 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 			if in.Reservations.Desk != nil {
 				t.ReservedDesk = int32(*in.Reservations.Desk)
 			}
-			if in.Reservations.Agent != nil {
-				t.ReservedAgent = int32(*in.Reservations.Agent)
-			}
 		}
 		if in.HasMaximums {
 			if v, ok := in.Maximums[SlotWorkspace]; ok {
@@ -554,9 +549,6 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 			}
 			if v, ok := in.Maximums[SlotDesk]; ok {
 				t.MaxDesk = intPtrToInt32Ptr(v)
-			}
-			if v, ok := in.Maximums[SlotAgent]; ok {
-				t.MaxAgent = intPtrToInt32Ptr(v)
 			}
 		}
 		if in.HasNodeMemoryReserve {
@@ -1317,7 +1309,7 @@ func validateReservations(r *ReservationsInput) (int, error) {
 		return 0, nil
 	}
 	sum := 0
-	for _, v := range []*int{r.Workspace, r.Desk, r.Agent} {
+	for _, v := range []*int{r.Workspace, r.Desk} {
 		if v != nil {
 			if *v < 0 || *v > SlotsMax {
 				return 0, syserr.BadRequest(fmt.Sprintf("A reservation is between 0 and %d, not %d", SlotsMax, *v))
@@ -1328,18 +1320,15 @@ func validateReservations(r *ReservationsInput) (int, error) {
 	return sum, nil
 }
 
-func reservationsOrZero(r *ReservationsInput) (ws, dk, ag int) {
+func reservationsOrZero(r *ReservationsInput) (ws, dk int) {
 	if r == nil {
-		return 0, 0, 0
+		return 0, 0
 	}
 	if r.Workspace != nil {
 		ws = *r.Workspace
 	}
 	if r.Desk != nil {
 		dk = *r.Desk
-	}
-	if r.Agent != nil {
-		ag = *r.Agent
 	}
 	return
 }
@@ -1415,10 +1404,8 @@ func targetToUpdateParams(t store.Target) store.UpdateTargetParams {
 		SlotsTotal:                         t.SlotsTotal,
 		ReservedWorkspace:                  t.ReservedWorkspace,
 		ReservedDesk:                       t.ReservedDesk,
-		ReservedAgent:                      t.ReservedAgent,
 		MaxWorkspace:                       t.MaxWorkspace,
 		MaxDesk:                            t.MaxDesk,
-		MaxAgent:                           t.MaxAgent,
 		SlotsReported:                      t.SlotsReported,
 		SlotsSetting:                       t.SlotsSetting,
 		SlotsByMemory:                      t.SlotsByMemory,
@@ -1471,7 +1458,7 @@ func (s *Service) capacityBeforeReleaseOf(t store.Target, globalReserve int64) *
 func (s *Service) probeImage() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	for _, st := range []SlotType{SlotWorkspace, SlotDesk, SlotAgent} {
+	for _, st := range []SlotType{SlotWorkspace, SlotDesk} {
 		if img, err := s.q.NewestImageBySlotType(ctx, string(st)); err == nil && img != "" {
 			return img
 		}

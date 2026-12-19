@@ -107,11 +107,17 @@ func TestSlotsByMemoryChargesNoBuilder(t *testing.T) {
 	}
 }
 
-func TestParseSlotTypeRefusesCI(t *testing.T) {
+func TestParseSlotTypeRefusesCIAndAgent(t *testing.T) {
 	if _, ok := targets.ParseSlotType("CI"); ok {
 		t.Fatal("CI is no slot type any more (qits-4010)")
 	}
 	if _, ok := targets.ParseSlotType("ci"); ok {
 		t.Fatal("ci is no slot type any more (qits-4010)")
+	}
+	if _, ok := targets.ParseSlotType("AGENT"); ok {
+		t.Fatal("AGENT is no slot type any more (qits-4213)")
+	}
+	if _, ok := targets.ParseSlotType("agent"); ok {
+		t.Fatal("agent is no slot type any more (qits-4213)")
 	}
 }

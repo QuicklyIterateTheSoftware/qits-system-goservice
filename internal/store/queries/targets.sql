@@ -1,20 +1,20 @@
 -- name: CreateTarget :one
 insert into target (
     id, name, description, slots_total,
-    reserved_workspace, reserved_desk, reserved_agent,
-    max_workspace, max_desk, max_agent,
+    reserved_workspace, reserved_desk,
+    max_workspace, max_desk,
     slots_reported, slots_setting, slots_by_memory,
     registration_token_id, registration_token_subject,
     quarantined_at, quarantine_reason,
     created_at, causation_id
 ) values (
     $1, $2, $3, $4,
-    $5, $6, $7,
-    $8, $9, $10,
-    $11, $12, $13,
+    $5, $6,
+    $7, $8,
+    $9, $10, $11,
+    $12, $13,
     $14, $15,
-    $16, $17,
-    $18, $19
+    $16, $17
 ) returning *;
 
 -- name: GetTarget :one
@@ -38,26 +38,24 @@ update target set
     slots_total = $3,
     reserved_workspace = $4,
     reserved_desk = $5,
-    reserved_agent = $6,
-    max_workspace = $7,
-    max_desk = $8,
-    max_agent = $9,
-    slots_reported = $10,
-    slots_setting = $11,
-    slots_by_memory = $12,
-    node_memory_reserve_bytes = $13,
-    git_mirror = $14,
-    artifacts_mirror = $15,
-    image_mirror = $16,
-    node_mirror_client_id = $17,
-    node_mirror_client_secret = $18,
-    node_mirror_git_reset_generation = $19,
-    node_mirror_git_reset_at = $20,
-    node_mirror_artifacts_reset_generation = $21,
-    node_mirror_artifacts_reset_at = $22,
-    node_mirror_images_reset_generation = $23,
-    node_mirror_images_reset_at = $24,
-    max_release_memory = $25
+    max_workspace = $6,
+    max_desk = $7,
+    slots_reported = $8,
+    slots_setting = $9,
+    slots_by_memory = $10,
+    node_memory_reserve_bytes = $11,
+    git_mirror = $12,
+    artifacts_mirror = $13,
+    image_mirror = $14,
+    node_mirror_client_id = $15,
+    node_mirror_client_secret = $16,
+    node_mirror_git_reset_generation = $17,
+    node_mirror_git_reset_at = $18,
+    node_mirror_artifacts_reset_generation = $19,
+    node_mirror_artifacts_reset_at = $20,
+    node_mirror_images_reset_generation = $21,
+    node_mirror_images_reset_at = $22,
+    max_release_memory = $23
 where id = $1
 returning *;
 

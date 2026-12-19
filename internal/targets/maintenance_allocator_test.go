@@ -60,7 +60,7 @@ func TestMaintenanceATargetInMaintenanceIsNotAvailable(t *testing.T) {
 }
 
 func TestMaintenanceItGrantsNoLeaseOfAnyType(t *testing.T) {
-	for _, slotType := range []SlotType{SlotWorkspace, SlotDesk, SlotAgent} {
+	for _, slotType := range []SlotType{SlotWorkspace, SlotDesk} {
 		d := maAllocate([]TargetSlots{maProofInMaintenance()}, maLease(slotType, ""))
 		if d.Granted() {
 			t.Errorf("%s granted", slotType)

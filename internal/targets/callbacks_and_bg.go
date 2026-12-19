@@ -125,13 +125,11 @@ func (s *Service) sendAckTo(ctx context.Context, t store.Target, sess *runner.Se
 	slotImages := map[string]any{
 		"workspace": "",
 		"desk":      "",
-		"agent":     "",
 		"release":   "",
 	}
 	if regHost != "" {
 		slotImages["workspace"] = regHost + "/qits/workspace"
 		slotImages["desk"] = regHost + "/qits/project-agent"
-		slotImages["agent"] = regHost + "/qits/agent"
 		slotImages["release"] = regHost + "/qits/build-images"
 	}
 	ext := map[string]any{

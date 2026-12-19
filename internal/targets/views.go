@@ -15,19 +15,17 @@ import (
 type SlotCounts struct {
 	Workspace *int `json:"workspace"`
 	Desk      *int `json:"desk"`
-	Agent     *int `json:"agent"`
 }
 
 func slotCountsOf(m map[SlotType]int) SlotCounts {
-	ws, dk, ag := m[SlotWorkspace], m[SlotDesk], m[SlotAgent]
-	return SlotCounts{Workspace: &ws, Desk: &dk, Agent: &ag}
+	ws, dk := m[SlotWorkspace], m[SlotDesk]
+	return SlotCounts{Workspace: &ws, Desk: &dk}
 }
 
 func slotCountsNullable(m map[SlotType]*int) SlotCounts {
 	return SlotCounts{
 		Workspace: m[SlotWorkspace],
 		Desk:      m[SlotDesk],
-		Agent:     m[SlotAgent],
 	}
 }
 
@@ -566,7 +564,6 @@ func targetReservations(t store.Target) map[SlotType]int {
 	return map[SlotType]int{
 		SlotWorkspace: int(t.ReservedWorkspace),
 		SlotDesk:      int(t.ReservedDesk),
-		SlotAgent:     int(t.ReservedAgent),
 	}
 }
 
@@ -579,10 +576,6 @@ func targetMaximums(t store.Target) map[SlotType]*int {
 	if t.MaxDesk != nil {
 		v := int(*t.MaxDesk)
 		m[SlotDesk] = &v
-	}
-	if t.MaxAgent != nil {
-		v := int(*t.MaxAgent)
-		m[SlotAgent] = &v
 	}
 	return m
 }
@@ -607,7 +600,7 @@ func targetQuarantined(t store.Target) bool {
 }
 
 func targetReservationsSum(t store.Target) int {
-	return int(t.ReservedWorkspace + t.ReservedDesk + t.ReservedAgent)
+	return int(t.ReservedWorkspace + t.ReservedDesk)
 }
 
 func loginOrUnknown(v *string) *string {

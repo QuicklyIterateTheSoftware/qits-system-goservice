@@ -122,10 +122,8 @@ type Target struct {
 	SlotsTotal                         int32
 	ReservedWorkspace                  int32
 	ReservedDesk                       int32
-	ReservedAgent                      int32
 	MaxWorkspace                       *int32
 	MaxDesk                            *int32
-	MaxAgent                           *int32
 	SlotsReported                      *int32
 	SlotsSetting                       *int32
 	SlotsByMemory                      *int32

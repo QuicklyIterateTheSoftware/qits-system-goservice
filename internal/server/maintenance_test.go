@@ -24,10 +24,10 @@ import (
 func TestMain(m *testing.M) { testkit.Main(m) }
 
 const (
-	mtAgentImage  = "registry.qits.wohlben.eu/qits/agent:2026.1"
-	mtAgentBearer = "Bearer qits_tok_maintenance-qits-agents"
-	mtRelBearer   = "Bearer qits_tok_maintenance-qits-release"
-	mtRunnerToken = "Bearer qits_tok_maintenance-runner-lab"
+	mtWorkspaceImage  = "registry.qits.wohlben.eu/qits/workspace:2026.1"
+	mtWorkspaceBearer = "Bearer qits_tok_maintenance-qits-workspaces"
+	mtRelBearer       = "Bearer qits_tok_maintenance-qits-release"
+	mtRunnerToken     = "Bearer qits_tok_maintenance-runner-lab"
 )
 
 // recordingOutbox keeps what the service publishes.
@@ -99,7 +99,7 @@ func connectedLab(t *testing.T) *maintenanceSuite {
 	}
 	s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeAck })
 	s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeEstate })
-	env.Idp.GrantBearer(mtAgentBearer, "dev-qits-agents", "qits:system")
+	env.Idp.GrantBearer(mtWorkspaceBearer, "dev-qits-workspaces-goservice", "qits:system")
 	return s
 }
 
@@ -175,10 +175,10 @@ func (s *maintenanceSuite) want(body map[string]any, path string, want any) {
 	}
 }
 
-func (s *maintenanceSuite) agentLease(ownerRef string) string {
+func (s *maintenanceSuite) workspaceLease(ownerRef string) string {
 	s.t.Helper()
-	status, body, _ := s.call(mtAgentBearer, "POST", "/system/api/leases",
-		`{"slotType":"AGENT","ownerRef":"`+ownerRef+`","spec":{"image":"`+mtAgentImage+`","user":"1000"}}`)
+	status, body, _ := s.call(mtWorkspaceBearer, "POST", "/system/api/leases",
+		`{"slotType":"WORKSPACE","ownerRef":"`+ownerRef+`","spec":{"image":"`+mtWorkspaceImage+`","user":"1000"}}`)
 	s.expect(status, 201, body)
 	return body["id"].(string)
 }
@@ -188,7 +188,7 @@ func (s *maintenanceSuite) runningOnLab(ownerRef string) string {
 	id := ids.New().String()
 	now := time.Now().UTC()
 	s.sql(`insert into lease (id, slot_type, owner_app, owner_ref, target_id, state, spec, requested_at, granted_at, started_at)
-		values ($1, 'AGENT', 'qits-agents', $2, $3, 'RUNNING', '{}'::jsonb, $4, $4, $4)`, id, ownerRef, s.lab, now)
+		values ($1, 'WORKSPACE', 'qits-workspaces-goservice', $2, $3, 'RUNNING', '{}'::jsonb, $4, $4, $4)`, id, ownerRef, s.lab, now)
 	return id
 }
 
@@ -289,17 +289,17 @@ func TestMaintenanceATargetInMaintenanceTakesNoNewLeaseSaysWhyAndTakesThemAgainW
 		t.Errorf("started = %+v", ev)
 	}
 
-	queued := s.agentLease("run-1")
+	queued := s.workspaceLease("run-1")
 	s.pass()
 	state, detail := s.lease(queued)
 	if state != "QUEUED" {
 		t.Errorf("lease is %s", state)
 	}
-	if !strings.HasPrefix(detail, "no target has a free AGENT slot; target lab is in maintenance until ") ||
+	if !strings.HasPrefix(detail, "no target has a free WORKSPACE slot; target lab is in maintenance until ") ||
 		!strings.HasSuffix(detail, " (kernel upgrade)") {
 		t.Errorf("detail = %q", detail)
 	}
-	status, body, _ = s.call(s.alice, "GET", "/system/api/targets/capacity?slotType=AGENT", "")
+	status, body, _ = s.call(s.alice, "GET", "/system/api/targets/capacity?slotType=WORKSPACE", "")
 	s.expect(status, 200, body)
 	first := body["targets"].([]any)[0]
 	if at(first, "grantable") != float64(0) || !strings.Contains(fmt.Sprint(at(first, "detail")), "target lab is in maintenance until ") {
@@ -474,7 +474,7 @@ func TestMaintenanceAScheduleActiveNowHoldsTheTargetUntilItIsRemoved(t *testing.
 		t.Errorf("an agent lists %d: %v", status, list)
 	}
 
-	queued := s.agentLease("run-1")
+	queued := s.workspaceLease("run-1")
 	s.pass()
 	if _, detail := s.lease(queued); !strings.Contains(detail, "target lab is in maintenance until ") {
 		t.Errorf("detail = %q", detail)
