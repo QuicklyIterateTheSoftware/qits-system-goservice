@@ -621,7 +621,7 @@ func (p *providerStates) aTargetWithAMaintenanceSchedule() map[string]string {
 func (p *providerStates) aConnectedTargetWithLeases() map[string]string {
 	p.aDeclaredTarget()
 	p.connectRunner(6)
-	p.seedRunningLease(gmDeskLeaseID, tenantProjects.slotType, tenantProjects.app, tenantProjects.ownerRef, tenantProjects.workKey, tenantProjects.image, "1000")
+	p.seedRunningLease(gmDeskLeaseID, tenantProjects.slotType, tenantProjects.app, tenantProjects.ownerRef, "", tenantProjects.image, "1000")
 	p.seedRunningLease(gmWorkspaceLeaseID, tenantWorkspaces.slotType, tenantWorkspaces.app, gmListedWorkspaceRef, tenantWorkspaces.workKey, tenantWorkspaces.image, "1000")
 	return map[string]string{"targetId": gmTargetID}
 }
