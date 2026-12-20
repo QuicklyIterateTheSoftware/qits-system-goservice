@@ -243,6 +243,13 @@ func TestHostCleanupAdmitsTheOrchestratorsCredential(t *testing.T) {
 	if status, body := s.rawCall(agent, "POST", "/system/api/targets/"+s.lab+"/docker/gc/images", `{"dryRun":true}`); status != 403 {
 		t.Errorf("qits:agent: status = %d, want 403; body = %s", status, body)
 	}
+	// qits-4263: the gc's "Disk usage before/after" steps read each target's disk use too.
+	if status, body := s.rawCall(orchestrator, "GET", "/system/api/targets/"+s.lab+"/docker/disk-usage", ""); status == 401 || status == 403 {
+		t.Errorf("qits:system on disk-usage: status = %d, want admitted; body = %s", status, body)
+	}
+	if status, body := s.rawCall(agent, "GET", "/system/api/targets/"+s.lab+"/docker/disk-usage", ""); status != 403 {
+		t.Errorf("qits:agent on disk-usage: status = %d, want 403; body = %s", status, body)
+	}
 }
 
 func TestHostCleanupScopeIsStoredShownAndSentInTheEstate(t *testing.T) {
