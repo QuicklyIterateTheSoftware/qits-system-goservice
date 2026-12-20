@@ -4085,6 +4085,7 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+        - qits:system
   /system/api/targets/{id}/docker/gc/build-cache:
     post:
       summary: "Prune the target's build cache (host cleanup, qits-4262)"

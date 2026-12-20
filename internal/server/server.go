@@ -177,7 +177,7 @@ func (s *Server) registerRoutesOn(m Mux) {
 	m.HandleFunc("DELETE /system/api/targets/{id}/docker/containers/{name}", s.withRoles(rolesOperator, s.handleTargetDockerContainerRemove))
 	m.HandleFunc("GET /system/api/targets/{id}/docker/volumes", s.withRoles(rolesOperator, s.handleTargetDockerVolumes))
 	m.HandleFunc("GET /system/api/targets/{id}/docker/volumes/{name}", s.withRoles(rolesOperator, s.handleTargetDockerInspectVolume))
-	m.HandleFunc("GET /system/api/targets/{id}/docker/disk-usage", s.withRoles(rolesOperator, s.handleTargetDockerDiskUsage))
+	m.HandleFunc("GET /system/api/targets/{id}/docker/disk-usage", s.withRoles(rolesOperatorSystem, s.handleTargetDockerDiskUsage))
 	m.HandleFunc("GET /system/api/targets/{id}/docker/volume-sizes", s.withRoles(rolesOperator, s.handleTargetDockerVolumeSizes))
 	m.HandleFunc("GET /system/api/targets/{id}/docker/audit", s.withRoles(rolesOperator, s.handleTargetDockerAudit))
 	// Host cleanup (qits-4262): the docker write doors' roles plus qits:system, qits-orchestrator's.
