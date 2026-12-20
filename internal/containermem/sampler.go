@@ -16,6 +16,7 @@
 //	deployment.environment.name  from OTEL_RESOURCE_ATTRIBUTES
 //	service.instance.id          from OTEL_RESOURCE_ATTRIBUTES
 //	container.id, container.name the container
+//	container.state              running or exited
 //
 //	container.memory.usage   memory.current
 //	container.memory.peak    memory.peak (high-water mark since the container started)
@@ -24,10 +25,23 @@
 //	container.memory.file    memory.stat file
 //	container.memory.events  memory.events max, oom, oom_kill (cumulative, by event)
 //
+// Every data point also carries container.state (running or exited), so an
+// exited container's points form series of their own: observability keys a
+// series by its point attributes, not its resource, and the latest point of a
+// service's running series is therefore never a retired container's
+// (qits-4290).
+//
 // A container that exited keeps the last sample read while it ran, and its
 // oom_kill is at least 1 when docker says it was OOM killed: its cgroup goes
-// with its processes, so the kill would otherwise never be read. It is
-// exported for a day after it finished, then left alone.
+// with its processes, so the kill would otherwise never be read. That final
+// sample is exported exitedExports times, so the kill reaches observability's
+// daily memory table even across a failed export or an observability restart
+// before its minute's flush, and then left alone. It is stamped with the time
+// the container finished (or its last reading, when later), never with the
+// current time, so it lands on the day the container exited: the table keeps
+// each counter's daily max, and a final sample re-stamped onto a later day
+// would read as a fresh kill there. A container that finished more than
+// exitedFor ago is never exported, whatever is left of its count.
 //
 // The host's tree must actually be there: Root has to be a cgroup v2 root
 // (it holds cgroup.controllers). When it is not, nothing can be located, so
@@ -63,8 +77,21 @@ import (
 // task: the deployed application's name, which is its service.name.
 const AppNameLabel = "qits.platform.deployments.app-name"
 
-// exitedFor is how long an exited container is still exported.
+// exitedFor is how long after it finished an exited container may still be
+// exported (while it has exports left).
 const exitedFor = 24 * time.Hour
+
+// exitedExports is how many times an exited container's final sample is
+// exported: one minute apart, enough for an export that fails, or an
+// observability restart before its once-a-minute flush of the daily table, to
+// be made up, few enough that a retired container does not linger.
+const exitedExports = 5
+
+// Container states, the container.state attribute.
+const (
+	StateRunning = "running"
+	StateExited  = "exited"
+)
 
 const scopeName = "qits-system-go/containermem"
 
@@ -97,9 +124,13 @@ type Sampler struct {
 }
 
 type container struct {
-	dir  string
-	last cgroupmem.Sample
-	read bool
+	dir    string
+	last   cgroupmem.Sample
+	lastAt time.Time // when last was read
+	read   bool
+	// exports is how many times the exited container's final sample was
+	// exported.
+	exports int
 }
 
 // inspected is the part of `docker inspect` the sampler reads.
@@ -189,14 +220,23 @@ func (s *Sampler) Tick(ctx context.Context) (int, error) {
 				k.dir = "" // gone or moved: locate again next look
 				continue
 			}
-			k.last, k.read = sample, true
-		} else {
+			k.last, k.lastAt, k.read = sample, at, true
+		}
+		stamp := at
+		if !c.State.Running {
 			finished, _ := time.Parse(time.RFC3339Nano, c.State.FinishedAt)
-			if finished.IsZero() || at.Sub(finished) > exitedFor {
+			if finished.IsZero() || at.Sub(finished) > exitedFor || k.exports >= exitedExports {
 				continue
 			}
 			if !k.read && !c.State.OOMKilled {
 				continue
+			}
+			stamp = finished
+			if k.read && k.lastAt.After(stamp) {
+				stamp = k.lastAt
+			}
+			if stamp.After(at) {
+				stamp = at
 			}
 		}
 		sample := k.last
@@ -211,10 +251,13 @@ func (s *Sampler) Tick(ctx context.Context) (int, error) {
 			ev["oom_kill"] = 1
 			sample.Events = ev
 		}
-		rm := resourceOf(c, sample, at)
+		rm := resourceOf(c, sample, stamp)
 		if err := s.Exporter.Export(ctx, rm); err != nil {
 			s.warnOnce("export", "container memory export failed", "error", err)
 			continue
+		}
+		if !c.State.Running {
+			k.exports++
 		}
 		exported++
 	}
@@ -297,6 +340,8 @@ func (s *Sampler) warnOnce(key, msg string, args ...any) {
 // resourceOf is the OTLP resource and metrics of one container's sample.
 func resourceOf(c inspected, sample cgroupmem.Sample, at time.Time) *metricdata.ResourceMetrics {
 	attrs := identity(c)
+	state := attribute.String("container.state", stateOf(c))
+	attrs = append(attrs, state)
 	started, _ := time.Parse(time.RFC3339Nano, c.State.StartedAt)
 	if started.IsZero() || started.After(at) {
 		started = at
@@ -308,7 +353,8 @@ func resourceOf(c inspected, sample cgroupmem.Sample, at time.Time) *metricdata.
 		}
 		metrics = append(metrics, metricdata.Metrics{
 			Name: name, Description: desc, Unit: "By",
-			Data: metricdata.Gauge[int64]{DataPoints: []metricdata.DataPoint[int64]{{Time: at, Value: *v}}},
+			Data: metricdata.Gauge[int64]{DataPoints: []metricdata.DataPoint[int64]{{
+				Attributes: attribute.NewSet(state), Time: at, Value: *v}}},
 		})
 	}
 	gauge("container.memory.usage", "Memory of the container's cgroup (memory.current).", sample.Current)
@@ -320,7 +366,7 @@ func resourceOf(c inspected, sample cgroupmem.Sample, at time.Time) *metricdata.
 	for _, e := range []string{"max", "oom", "oom_kill"} {
 		if v, ok := sample.Events[e]; ok {
 			events = append(events, metricdata.DataPoint[int64]{
-				Attributes: attribute.NewSet(attribute.String("event", e)),
+				Attributes: attribute.NewSet(attribute.String("event", e), state),
 				StartTime:  started, Time: at, Value: v,
 			})
 		}
@@ -336,6 +382,14 @@ func resourceOf(c inspected, sample cgroupmem.Sample, at time.Time) *metricdata.
 		Resource:     resource.NewSchemaless(attrs...),
 		ScopeMetrics: []metricdata.ScopeMetrics{{Scope: instrumentation.Scope{Name: scopeName}, Metrics: metrics}},
 	}
+}
+
+// stateOf is the container's container.state.
+func stateOf(c inspected) string {
+	if c.State.Running {
+		return StateRunning
+	}
+	return StateExited
 }
 
 // identity is the container's resource: the deployed service as it names

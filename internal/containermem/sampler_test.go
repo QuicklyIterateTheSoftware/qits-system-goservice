@@ -339,3 +339,200 @@ func TestTickWithoutTheHostTreeSaysSoOnce(t *testing.T) {
 		t.Errorf("the recovery was not said:\n%s", logs.String())
 	}
 }
+
+type failingExporter struct {
+	fail int
+	got  []*metricdata.ResourceMetrics
+}
+
+func (f *failingExporter) Export(_ context.Context, rm *metricdata.ResourceMetrics) error {
+	if f.fail > 0 {
+		f.fail--
+		return errors.New("observability is down")
+	}
+	f.got = append(f.got, rm)
+	return nil
+}
+
+// pointStates is the container.state of every data point of rm, by metric.
+func pointStates(rm *metricdata.ResourceMetrics) map[string][]string {
+	out := map[string][]string{}
+	for _, m := range rm.ScopeMetrics[0].Metrics {
+		var sets []attribute.Set
+		switch d := m.Data.(type) {
+		case metricdata.Gauge[int64]:
+			for _, dp := range d.DataPoints {
+				sets = append(sets, dp.Attributes)
+			}
+		case metricdata.Sum[int64]:
+			for _, dp := range d.DataPoints {
+				sets = append(sets, dp.Attributes)
+			}
+		}
+		for _, set := range sets {
+			v, _ := set.Value(attribute.Key("container.state"))
+			out[m.Name] = append(out[m.Name], v.AsString())
+		}
+	}
+	return out
+}
+
+func pointTime(rm *metricdata.ResourceMetrics) time.Time {
+	for _, m := range rm.ScopeMetrics[0].Metrics {
+		if g, ok := m.Data.(metricdata.Gauge[int64]); ok {
+			return g.DataPoints[0].Time
+		}
+		if s, ok := m.Data.(metricdata.Sum[int64]); ok {
+			return s.DataPoints[0].Time
+		}
+	}
+	return time.Time{}
+}
+
+// qits-4290 criterion 1: a retired container's final sample is exported a
+// bounded number of times, stamped when it finished, in series of its own,
+// so the running replacement's points are the service's latest.
+func TestARetiredContainerIsExportedABoundedNumberOfTimes(t *testing.T) {
+	root := t.TempDir()
+	cgroup(t, root, deadID, map[string]string{"memory.current": "252", "memory.peak": "256", "memory.max": "256"})
+	clock := now
+	docker := &fakeDocker{listed: []string{deadID},
+		inspected: []inspected{svc(deadID, "qits-artifacts-goservice", "", "qits/a:1", true, false, time.Time{})}}
+	exp := &fakeExporter{}
+	s := &Sampler{Docker: docker, Exporter: exp, Root: root, Now: func() time.Time { return clock }}
+	if _, err := s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	lastRead := clock
+
+	// Retired: the 512 MiB version replaces it.
+	finished := clock.Add(30 * time.Second)
+	cgroup(t, root, javaID, map[string]string{"memory.current": "35", "memory.peak": "40", "memory.max": "512"})
+	docker.listed = []string{deadID, javaID}
+	docker.inspected = []inspected{
+		svc(deadID, "qits-artifacts-goservice", "", "qits/a:1", false, false, finished),
+		svc(javaID, "qits-artifacts-goservice", "", "qits/a:2", true, false, time.Time{}),
+	}
+	dead := 0
+	for i := range 40 {
+		clock = clock.Add(time.Minute)
+		exp.got = nil
+		if _, err := s.Tick(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		for _, rm := range exp.got {
+			if attrs(rm)["container.id"] != deadID {
+				if at := pointTime(rm); !at.Equal(clock) {
+					t.Errorf("the running container is stamped %v, want %v", at, clock)
+				}
+				continue
+			}
+			dead++
+			if i >= exitedExports {
+				t.Errorf("look %d still exported the retired container", i+1)
+			}
+			if at := pointTime(rm); !at.Equal(finished) {
+				t.Errorf("the retired container is stamped %v, want when it finished %v (last read %v)", at, finished, lastRead)
+			}
+			if limit, _ := gauge(t, rm, "container.memory.limit"); limit != 256 {
+				t.Errorf("limit = %d, want the last read 256", limit)
+			}
+		}
+	}
+	if dead != exitedExports {
+		t.Errorf("the retired container was exported %d times, want %d", dead, exitedExports)
+	}
+}
+
+// qits-4290 criterion 2: an OOM kill just before exit still reaches the daily
+// table: the final sample carries oom_kill, its exports are made up when one
+// fails, and it is stamped on the day the container died even when the look
+// that exports it falls on the next day.
+func TestAKillJustBeforeExitReachesTheDayItHappened(t *testing.T) {
+	root := t.TempDir()
+	late := time.Date(2026, 12, 19, 23, 59, 0, 0, time.UTC)
+	clock := late
+	cgroup(t, root, deadID, map[string]string{"memory.current": "255", "memory.peak": "256", "memory.max": "256",
+		"memory.events": "max 40\noom 2\noom_kill 0\n"})
+	docker := &fakeDocker{listed: []string{deadID},
+		inspected: []inspected{svc(deadID, "qits-artifacts-goservice", "", "qits/a:1", true, false, time.Time{})}}
+	exp := &failingExporter{}
+	s := &Sampler{Docker: docker, Exporter: exp, Root: root, Now: func() time.Time { return clock }}
+	if _, err := s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Killed at 23:59:40; the cgroup goes with it, observability is down for
+	// the next two looks.
+	if err := os.RemoveAll(filepath.Join(root, "system.slice")); err != nil {
+		t.Fatal(err)
+	}
+	killed := late.Add(40 * time.Second)
+	docker.inspected = []inspected{svc(deadID, "qits-artifacts-goservice", "", "qits/a:1", false, true, killed)}
+	exp.got, exp.fail = nil, 2
+	for range exitedExports + 5 {
+		clock = clock.Add(time.Minute)
+		if _, err := s.Tick(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(exp.got) != exitedExports {
+		t.Fatalf("delivered %d exports of the final sample, want %d despite two failures", len(exp.got), exitedExports)
+	}
+	for _, rm := range exp.got {
+		if ev := events(rm); ev["oom_kill"] != 1 || ev["max"] != 40 {
+			t.Errorf("events = %v, want oom_kill 1 and max 40", ev)
+		}
+		if at := pointTime(rm); !at.Equal(killed) || at.Day() != 19 {
+			t.Errorf("stamped %v, want the kill's %v on 2026-12-19", at, killed)
+		}
+	}
+
+	// A container killed before the sampler first saw it run still reports the kill.
+	docker.listed = []string{strayID}
+	docker.inspected = []inspected{svc(strayID, "qits-x", "", "qits/x:1", false, true, clock.Add(-2*time.Minute))}
+	exp.got = nil
+	if n, _ := s.Tick(context.Background()); n != 1 || events(exp.got[0])["oom_kill"] != 1 {
+		t.Errorf("an unseen OOM-killed container: exported %d, %v", n, exp.got)
+	}
+}
+
+// qits-4290 criterion 3: every series says whether its container runs.
+func TestEverySeriesCarriesTheContainerState(t *testing.T) {
+	root := t.TempDir()
+	cgroup(t, root, javaID, map[string]string{"memory.current": "1", "memory.peak": "2", "memory.max": "3",
+		"memory.stat": "anon 1\nfile 1\n", "memory.events": "max 0\noom 0\noom_kill 0\n"})
+	cgroup(t, root, deadID, map[string]string{"memory.current": "1", "memory.peak": "2", "memory.max": "3",
+		"memory.stat": "anon 1\nfile 1\n", "memory.events": "max 0\noom 0\noom_kill 0\n"})
+	docker := &fakeDocker{listed: []string{javaID, deadID}, inspected: []inspected{
+		svc(javaID, "qits-a", "", "qits/a:2", true, false, time.Time{}),
+		svc(deadID, "qits-b", "", "qits/b:1", true, false, time.Time{}),
+	}}
+	exp := &fakeExporter{}
+	s := &Sampler{Docker: docker, Exporter: exp, Root: root, Now: func() time.Time { return now }}
+	if _, err := s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	docker.inspected[1] = svc(deadID, "qits-b", "", "qits/b:1", false, false, now.Add(-time.Second))
+	exp.got = nil
+	if n, err := s.Tick(context.Background()); err != nil || n != 2 {
+		t.Fatalf("Tick = %d, %v", n, err)
+	}
+	for svcName, want := range map[string]string{"qits-a": StateRunning, "qits-b": StateExited} {
+		rm := byService(exp)[svcName]
+		if got := attrs(rm)["container.state"]; got != want {
+			t.Errorf("%s resource container.state = %q, want %q", svcName, got, want)
+		}
+		states := pointStates(rm)
+		if len(states) != 6 {
+			t.Errorf("%s exported %d metrics, want 6: %v", svcName, len(states), states)
+		}
+		for name, ss := range states {
+			for _, st := range ss {
+				if st != want {
+					t.Errorf("%s %s point container.state = %q, want %q", svcName, name, st, want)
+				}
+			}
+		}
+	}
+}
