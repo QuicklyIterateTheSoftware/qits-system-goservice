@@ -484,7 +484,9 @@ func (s *Service) EstateOf(ctx context.Context, targetID string) (map[string]any
 	}
 
 	var warmImages []string
+	hostCleanup := protocol.HostCleanupOwn
 	if t, err := s.q.GetTarget(ctx, targetID); err == nil {
+		hostCleanup = HostCleanupOf(t)
 		if wis, werr := s.q.ListWarmImages(ctx); werr == nil {
 			res := targetReservations(t)
 			maxm := targetMaximums(t)
@@ -496,7 +498,7 @@ func (s *Service) EstateOf(ctx context.Context, targetID string) (map[string]any
 		}
 	}
 
-	return protocol.BuildEstate(entries, purges, warmImages, workVolumes), nil
+	return protocol.BuildEstate(entries, purges, warmImages, workVolumes, hostCleanup), nil
 }
 
 // --- Internal allocation state builders ---

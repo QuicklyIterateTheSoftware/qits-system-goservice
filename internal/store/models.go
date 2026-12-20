@@ -183,6 +183,7 @@ type Target struct {
 	MaintenanceSetAt                   *time.Time
 	MaintenanceLeasesEndedAt           *time.Time
 	MaintenanceAnnouncedAt             *time.Time
+	HostCleanup                        string
 }
 
 type TargetAudit struct {

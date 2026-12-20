@@ -142,6 +142,8 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"a target without an artifacts mirror": p.aDeclaredTarget,
 		"a target keeping an image mirror":    p.aTargetKeepingImageMirror,
 		"a target without an image mirror":    p.aDeclaredTarget,
+		"a target cleaning its whole node":    p.aTargetCleaningItsWholeNode,
+		"a target cleaning only its own resources": p.aDeclaredTarget,
 
 		"an unregistered runner": p.anUnregisteredRunner,
 		"a registered runner":    p.aRegisteredRunner,
@@ -322,6 +324,13 @@ func (p *providerStates) aTargetKeepingNodeMirror() map[string]string {
 func (p *providerStates) aTargetKeepingArtifactsMirror() map[string]string {
 	p.aDeclaredTarget()
 	p.execSQL(`update target set artifacts_mirror=true, node_mirror_client_id='contract-node-mirror-client', node_mirror_client_secret='contract-node-mirror-secret' where id=$1`, gmTargetID)
+	return map[string]string{"targetId": gmTargetID}
+}
+
+// aTargetCleaningItsWholeNode is a target whose runner may clean its whole node (qits-4262).
+func (p *providerStates) aTargetCleaningItsWholeNode() map[string]string {
+	p.aDeclaredTarget()
+	p.execSQL(`update target set host_cleanup='NODE' where id=$1`, gmTargetID)
 	return map[string]string{"targetId": gmTargetID}
 }
 
@@ -806,6 +815,13 @@ func dockerAnswer(req map[string]any) map[string]any {
 		return okResp(`{"types":[{"Type":"Images","TotalCount":"3","Active":"1","Size":"2.1GB","Reclaimable":"1.4GB (66%)"},{"Type":"Containers","TotalCount":"1","Active":"1","Size":"12kB","Reclaimable":"0B (0%)"},{"Type":"Local Volumes","TotalCount":"1","Active":"1","Size":"48MB","Reclaimable":"0B (0%)"},{"Type":"Build Cache","TotalCount":"0","Active":"0","Size":"0B","Reclaimable":"0B"}]}`)
 	case "VOLUME_SIZES":
 		return okResp(`{"volumes":[{"name":"` + gmLeaseVolume + `","ownedBy":"label","sizeBytes":48000000,"links":1}]}`)
+	// The host cleanup ops (qits-4262), as a runner on a scope OWN target reports them.
+	case "GC_IMAGES":
+		return okResp(`{"dryRun":true,"examined":3,"bytesReclaimed":0,"removed":[{"id":"sha256:5d0da3dc976460b72c77d94c8a1ad043720b0416bfc16c52c45d4847e53fadb6","tags":[],"sizeBytes":187000000,"reason":"DANGLING"}],"kept":[{"id":"sha256:9b1f6c3e2a4d5f7081a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708","tags":["` + gmWorkspaceImage + `"],"sizeBytes":2100000000,"reason":"IN_USE"},{"id":"sha256:0c7e2f9d8b6a5c4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e","tags":["registry.qits.wohlben.eu/qits/workspace:2025.1"],"sizeBytes":2000000000,"reason":"OUT_OF_SCOPE"}],"failed":[],"scope":"OWN","targetId":"` + gmTargetID + `"}`)
+	case "GC_VOLUMES":
+		return okResp(`{"dryRun":true,"examined":1,"removedByReason":{},"keptByReason":{"OUT_OF_SCOPE":1},"removed":[],"kept":[{"name":"` + gmLeaseVolume + `","reason":"OUT_OF_SCOPE"}],"failed":[],"scope":"OWN","targetId":"` + gmTargetID + `"}`)
+	case "GC_BUILD_CACHE":
+		return okResp(`{"dryRun":true,"host":{"reclaimedBytes":0,"detail":"dry run: would prune down to 10737418240 bytes","error":null},"builders":[],"scope":"OWN","targetId":"` + gmTargetID + `"}`)
 	default:
 		return notFound("op")
 	}

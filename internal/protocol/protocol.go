@@ -503,19 +503,57 @@ func BuildSignInCancel(signInID string) map[string]any {
 }
 
 func BuildDocker(requestID, op string, name *string, tail *int, since *string, argv []string, timeoutSeconds *int) map[string]any {
+	return BuildDockerRequest(requestID, DockerRequest{Op: op, Name: name, Tail: tail, Since: since, Argv: argv, TimeoutSeconds: timeoutSeconds})
+}
+
+// Docker ops this service names on its own (the runner's DockerOp, spelled as the constant's name).
+const (
+	DockerOpDiskUsage   = "DISK_USAGE"
+	DockerOpVolumeSizes = "VOLUME_SIZES"
+	// The host cleanup ops (qits-4262): unnamed, each carrying its request as the frame's gc.
+	DockerOpGCImages     = "GC_IMAGES"
+	DockerOpGCVolumes    = "GC_VOLUMES"
+	DockerOpGCBuildCache = "GC_BUILD_CACHE"
+)
+
+// Host cleanup scopes (qits-4262): what a target's runner may clean on its node. OWN, the default,
+// removes only dangling images and build cache; NODE also removes unused unpinned images and
+// anonymous unused volumes. Every Estate carries the target's as hostCleanup.
+const (
+	HostCleanupOwn  = "OWN"
+	HostCleanupNode = "NODE"
+)
+
+// DockerRequest is one docker frame's arguments: the runner's Docker record less its requestId.
+type DockerRequest struct {
+	Op             string
+	Name           *string
+	Tail           *int
+	Since          *string
+	Argv           []string
+	TimeoutSeconds *int
+	// GC is the host cleanup ops' request, a JSON object serialized as a string (the frame's
+	// "gc"); nil for every other op, which a runner reads as a dry run with its defaults.
+	GC *string
+}
+
+// BuildDockerRequest encodes req as a docker frame. Every frame carries gc, null unless the op is
+// a host cleanup one; a runner before it ignores the unknown field.
+func BuildDockerRequest(requestID string, req DockerRequest) map[string]any {
 	var argvVal any
-	if argv != nil {
-		argvVal = argv
+	if req.Argv != nil {
+		argvVal = req.Argv
 	}
 	return map[string]any{
 		"type":           TypeDocker,
 		"requestId":      requestID,
-		"op":             op,
-		"name":           name,
-		"tail":           tail,
-		"since":          since,
+		"op":             req.Op,
+		"name":           req.Name,
+		"tail":           req.Tail,
+		"since":          req.Since,
 		"argv":           argvVal,
-		"timeoutSeconds": timeoutSeconds,
+		"timeoutSeconds": req.TimeoutSeconds,
+		"gc":             req.GC,
 	}
 }
 
@@ -551,7 +589,9 @@ func BuildExec(requestID, op, leaseID string, execID *string, argv []string, env
 	return m
 }
 
-func BuildEstate(leases []map[string]any, purges, warmImages, workVolumes []string) map[string]any {
+// BuildEstate encodes the whole desired state of a target. hostCleanup is its host cleanup scope
+// (qits-4262); anything but NODE is sent as OWN, the fail-safe default.
+func BuildEstate(leases []map[string]any, purges, warmImages, workVolumes []string, hostCleanup string) map[string]any {
 	if leases == nil {
 		leases = []map[string]any{}
 	}
@@ -564,12 +604,16 @@ func BuildEstate(leases []map[string]any, purges, warmImages, workVolumes []stri
 	if workVolumes == nil {
 		workVolumes = []string{}
 	}
+	if hostCleanup != HostCleanupNode {
+		hostCleanup = HostCleanupOwn
+	}
 	return map[string]any{
 		"type":        TypeEstate,
 		"leases":      leases,
 		"purges":      purges,
 		"warmImages":  warmImages,
 		"workVolumes": workVolumes,
+		"hostCleanup": hostCleanup,
 	}
 }
 

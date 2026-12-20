@@ -281,6 +281,8 @@ type PatchTargetInput struct {
 	ImageMirror            *bool
 	ReleaseMemory          *int
 	HasReleaseMemory       bool
+	// HostCleanup is the host cleanup scope to set (qits-4262), OWN or NODE; nil leaves it.
+	HostCleanup *string
 }
 
 func (s *Service) ListTargets(ctx context.Context) ([]TargetView, error) {
@@ -432,6 +434,13 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 	if in.HasSlots && in.Slots != nil && (*in.Slots < 0 || *in.Slots > SlotsMax) {
 		return TargetView{}, syserr.BadRequest(fmt.Sprintf("A slots setting is between 0 and %d, or null for none, not %d", SlotsMax, *in.Slots))
 	}
+	if in.HostCleanup != nil {
+		scope, ok := ParseHostCleanup(*in.HostCleanup)
+		if !ok {
+			return TargetView{}, syserr.BadRequest(fmt.Sprintf("A target's hostCleanup is OWN or NODE, not '%s'", *in.HostCleanup))
+		}
+		in.HostCleanup = &scope
+	}
 
 	// Pre-check if mirrors are turning on (auto-enabling git+artifacts when starting release memory).
 	existing, err := s.getTarget(ctx, id)
@@ -465,7 +474,7 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 
 	globalReserve := s.globalNodeMemoryReserve()
 	var patched store.Target
-	var slotsMoved, mirrorMoved bool
+	var slotsMoved, mirrorMoved, scopeMoved bool
 	var releasedClients []string
 
 	err = s.withTx(ctx, func(q *store.Queries) error {
@@ -557,6 +566,10 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 		if in.HasSlots {
 			t.SlotsSetting = intPtrToInt32Ptr(in.Slots)
 		}
+		if in.HostCleanup != nil && *in.HostCleanup != HostCleanupOf(t) {
+			t.HostCleanup = *in.HostCleanup
+			scopeMoved = true
+		}
 		wasOffering := targetReleaseMemoryBytes(t) > 0
 		if in.HasReleaseMemory {
 			newRM := intPtrToInt32Ptr(in.ReleaseMemory)
@@ -616,6 +629,10 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 	if slotsMoved || mirrorMoved {
 		s.SendAck(ctx, patched.ID)
 		s.RequestPass()
+	}
+	if scopeMoved {
+		// The runner keeps the latest Estate's scope for its on-demand and scheduled cleanup.
+		s.PushEstate(ctx, patched.ID)
 	}
 	used, _ := s.usedCountsByTarget(ctx, s.q)
 	return s.TargetToView(ctx, patched, used[patched.ID], s.releaseMemoryView(ctx, patched)), nil
@@ -1422,6 +1439,27 @@ func targetToUpdateParams(t store.Target) store.UpdateTargetParams {
 		NodeMirrorImagesResetGeneration:    t.NodeMirrorImagesResetGeneration,
 		NodeMirrorImagesResetAt:            t.NodeMirrorImagesResetAt,
 		MaxReleaseMemory:                   t.MaxReleaseMemory,
+		HostCleanup:                        HostCleanupOf(t),
+	}
+}
+
+// HostCleanupOf is the target's host cleanup scope (qits-4262): NODE when it says so, else OWN.
+func HostCleanupOf(t store.Target) string {
+	if t.HostCleanup == protocol.HostCleanupNode {
+		return protocol.HostCleanupNode
+	}
+	return protocol.HostCleanupOwn
+}
+
+// ParseHostCleanup reads a host cleanup scope as an operator writes it: OWN or NODE, in any case.
+func ParseHostCleanup(raw string) (string, bool) {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case protocol.HostCleanupOwn:
+		return protocol.HostCleanupOwn, true
+	case protocol.HostCleanupNode:
+		return protocol.HostCleanupNode, true
+	default:
+		return "", false
 	}
 }
 

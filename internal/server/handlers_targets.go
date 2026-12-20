@@ -162,6 +162,14 @@ func (s *Server) handlePatchTarget(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if b, ok := raw["hostCleanup"]; ok && string(b) != "null" {
+		var v string
+		if err := json.Unmarshal(b, &v); err != nil {
+			syserr.WriteError(w, syserr.BadRequest("A target's hostCleanup is OWN or NODE, not "+string(b)))
+			return
+		}
+		in.HostCleanup = &v
+	}
 	v, err := s.deps.Targets.PatchTarget(r.Context(), r.PathValue("id"), in)
 	if err != nil {
 		syserr.WriteError(w, err)

@@ -363,6 +363,16 @@ components:
           type: string
         reclaimable:
           type: string
+    HostCleanup:
+      type: string
+      description: "What a target's runner may clean on its node (qits-4262). OWN,\
+        \ the default: only dangling images and build cache; every other image and\
+        \ every volume is kept OUT_OF_SCOPE. NODE: also unused, unpinned tagged images\
+        \ and anonymous unused volumes, for a node the platform has to itself. People's\
+        \ own machines stay OWN"
+      enum:
+      - OWN
+      - NODE
     HostInfo:
       type: object
       properties:
@@ -958,6 +968,11 @@ components:
             \ offering it turns its git and artifacts node mirrors on in the same\
             \ patch, unless the patch turns one off, which is refused (qits-3377);\
             \ the answer shows both on"
+        hostCleanup:
+          $ref: "#/components/schemas/HostCleanup"
+          description: "The target's host cleanup scope (qits-4262), OWN or NODE in\
+            \ any case; the runner is sent the estate again when it changes. Absent\
+            \ or null leaves it"
     PutReleasePreparerRequest:
       type: object
       required:
@@ -1405,6 +1420,10 @@ components:
             \ artifacts, images. Asked by POST /system/api/targets/{id}/node-mirror/reset,\
             \ applied by the runner at its next ack; the runner's nodeMirror health\
             \ check reports the generation it applied"
+        hostCleanup:
+          $ref: "#/components/schemas/HostCleanup"
+          description: "What the target's runner may clean on its node (qits-4262),\
+            \ sent in every Estate. Set by PATCH hostCleanup"
         releaseMemory:
           $ref: "#/components/schemas/TargetReleaseMemory"
           description: "The release memory the target offers to RELEASE leases, in\
@@ -1461,6 +1480,63 @@ components:
           type: string
         detail:
           type: string
+    TargetBuildCacheGcBuilder:
+      type: object
+      properties:
+        container:
+          type: string
+        reclaimedBytes:
+          type: integer
+          format: int64
+        detail:
+          type: string
+        error:
+          type: string
+    TargetBuildCacheGcHost:
+      type: object
+      properties:
+        reclaimedBytes:
+          type: integer
+          format: int64
+        detail:
+          type: string
+        error:
+          type: string
+    TargetBuildCacheGcReport:
+      type: object
+      description: "The runner's report, as qits-containers-service's BuildCacheGcResponse\
+        \ spelled it: the host's cache, then one row per builder"
+      properties:
+        dryRun:
+          type: boolean
+        host:
+          $ref: "#/components/schemas/TargetBuildCacheGcHost"
+        builders:
+          type: array
+          items:
+            $ref: "#/components/schemas/TargetBuildCacheGcBuilder"
+        scope:
+          $ref: "#/components/schemas/HostCleanup"
+          description: The scope the runner applied
+        targetId:
+          $ref: "#/components/schemas/UUID"
+    TargetBuildCacheGcRequest:
+      type: object
+      properties:
+        dryRun:
+          type: boolean
+          description: "Report what would go, remove nothing. Absent or null is a\
+            \ dry run"
+        keepStorageBytes:
+          type: integer
+          format: int64
+          description: "What the host's build cache is pruned down to, at least 0;\
+            \ absent or null is the runner's default"
+        builderKeepStorageBytes:
+          type: integer
+          format: int64
+          description: "What each builder's cache is pruned down to, at least 0;\
+            \ absent or null is the runner's default"
     TargetCapacity:
       type: object
       properties:
@@ -1509,6 +1585,83 @@ components:
       properties:
         requestId:
           type: string
+    TargetImageGcFailure:
+      type: object
+      properties:
+        id:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        error:
+          type: string
+    TargetImageGcOutcome:
+      type: object
+      properties:
+        id:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        sizeBytes:
+          type: integer
+          format: int64
+        reason:
+          type: string
+    TargetImageGcReport:
+      type: object
+      description: "The runner's report, as qits-containers-service's ImageGcResponse\
+        \ spelled it, with the scope it applied. Kept reasons: IN_USE, PROTECTED,\
+        \ PINNED, TOO_YOUNG, OUT_OF_SCOPE; removed: DANGLING, UNPINNED"
+      properties:
+        dryRun:
+          type: boolean
+        examined:
+          type: integer
+          format: int32
+        bytesReclaimed:
+          type: integer
+          format: int64
+        removed:
+          type: array
+          items:
+            $ref: "#/components/schemas/TargetImageGcOutcome"
+        kept:
+          type: array
+          items:
+            $ref: "#/components/schemas/TargetImageGcOutcome"
+        failed:
+          type: array
+          items:
+            $ref: "#/components/schemas/TargetImageGcFailure"
+        scope:
+          $ref: "#/components/schemas/HostCleanup"
+          description: The scope the runner applied
+        targetId:
+          $ref: "#/components/schemas/UUID"
+    TargetImageGcRequest:
+      type: object
+      properties:
+        dryRun:
+          type: boolean
+          description: "Report what would go, remove nothing. Absent or null is a\
+            \ dry run"
+        minAge:
+          type: string
+          description: "An ISO-8601 duration (PT2H, P1D): an image younger than it\
+            \ is kept TOO_YOUNG. Absent, null or blank is the runner's default"
+        keep:
+          type: array
+          items:
+            type: string
+          description: Image references kept PINNED
+        keepPrefixes:
+          type: array
+          items:
+            type: string
+          description: Reference prefixes whose images are kept PINNED
     TargetLogin:
       type: object
       properties:
@@ -1946,6 +2099,69 @@ components:
           format: int32
           description: "QUEUED leases that can only run on this target: bound by their\
             \ work volume or pinned to it"
+    TargetVolumeGcFailure:
+      type: object
+      properties:
+        name:
+          type: string
+        error:
+          type: string
+    TargetVolumeGcOutcome:
+      type: object
+      properties:
+        name:
+          type: string
+        reason:
+          type: string
+    TargetVolumeGcReport:
+      type: object
+      description: "The runner's report, as qits-containers-service's VolumeGcResponse\
+        \ spelled it, with the scope it applied. Kept reasons: IN_USE, NAMED, TOO_YOUNG,\
+        \ OUT_OF_SCOPE; removed: ANONYMOUS_UNUSED"
+      properties:
+        dryRun:
+          type: boolean
+        examined:
+          type: integer
+          format: int32
+        removedByReason:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int32
+        keptByReason:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int32
+        removed:
+          type: array
+          items:
+            $ref: "#/components/schemas/TargetVolumeGcOutcome"
+        kept:
+          type: array
+          items:
+            $ref: "#/components/schemas/TargetVolumeGcOutcome"
+        failed:
+          type: array
+          items:
+            $ref: "#/components/schemas/TargetVolumeGcFailure"
+        scope:
+          $ref: "#/components/schemas/HostCleanup"
+          description: The scope the runner applied
+        targetId:
+          $ref: "#/components/schemas/UUID"
+    TargetVolumeGcRequest:
+      type: object
+      properties:
+        dryRun:
+          type: boolean
+          description: "Report what would go, remove nothing. Absent or null is a\
+            \ dry run"
+        minAge:
+          type: string
+          description: "An ISO-8601 duration (PT1H): a volume younger than it is\
+            \ kept TOO_YOUNG. Absent, null or blank is the runner's default"
     TargetsUsage:
       type: object
       properties:
@@ -3472,7 +3688,7 @@ paths:
   /system/api/targets/{id}:
     patch:
       summary: "Change a target's description, reservations, maximums, node memory\
-        \ reserve, slots setting, node mirror or release memory"
+        \ reserve, slots setting, node mirror, release memory or host cleanup scope"
       operationId: patchTarget
       parameters:
       - name: id
@@ -3495,7 +3711,7 @@ paths:
                 $ref: "#/components/schemas/Target"
         "400":
           description: "A malformed description, reservation, maximum, node memory\
-            \ reserve, slots setting or release memory; SLOTS_EXCEED_MEMORY: the target's\
+            \ reserve, slots setting, release memory or hostCleanup (OWN or NODE); SLOTS_EXCEED_MEMORY: the target's\
             \ reported memory can never hold the maximum or the reservations, and\
             \ the message names the limit; RELEASE_MEMORY_EXCEEDS_MEMORY: the release\
             \ memory is above the target's memory less its node memory reserve"
@@ -3869,6 +4085,150 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+  /system/api/targets/{id}/docker/gc/build-cache:
+    post:
+      summary: "Prune the target's build cache (host cleanup, qits-4262)"
+      operationId: gcTargetBuildCache
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The target's id or name
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TargetBuildCacheGcRequest"
+      responses:
+        "200":
+          description: "The runner's report, verbatim; on every scope"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TargetBuildCacheGcReport"
+        "400":
+          description: "A negative keepStorageBytes or builderKeepStorageBytes, or a malformed body"
+        "404":
+          description: No such target
+        "409":
+          description: "TARGET_OFFLINE: the target's runner is not connected; RUNNER_TOO_OLD:\
+            \ the runner refused the op (the runner on <target> is too old for host\
+            \ cleanup)"
+        "502":
+          description: "DOCKER_FAILED: the runner answered FAILED, its detail as the\
+            \ message, or no JSON report"
+        "504":
+          description: "DOCKER_TIMEOUT: no answer within 615 s"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Target Docker Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:system
+  /system/api/targets/{id}/docker/gc/images:
+    post:
+      summary: "Remove the target's unused images within its host cleanup scope (qits-4262)"
+      operationId: gcTargetImages
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The target's id or name
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TargetImageGcRequest"
+      responses:
+        "200":
+          description: "The runner's report, verbatim. On an OWN target only dangling images go; the rest are kept OUT_OF_SCOPE"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TargetImageGcReport"
+        "400":
+          description: "A minAge that is not an ISO-8601 duration of at least zero, or a malformed body"
+        "404":
+          description: No such target
+        "409":
+          description: "TARGET_OFFLINE: the target's runner is not connected; RUNNER_TOO_OLD:\
+            \ the runner refused the op (the runner on <target> is too old for host\
+            \ cleanup)"
+        "502":
+          description: "DOCKER_FAILED: the runner answered FAILED, its detail as the\
+            \ message, or no JSON report"
+        "504":
+          description: "DOCKER_TIMEOUT: no answer within 615 s"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Target Docker Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:system
+  /system/api/targets/{id}/docker/gc/volumes:
+    post:
+      summary: "Remove the target's anonymous unused volumes within its host cleanup scope (qits-4262)"
+      operationId: gcTargetVolumes
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The target's id or name
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TargetVolumeGcRequest"
+      responses:
+        "200":
+          description: "The runner's report, verbatim. On an OWN target nothing goes; every volume is kept OUT_OF_SCOPE"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TargetVolumeGcReport"
+        "400":
+          description: "A minAge that is not an ISO-8601 duration of at least zero, or a malformed body"
+        "404":
+          description: No such target
+        "409":
+          description: "TARGET_OFFLINE: the target's runner is not connected; RUNNER_TOO_OLD:\
+            \ the runner refused the op (the runner on <target> is too old for host\
+            \ cleanup)"
+        "502":
+          description: "DOCKER_FAILED: the runner answered FAILED, its detail as the\
+            \ message, or no JSON report"
+        "504":
+          description: "DOCKER_TIMEOUT: no answer within 615 s"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Target Docker Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:system
   /system/api/targets/{id}/docker/volume-sizes:
     get:
       summary: "The sizes of the runner's own volumes, as docker measures them (docker\

@@ -47,7 +47,8 @@ var entityDocs = entitydocs.Options{
 		"target": entitydocs.Domain(
 			"addTargetMaintenanceSchedule", "cancelTargetSignIn", "checkTargetRegistration",
 			"clearTargetMaintenance", "createLease", "createTarget",
-			"deleteReleasePreparer", "endLease", "execInTargetContainer", "getLease",
+			"deleteReleasePreparer", "endLease", "execInTargetContainer",
+			"gcTargetBuildCache", "gcTargetImages", "gcTargetVolumes", "getLease",
 			"getReleasePreparer", "getTarget", "getTargetCapacity", "getTargetSignIn",
 			"getTargetsUsage", "greenlightTarget", "leaseLogPage", "leaseLogs",
 			"listLeases", "listTargetMaintenanceSchedules", "listTargets", "patchTarget",

@@ -92,6 +92,7 @@
         "requestedAt": null
       }
     },
+    "hostCleanup": "OWN",
     "releaseMemory": null,
     "unstartedLease": null,
     "maintenance": {
