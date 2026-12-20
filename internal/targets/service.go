@@ -103,6 +103,7 @@ type Service struct {
 	usageMu        sync.Mutex
 	usages         map[string]UsageSample
 	publishedUsage map[string]publishedUsage
+	usageNames     map[string]string // target id -> name, as last read with a published usage
 
 	// In-memory probe image tracking (by design)
 	probeMu    sync.Mutex
@@ -151,6 +152,7 @@ func NewService(
 		stopCh:         make(chan struct{}),
 		usages:         map[string]UsageSample{},
 		publishedUsage: map[string]publishedUsage{},
+		usageNames:     map[string]string{},
 	}
 	// Wire connection state changes to publish TargetConnectionChanged.
 	registry.SetConnectionListener(func(targetID string, connected bool, state runner.ConnectionState, upgradingTo, runnerVersion *string) {
@@ -172,6 +174,7 @@ func (s *Service) ResetInMemory() {
 	s.usageMu.Lock()
 	s.usages = map[string]UsageSample{}
 	s.publishedUsage = map[string]publishedUsage{}
+	s.usageNames = map[string]string{}
 	s.usageMu.Unlock()
 	s.probeMu.Lock()
 	s.newestSent = ""
@@ -1186,7 +1189,7 @@ func (s *Service) RecordUsage(ctx context.Context, targetID string, u protocol.N
 	s.usageMu.Lock()
 	s.usages[targetID] = sample
 	prev, hadPrev := s.publishedUsage[targetID]
-	shouldPublish := !hadPrev || (now.Sub(prev.at) >= s.cfg.Targets.UsagePublishInterval && usageMoved(prev.sample, sample))
+	shouldPublish := usageDue(hadPrev, prev, sample, now, s.cfg.Targets.UsagePublishInterval, s.cfg.Targets.UsageHeartbeatInterval)
 	if shouldPublish {
 		s.publishedUsage[targetID] = publishedUsage{sample: sample, at: now}
 	}
@@ -1195,10 +1198,28 @@ func (s *Service) RecordUsage(ctx context.Context, targetID string, u protocol.N
 	if shouldPublish {
 		t, err := s.q.GetTarget(ctx, targetID)
 		if err == nil {
+			s.usageMu.Lock()
+			s.usageNames[targetID] = t.Name
+			s.usageMu.Unlock()
 			s.events.UsageChanged(ctx, targetID, t.Name, sample.CPUBusyPercent, sample.CPUCount,
 				sample.MemoryUsedBytes, sample.MemoryTotalBytes, sample.DiskUsedBytes, sample.DiskTotalBytes, sample.SampledAt)
 		}
 	}
+}
+
+// usageDue: whether a target's new sample is published as TargetUsageChanged — its first, and
+// after that at most once per publish interval when a figure moved, and at least once per
+// heartbeat interval even when none did (qits-4266), so the events log keeps every target's disk
+// history with no gap longer than the heartbeat. A heartbeat of 0 publishes only on a move.
+func usageDue(hadPrev bool, prev publishedUsage, sample UsageSample, now time.Time, interval, heartbeat time.Duration) bool {
+	if !hadPrev {
+		return true
+	}
+	elapsed := now.Sub(prev.at)
+	if elapsed < interval {
+		return false
+	}
+	return usageMoved(prev.sample, sample) || (heartbeat > 0 && elapsed >= heartbeat)
 }
 
 func usageMoved(a, b UsageSample) bool {

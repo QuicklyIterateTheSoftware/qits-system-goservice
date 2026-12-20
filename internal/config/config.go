@@ -125,6 +125,10 @@ type TargetsConfig struct {
 	HeartbeatStaleAfter  time.Duration
 	DrainGrace           time.Duration
 	UsagePublishInterval time.Duration
+	// UsageHeartbeatInterval: a target's TargetUsageChanged is published at least this often
+	// even when nothing moved (qits-4266), so the events log holds a history of every target's
+	// disk with no gap longer than this.
+	UsageHeartbeatInterval time.Duration
 
 	// Leases deadlines & retention
 	EndingNudgeAfter       time.Duration
@@ -301,6 +305,7 @@ func FromEnv() Config {
 			HeartbeatStaleAfter:     envDuration("QITS_SYSTEM_TARGETS_HEARTBEAT_STALE_AFTER", 60*time.Second),
 			DrainGrace:              envDuration("QITS_SYSTEM_TARGETS_DRAIN_GRACE", 30*time.Second),
 			UsagePublishInterval:    envDuration("QITS_SYSTEM_TARGETS_USAGE_PUBLISH_INTERVAL", 5*time.Second),
+			UsageHeartbeatInterval:  envDuration("QITS_SYSTEM_TARGETS_USAGE_HEARTBEAT_INTERVAL", 5*time.Minute),
 			EndingNudgeAfter:        envDuration("QITS_SYSTEM_LEASES_ENDING_NUDGE_AFTER", 2*time.Minute),
 			EndingDeadline:          envDuration("QITS_SYSTEM_LEASES_ENDING_DEADLINE", 5*time.Minute),
 			EndingCheckInterval:     envDuration("QITS_SYSTEM_LEASES_ENDING_CHECK_INTERVAL", 30*time.Second),

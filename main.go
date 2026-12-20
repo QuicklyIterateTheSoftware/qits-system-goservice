@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/otel"
+
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
 	"qits.wohlben.eu/qits-integrations-golib/db"
@@ -250,6 +252,12 @@ func run(ctx context.Context) error {
 		} else if !errors.Is(err, telemetry.ErrNoEndpoint) {
 			log.Warn("container memory export unavailable", "error", err)
 		}
+	}
+
+	// Every target's disk as gauges (qits-4266): history in qits-observability, and what the
+	// metric rules in .config/qits/observability.yml warn on. A no-op meter without telemetry.
+	if _, err := targetSvc.RegisterStorageGauges(otel.Meter("qits-system-go/targets"), nil); err != nil {
+		log.Warn("target storage gauges unavailable", "error", err)
 	}
 
 	// --- HTTP + Direct Ingress ---

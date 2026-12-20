@@ -68,3 +68,33 @@ to its scheduled housekeeping pass.
 `DISK_USAGE` and `VOLUME_SIZES` (`docker/disk-usage`, `docker/volume-sizes`) are waited for 135 s,
 as the runner walks every volume for them; `disk-usage` answers docker's four stores (Images,
 Containers, Local Volumes, Build Cache), each with `TotalCount`, `Active`, `Size` and `Reclaimable`.
+
+## Target disk: gauges, history and the alert (qits-4266)
+
+Every runner reports the disk docker keeps its data on in its usage frame every 5 seconds (used and
+total bytes). On 2026-12-20 the platform host's disk filled and every Postgres there refused writes,
+with nothing to warn beforehand and no history to read afterwards. Now:
+
+- **Gauges.** qits-system-go exports, through its own telemetry (every 60 s, source
+  `_service/qits-system-go`), per target with `target.name` and `target.id`:
+  `qits.target.storage.free`, `qits.target.storage.used`, `qits.target.storage.total` (bytes) and
+  `qits.target.storage.free.ratio` (0..1); and, as one series each with no attribute, the target
+  with the least room: `qits.targets.storage.free.min` and `qits.targets.storage.free.ratio.min`.
+  Only a sample younger than a minute counts, so an offline target drops out instead of repeating
+  its last figure (`internal/targets/storage_metrics.go`). Read them with
+  `qits observe metrics --source _service/qits-system-go --name qits.target.storage.free`
+  (`--history` for the points the buffer still holds).
+- **The alert.** `.config/qits/observability.yml` declares two metric rules that qits-observability
+  loads at each release: `target-disk-free-share` (WARN below 20 % free, CRIT below 10 %) and
+  `target-disk-free-bytes` (WARN below 25 GiB, CRIT below 12 GiB), each on the lowest target's
+  gauge, `max` over 2 minutes, so the value has to stay below for the whole window. A state change
+  is a `RuleStateChanged` event; CRIT opens a work issue in the project, resolved when the rule
+  leaves CRIT. `qits observe rules list` shows them. A rule pools every series of its metric, which
+  is why it reads the lowest-target gauges rather than the per-target ones.
+- **History.** qits-observability's telemetry buffer keeps about an hour of qits-system-go's
+  metrics (a per-source byte quota and 120 points per series), so the day-long history is the
+  events log: each target's `TargetUsageChanged` carries `diskUsedBytes` and `diskTotalBytes`, and
+  qits-events keeps it (`qits events query --filter=TargetUsageChanged --since 1d --limit 1000`).
+  It is published at most every `QITS_SYSTEM_TARGETS_USAGE_PUBLISH_INTERVAL` (5 s) when a figure
+  moved, and now also at least every `QITS_SYSTEM_TARGETS_USAGE_HEARTBEAT_INTERVAL` (5 min, `0`
+  turns it off) when none did, so a quiet target leaves no gap longer than that either.
