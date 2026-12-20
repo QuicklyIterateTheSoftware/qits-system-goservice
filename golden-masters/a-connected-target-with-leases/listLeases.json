@@ -5,7 +5,7 @@
     "ownerApp": "qits-projects",
     "ownerRef": "00000000-0000-4000-8000-000000000004",
     "projectId": null,
-    "workKey": "desk-00000000-0000-4000-8000-000000000004",
+    "workKey": null,
     "pinTargetId": null,
     "avoidTargetId": null,
     "targetId": "00000000-0000-4000-8000-000000000001",
