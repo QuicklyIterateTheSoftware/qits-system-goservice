@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/peers"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/runner"
@@ -128,9 +129,12 @@ func (s *Service) sendAckTo(ctx context.Context, t store.Target, sess *runner.Se
 		"release":   "",
 	}
 	if regHost != "" {
-		slotImages["workspace"] = regHost + "/qits/workspace"
-		slotImages["desk"] = regHost + "/qits/workspace"
-		slotImages["release"] = regHost + "/qits/build-images"
+		// A desk runs the workspace image since qits-4214 (qits-projects-goservice pins
+		// qits/workspace for desks; qits-projects-daemon, which released qits/project-agent, is
+		// retired), so the desk prefix is the workspace image's on purpose (qits-4309).
+		slotImages["workspace"] = regHost + "/" + config.WorkspaceImagePackage
+		slotImages["desk"] = regHost + "/" + config.WorkspaceImagePackage
+		slotImages["release"] = regHost + "/" + config.BuildImagesDirectory
 	}
 	ext := map[string]any{
 		"slotImages":      slotImages,

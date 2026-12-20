@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -19,8 +20,35 @@ var (
 	PinnedMirrorNodeImageVersion = mustPin("MIRROR_NODE")
 )
 
-// PinnedWorkspaceImageVersion is a const: the workspace image is not a published artifact.
+// PinnedWorkspaceImageVersion is the workspace image tag of the login probe's last-resort image
+// (ProbeImageFallback), used only while no lease and no warm image names a newer one.
 const PinnedWorkspaceImageVersion = "2026.1216.171628"
+
+// The slot image packages a repository releases (qits-4309). Every slot image name this service
+// is configured with must be one of them, or sit under one of the released directories; a name
+// no release produces is refused at startup (ValidateSlotImages) instead of quietly pinning,
+// probing or warming an image that never exists. The list is fixed in code on purpose: startup
+// never asks the registry, so a registry outage cannot stop the service.
+const (
+	// WorkspaceImagePackage is released by qits-workspace-godaemon. Since qits-4214 it is the one
+	// image of WORKSPACE and DESK leases alike: qits-projects-goservice pins it for desks.
+	WorkspaceImagePackage = "qits/workspace"
+	// BuildImagesDirectory holds the release step images qits-build-images-oci releases
+	// (qits/build-images/release-tools, ...), which RELEASE and IMAGE_BUILD leases run.
+	BuildImagesDirectory = "qits/build-images"
+)
+
+// ReleasedSlotImages are the released slot image packages, each with the repository that
+// releases it.
+var ReleasedSlotImages = map[string]string{
+	WorkspaceImagePackage: "qits-workspace-godaemon",
+}
+
+// ReleasedSlotImageDirectories are the released directories of slot images: every package
+// below one is released, by the repository named.
+var ReleasedSlotImageDirectories = map[string]string{
+	BuildImagesDirectory: "qits-build-images-oci",
+}
 
 //go:embed Dockerfile.pins
 var dockerfilePins string
@@ -259,9 +287,10 @@ func FromEnv() Config {
 	wsVersion := envOr("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE_VERSION", PinnedWorkspaceImageVersion)
 	mirrorVer := envOr("QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE_VERSION", PinnedMirrorNodeImageVersion)
 
+	workspaceImage := envOr("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE", WorkspaceImagePackage)
 	probeFallback := ""
 	if runnerRegistry != "" {
-		probeFallback = fmt.Sprintf("%s/qits/qits-workspace:%s", strings.TrimRight(runnerRegistry, "/"), wsVersion)
+		probeFallback = fmt.Sprintf("%s/%s:%s", strings.TrimRight(runnerRegistry, "/"), strings.Trim(workspaceImage, "/"), wsVersion)
 	}
 
 	return Config{
@@ -348,7 +377,7 @@ func FromEnv() Config {
 			MirrorNodeImage:         envOr("QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE", "qits/qits-mirror-node"),
 			MirrorNodeImageVersion:  mirrorVer,
 			SlotImages:              slotImages,
-			WorkspaceImage:          envOr("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE", "qits/qits-workspace"),
+			WorkspaceImage:          workspaceImage,
 			WorkspaceImageVersion:   wsVersion,
 			// The packages each warm slot image is released as (qits-4286): qits/workspace is
 			// built by qits-workspace-godaemon, qits/project-agent by qits-projects-daemon. The
@@ -370,6 +399,85 @@ func FromEnv() Config {
 			LoginIssuesInterval:    envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_INTERVAL", 60*time.Second),
 		},
 	}
+}
+
+// ValidateSlotImages refuses a configured slot image name no release produces (qits-4309):
+// QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE must be a released package, and every
+// QITS_SYSTEM_TARGETS_SLOT_IMAGES entry a prefix of one (the default "qits/" is). A registry host
+// in front of a name is ignored. The error names the bad value.
+func (c Config) ValidateSlotImages() error {
+	if repo := slotImageRepository(c.Targets.WorkspaceImage); !releasedSlotImage(repo) {
+		return fmt.Errorf("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE names %q, which no release produces (released slot images: %s)",
+			c.Targets.WorkspaceImage, releasedSlotImageList())
+	}
+	for _, prefix := range c.Targets.SlotImages {
+		if repo := slotImageRepository(prefix); !releasedSlotImagePrefix(repo) {
+			return fmt.Errorf("QITS_SYSTEM_TARGETS_SLOT_IMAGES names %q, which is no prefix of an image a release produces (released slot images: %s)",
+				prefix, releasedSlotImageList())
+		}
+	}
+	return nil
+}
+
+// slotImageRepository strips a leading registry host (a first segment with '.' or ':', or
+// localhost) and surrounding slashes from name.
+func slotImageRepository(name string) string {
+	repo := strings.TrimSpace(name)
+	if slash := strings.IndexByte(repo, '/'); slash > 0 {
+		first := repo[:slash]
+		if strings.ContainsAny(first, ".:") || first == "localhost" {
+			repo = repo[slash+1:]
+		}
+	}
+	return strings.Trim(repo, "/")
+}
+
+// releasedSlotImage answers whether repo is a released slot image package: one named, or one
+// below a released directory.
+func releasedSlotImage(repo string) bool {
+	if _, ok := ReleasedSlotImages[repo]; ok {
+		return true
+	}
+	for dir := range ReleasedSlotImageDirectories {
+		if strings.HasPrefix(repo, dir+"/") && len(repo) > len(dir)+1 {
+			return true
+		}
+	}
+	return false
+}
+
+// releasedSlotImagePrefix answers whether prefix leads to a released slot image: it is a
+// leading part of a released package or directory, or it names a package itself released.
+func releasedSlotImagePrefix(prefix string) bool {
+	if prefix == "" {
+		return false
+	}
+	if releasedSlotImage(prefix) {
+		return true
+	}
+	for pkg := range ReleasedSlotImages {
+		if strings.HasPrefix(pkg, prefix) {
+			return true
+		}
+	}
+	for dir := range ReleasedSlotImageDirectories {
+		if strings.HasPrefix(dir, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func releasedSlotImageList() string {
+	names := make([]string, 0, len(ReleasedSlotImages)+len(ReleasedSlotImageDirectories))
+	for pkg := range ReleasedSlotImages {
+		names = append(names, pkg)
+	}
+	for dir := range ReleasedSlotImageDirectories {
+		names = append(names, dir+"/...")
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
 }
 
 // MirrorNodeImageRef returns the full image coordinate for qits-mirror-node.

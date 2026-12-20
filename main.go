@@ -64,6 +64,9 @@ func start() int {
 
 func run(ctx context.Context) error {
 	cfg := config.FromEnv()
+	if err := cfg.ValidateSlotImages(); err != nil {
+		return err
+	}
 
 	tokens, err := auth.FromEnv()
 	if err != nil {
