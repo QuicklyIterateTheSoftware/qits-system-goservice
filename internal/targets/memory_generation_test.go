@@ -155,3 +155,48 @@ func TestAWriteBackFromBeforeTheResizeKeepsTheMemoryGeneration(t *testing.T) {
 		t.Fatalf("memoryLimitBytes after the stale write-back = %d, want null", *got)
 	}
 }
+
+// Applying a new memory limit in OnInventory publishes TargetLeaseChanged once so
+// waiting callers (qits-release) wake immediately instead of polling, while stale
+// or repeated inventory reports publish nothing.
+func TestApplyingMemoryLimitPublishesLeaseChangedOnce(t *testing.T) {
+	f := newOfflineFleet(t)
+	id := runningReleaseAt6000(f, "limit-event")
+	g := f.leaseRow(id).MemoryGeneration
+	f.reportLimit(id, sixGB, &g)
+	before := len(f.outbox.leaseEvents(id))
+	if before != 1 {
+		t.Fatalf("events after initial limit report = %d, want 1", before)
+	}
+
+	// Repeated identical inventory heartbeat publishes nothing.
+	f.reportLimit(id, sixGB, &g)
+	if got := len(f.outbox.leaseEvents(id)); got != before {
+		t.Fatalf("events after repeated limit report = %d, want %d", got, before)
+	}
+
+	// Shrink and grow back: stale generation report publishes nothing.
+	f.shrinkAndGrowBack(id)
+	afterResize := len(f.outbox.leaseEvents(id))
+	f.reportLimit(id, sixGB, &g)
+	if got := len(f.outbox.leaseEvents(id)); got != afterResize {
+		t.Fatalf("events after stale generation report = %d, want %d", got, afterResize)
+	}
+
+	// Runner confirms the current generation's limit: publishes once immediately.
+	current := f.leaseRow(id).MemoryGeneration
+	f.reportLimit(id, sixGB, &current)
+	evs := f.outbox.leaseEvents(id)
+	if len(evs) != afterResize+1 {
+		t.Fatalf("events after applying new limit = %d, want %d", len(evs), afterResize+1)
+	}
+	if got, ok := evs[len(evs)-1].payload["memoryLimitBytes"].(float64); !ok || int64(got) != sixGB {
+		t.Fatalf("memoryLimitBytes in event = %v, want %d", evs[len(evs)-1].payload["memoryLimitBytes"], sixGB)
+	}
+
+	// Another heartbeat at the same generation publishes nothing.
+	f.reportLimit(id, sixGB, &current)
+	if got := len(f.outbox.leaseEvents(id)); got != afterResize+1 {
+		t.Fatalf("events after second current-generation heartbeat = %d, want %d", got, afterResize+1)
+	}
+}

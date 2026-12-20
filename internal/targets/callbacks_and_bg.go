@@ -241,6 +241,7 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 				cp := rep
 				repPtr = &cp
 			}
+			beforeLimit := AppliedMemoryLimitBytes(l)
 			killed := applyLeaseMemory(&l, repPtr)
 			if killed {
 				credited = append(credited, l.ID)
@@ -248,7 +249,8 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 			applyLeaseResolvers(&l, repPtr)
 			applyLeaseMemoryLimit(&l, repPtr)
 			moved := transitionLease(&l, repPtr, now)
-			if moved || killed {
+			limitApplied := !int64PtrEq(beforeLimit, AppliedMemoryLimitBytes(l))
+			if moved || killed || limitApplied {
 				upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l))
 				if uerr != nil {
 					return uerr

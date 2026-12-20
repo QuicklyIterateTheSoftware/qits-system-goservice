@@ -116,9 +116,10 @@ type targetLeaseChangedEvent struct {
 	OomKills   *int64    `json:"oomKills"`
 	OomScope   *string   `json:"oomScope"`
 	OccurredAt time.Time `json:"occurredAt"`
-	ProjectID  *string   `json:"projectId,omitempty"`
-	TargetName *string   `json:"targetName,omitempty"`
-	OomKilled  *bool     `json:"oomKilled,omitempty"`
+	ProjectID        *string   `json:"projectId,omitempty"`
+	TargetName       *string   `json:"targetName,omitempty"`
+	OomKilled        *bool     `json:"oomKilled,omitempty"`
+	MemoryLimitBytes *int64    `json:"memoryLimitBytes,omitempty"`
 }
 
 type targetLoginChangedEvent struct {
@@ -232,9 +233,10 @@ func (e *Events) LeaseChanged(ctx context.Context, lease store.Lease, targetName
 		OomKills:   lease.OomKills,
 		OomScope:   OomScope(lease),
 		OccurredAt: time.Now().UTC(),
-		ProjectID:  projectSlug,
-		TargetName: targetName,
-		OomKilled:  lease.OomKilled,
+		ProjectID:        projectSlug,
+		TargetName:       targetName,
+		OomKilled:        lease.OomKilled,
+		MemoryLimitBytes: AppliedMemoryLimitBytes(lease),
 	}
 	if !e.leaseViewChanged(ev) {
 		return
