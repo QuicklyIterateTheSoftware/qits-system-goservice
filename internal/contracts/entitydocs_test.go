@@ -67,6 +67,10 @@ var entityDocs = entitydocs.Options{
 			"setTargetMaintenance",
 		),
 		"warm_image": entitydocs.Domain("listWarmImages"),
+		"warm_image_pending_release": entitydocs.Technical(
+			"Warm-images listener queue holding the newest slot image release per slot type seen during a " +
+				"catch-up, moved to warm_image once the consumer reaches the head of the log (qits-4286).",
+		),
 		"work_volume": entitydocs.Domain(
 			"getTargetCapacity", "getTargetsUsage", "holdWorkVolume",
 			"listWorkVolumes", "purgeWorkVolume", "purgeWorkVolumeAsOperator",

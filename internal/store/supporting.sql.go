@@ -33,6 +33,20 @@ func (q *Queries) DeleteLoginIssueSighting(ctx context.Context, arg DeleteLoginI
 	return err
 }
 
+const deleteWarmImagePendingRelease = `-- name: DeleteWarmImagePendingRelease :exec
+delete from warm_image_pending_release where slot_type = $1 and version = $2
+`
+
+type DeleteWarmImagePendingReleaseParams struct {
+	SlotType string
+	Version  string
+}
+
+func (q *Queries) DeleteWarmImagePendingRelease(ctx context.Context, arg DeleteWarmImagePendingReleaseParams) error {
+	_, err := q.db.Exec(ctx, deleteWarmImagePendingRelease, arg.SlotType, arg.Version)
+	return err
+}
+
 const getWarmImage = `-- name: GetWarmImage :one
 select slot_type, package_name, version, image, updated_at, causation_id from warm_image where slot_type = $1
 `
@@ -46,6 +60,23 @@ func (q *Queries) GetWarmImage(ctx context.Context, slotType string) (WarmImage,
 		&i.Version,
 		&i.Image,
 		&i.UpdatedAt,
+		&i.CausationID,
+	)
+	return i, err
+}
+
+const getWarmImagePendingRelease = `-- name: GetWarmImagePendingRelease :one
+select slot_type, package_name, version, queued_at, causation_id from warm_image_pending_release where slot_type = $1
+`
+
+func (q *Queries) GetWarmImagePendingRelease(ctx context.Context, slotType string) (WarmImagePendingRelease, error) {
+	row := q.db.QueryRow(ctx, getWarmImagePendingRelease, slotType)
+	var i WarmImagePendingRelease
+	err := row.Scan(
+		&i.SlotType,
+		&i.PackageName,
+		&i.Version,
+		&i.QueuedAt,
 		&i.CausationID,
 	)
 	return i, err
@@ -242,6 +273,36 @@ func (q *Queries) ListTargetAudit(ctx context.Context, arg ListTargetAuditParams
 	return items, nil
 }
 
+const listWarmImagePendingReleases = `-- name: ListWarmImagePendingReleases :many
+select slot_type, package_name, version, queued_at, causation_id from warm_image_pending_release order by slot_type
+`
+
+func (q *Queries) ListWarmImagePendingReleases(ctx context.Context) ([]WarmImagePendingRelease, error) {
+	rows, err := q.db.Query(ctx, listWarmImagePendingReleases)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WarmImagePendingRelease
+	for rows.Next() {
+		var i WarmImagePendingRelease
+		if err := rows.Scan(
+			&i.SlotType,
+			&i.PackageName,
+			&i.Version,
+			&i.QueuedAt,
+			&i.CausationID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWarmImages = `-- name: ListWarmImages :many
 select slot_type, package_name, version, image, updated_at, causation_id from warm_image
 `
@@ -353,4 +414,33 @@ func (q *Queries) UpsertWarmImage(ctx context.Context, arg UpsertWarmImageParams
 		&i.CausationID,
 	)
 	return i, err
+}
+
+const upsertWarmImagePendingRelease = `-- name: UpsertWarmImagePendingRelease :exec
+insert into warm_image_pending_release (slot_type, package_name, version, queued_at, causation_id)
+values ($1, $2, $3, $4, $5)
+on conflict (slot_type) do update set
+    package_name = excluded.package_name,
+    version = excluded.version,
+    queued_at = excluded.queued_at,
+    causation_id = excluded.causation_id
+`
+
+type UpsertWarmImagePendingReleaseParams struct {
+	SlotType    string
+	PackageName string
+	Version     string
+	QueuedAt    time.Time
+	CausationID *string
+}
+
+func (q *Queries) UpsertWarmImagePendingRelease(ctx context.Context, arg UpsertWarmImagePendingReleaseParams) error {
+	_, err := q.db.Exec(ctx, upsertWarmImagePendingRelease,
+		arg.SlotType,
+		arg.PackageName,
+		arg.Version,
+		arg.QueuedAt,
+		arg.CausationID,
+	)
+	return err
 }

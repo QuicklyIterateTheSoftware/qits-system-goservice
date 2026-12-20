@@ -350,8 +350,13 @@ func FromEnv() Config {
 			SlotImages:              slotImages,
 			WorkspaceImage:          envOr("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE", "qits/qits-workspace"),
 			WorkspaceImageVersion:   wsVersion,
+			// The packages each warm slot image is released as (qits-4286): qits/workspace is
+			// built by qits-workspace-godaemon, qits/project-agent by qits-projects-daemon. The
+			// Go port named "qits/qits-workspace", which nothing releases, so warm_image stood
+			// still from the cutover (2026-12-17) on.
 			WarmImagePackages: map[string]string{
-				"qits/qits-workspace": "WORKSPACE",
+				"qits/workspace":     "WORKSPACE",
+				"qits/project-agent": "DESK",
 			},
 			ProbeImageFallback:     probeFallback,
 			ProjectsURL:            projectsURL,

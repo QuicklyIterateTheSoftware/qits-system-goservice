@@ -28,6 +28,24 @@ on conflict (slot_type) do update set
     causation_id = excluded.causation_id
 returning *;
 
+-- name: GetWarmImagePendingRelease :one
+select * from warm_image_pending_release where slot_type = $1;
+
+-- name: UpsertWarmImagePendingRelease :exec
+insert into warm_image_pending_release (slot_type, package_name, version, queued_at, causation_id)
+values ($1, $2, $3, $4, $5)
+on conflict (slot_type) do update set
+    package_name = excluded.package_name,
+    version = excluded.version,
+    queued_at = excluded.queued_at,
+    causation_id = excluded.causation_id;
+
+-- name: ListWarmImagePendingReleases :many
+select * from warm_image_pending_release order by slot_type;
+
+-- name: DeleteWarmImagePendingRelease :exec
+delete from warm_image_pending_release where slot_type = $1 and version = $2;
+
 -- name: InsertLoginIssue :one
 insert into login_issue (
     id, subject, harness, target_id, target_name, issue, opened_at

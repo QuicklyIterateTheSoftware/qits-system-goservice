@@ -174,10 +174,17 @@ func run(ctx context.Context) error {
 	targetSvc.SetOnboarding(onboardingClient)
 
 	if esdb != nil && cfg.EventstreamEnabled {
+		// esBus is assigned below; the listeners only call CaughtUp once the bus runs.
 		listeners := bus.Listeners(bus.Deps{
 			Targets:     targetSvc,
 			Certificate: certificate,
 			Log:         log,
+			CaughtUp: func(c context.Context) error {
+				if esBus == nil {
+					return errors.New("eventstream bus not wired yet")
+				}
+				return esBus.Ready(c)
+			},
 		})
 		esBus, err = eventstream.New(eventstream.Options{
 			Tokens:        tokens,
@@ -228,6 +235,18 @@ func run(ctx context.Context) error {
 
 	startTicker(cfg.Targets.HeartbeatInterval, func(_ context.Context) { registry.HeartbeatTick(time.Now().UTC()) })
 	startTicker(cfg.Targets.EstateInterval, func(c context.Context) { targetSvc.EstateTick(c) })
+	if esBus != nil {
+		// Releases queued while the warm-images consumer caught up move to warm_image once it has
+		// reached the head of the log (qits-4286), even when no further release arrives to do it.
+		startTicker(cfg.Targets.EstateInterval, func(c context.Context) {
+			if esBus.Ready(c) != nil {
+				return
+			}
+			if _, err := targetSvc.FlushWarmReleases(c); err != nil {
+				log.Warn("moving queued warm image releases failed", "error", err)
+			}
+		})
+	}
 	startTicker(cfg.Targets.EndingCheckInterval, func(c context.Context) { targetSvc.EndingDeadlineTick(c, time.Now().UTC()) })
 	startTicker(cfg.Targets.OfflineInterval, func(c context.Context) { targetSvc.OfflineTargetsTick(c, time.Now().UTC()) })
 	startTicker(cfg.Targets.MaintenanceInterval, func(c context.Context) { targetSvc.MaintenanceTick(c, time.Now().UTC()) })

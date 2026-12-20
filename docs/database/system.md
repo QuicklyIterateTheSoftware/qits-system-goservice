@@ -217,6 +217,14 @@ erDiagram
     timestamptz updated_at "not null"
     text version "not null"
   }
+  %% warm_image_pending_release: qits.wohlben.eu/qits-system-goservice/internal/store.WarmImagePendingRelease (service)
+  warm_image_pending_release {
+    text slot_type PK "not null"
+    uuid causation_id
+    text package_name "not null"
+    timestamptz queued_at "not null"
+    text version "not null"
+  }
   %% work_volume: qits.wohlben.eu/qits-system-goservice/internal/store.WorkVolume (service)
   work_volume {
     text owner_app PK "not null"

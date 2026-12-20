@@ -93,6 +93,11 @@ type Service struct {
 	// target's bound and then write, so two at once could both pass it.
 	releaseAdmitMu sync.Mutex
 
+	// warmMu serialises warm_image writes (qits-4286): a live release and a queued one moved at
+	// the end of a catch-up each read the slot's version and then write, so two at once could
+	// put an older image back.
+	warmMu sync.Mutex
+
 	// Single-flight coalesced allocation pass
 	allocMu     sync.Mutex
 	allocQueued atomic.Bool
@@ -1168,33 +1173,6 @@ func (s *Service) ListWarmImages(ctx context.Context) ([]WarmImageView, error) {
 		out = append(out, WarmImageToView(r))
 	}
 	return out, nil
-}
-
-func (s *Service) OnSoftwareRelease(ctx context.Context, pkg, version string, causationID *string) error {
-	slotTypeStr, ok := s.cfg.Targets.WarmImagePackages[pkg]
-	if !ok {
-		return nil
-	}
-	reg := strings.TrimRight(s.addresses.RegistryHost(), "/")
-	img := pkg + ":" + version
-	if reg != "" {
-		img = reg + "/" + pkg + ":" + version
-	}
-	if _, err := s.q.UpsertWarmImage(ctx, store.UpsertWarmImageParams{
-		SlotType:    slotTypeStr,
-		PackageName: pkg,
-		Version:     version,
-		Image:       img,
-		UpdatedAt:   time.Now().UTC(),
-		CausationID: causationID,
-	}); err != nil {
-		return err
-	}
-	// Push estates to all connected targets so they pull the newly released warm image.
-	for _, tid := range s.registry.ConnectedTargetIDs() {
-		s.PushEstate(ctx, tid)
-	}
-	return nil
 }
 
 // --- Audit Log ---

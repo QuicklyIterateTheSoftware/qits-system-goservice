@@ -222,6 +222,14 @@ type WarmImage struct {
 	CausationID *string
 }
 
+type WarmImagePendingRelease struct {
+	SlotType    string
+	PackageName string
+	Version     string
+	QueuedAt    time.Time
+	CausationID *string
+}
+
 type WorkVolume struct {
 	OwnerApp          string
 	WorkKey           string
