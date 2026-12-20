@@ -29,6 +29,14 @@
 // with its processes, so the kill would otherwise never be read. It is
 // exported for a day after it finished, then left alone.
 //
+// The host's tree must actually be there: Root has to be a cgroup v2 root
+// (it holds cgroup.controllers). When it is not, nothing can be located, so
+// the sampler says so once, as one error naming the missing bind, and reads
+// no container until the tree appears; it does not blame each container in
+// turn. A declared bind reaches a swarm service only when the service is
+// created: qits-deployments' update keeps a live service's mounts, so a bind
+// added to a running service needs that service recreated (qits-3830).
+//
 // The sampler sees one node. A swarm of several nodes needs one per node.
 package containermem
 
@@ -37,6 +45,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -82,6 +92,8 @@ type Sampler struct {
 	driver   string
 	known    map[string]*container
 	warnedAt map[string]bool
+	// noTree is whether the last look found no cgroup v2 tree at Root.
+	noTree bool
 }
 
 type container struct {
@@ -120,6 +132,20 @@ func (s *Sampler) Tick(ctx context.Context) (int, error) {
 	if s.Now != nil {
 		now = s.Now
 	}
+	if !HostTree(s.Root) {
+		if !s.noTree && s.Log != nil {
+			s.Log.Error("no host cgroup tree: container memory is not sampled",
+				"root", s.Root,
+				"why", "the bind /sys/fs/cgroup:"+s.Root+":ro is missing from this container; "+
+					"a bind declared after the swarm service was created reaches it only when the service is recreated")
+		}
+		s.noTree = true
+		return 0, nil
+	}
+	if s.noTree && s.Log != nil {
+		s.Log.Info("host cgroup tree found: sampling container memory", "root", s.Root)
+	}
+	s.noTree = false
 	if s.driver == "" {
 		if out, err := s.Docker.Run(ctx, []string{s.Docker.Binary(), "info", "--format", "{{.CgroupDriver}}"}); err == nil {
 			s.driver = strings.TrimSpace(out)
@@ -198,6 +224,16 @@ func (s *Sampler) Tick(ctx context.Context) (int, error) {
 		}
 	}
 	return exported, nil
+}
+
+// HostTree reports whether root is a cgroup v2 root: a directory holding
+// cgroup.controllers.
+func HostTree(root string) bool {
+	if root == "" {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(root, "cgroup.controllers"))
+	return err == nil && fi.Mode().IsRegular()
 }
 
 func (s *Sampler) list(ctx context.Context) ([]string, error) {
