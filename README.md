@@ -19,6 +19,33 @@ the project, and reconciling the wrapper is what puts a stray one back.
   ordinary commit.
 - `.gitignore` — build output and local state, per language. Add yours as the component grows.
 
+## Installing a target (qits-4232)
+
+Declare a target (`POST /system/api/targets`, `qits targets create`, or System → Targets) and paste
+the one line it answers, as root, on the node:
+
+    curl -fsSL https://public.qits.<domain>/onboarding | sudo env QITS_ONBOARDING_TOKEN='qits_onb_t_…' \
+      QITS_SYSTEM_RUNNER_URL='…' QITS_SYSTEM_RUNNER_ID='…' QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='…' QITS_SYSTEM_RUNNER_SLOTS='…' sh
+
+- **It needs no tunnel.** Every platform host is private except `public.qits.<domain>`, so the line
+  pipes qits-onboarding's public one-line script. That script downloads `qits-node-tunnel`, redeems
+  the onboarding token for the node's WireGuard tunnel, waits for qits-system over it, then fetches
+  this service's `install.sh` with the registration token and runs it with the runner's four values.
+  `install.sh` skips its own network join when `qits-node-tunnel` is already active.
+- **The onboarding token is single-use and lasts 7 days.** qits-system mints it at qits-onboarding
+  (`POST /onboarding/api/tokens`, kind `TARGET`, label the target's name, ttl `168h`) with its own
+  client token, after the target is stored, because qits-onboarding asks qits-system whether the
+  target exists. Only the token's id is kept (`target.onboarding_token_id`).
+- **Rotate for a fresh line** (`POST /system/api/targets/{id}/registration-token`). A rotation
+  revokes the previous onboarding token first (one already redeemed or expired is fine), then mints
+  a new one. Decommissioning a target revokes it too.
+- **qits-onboarding unreachable**: a declare or rotation answers 503
+  `{"code":"ONBOARDING_UNAVAILABLE","error":"onboarding-unavailable"}`. The target stays declared,
+  and rotating it later gives a line.
+- **Configuration**: `QITS_ONBOARDING_URL` (private API, default
+  `https://onboarding.qits.<QITS_DOMAIN>/onboarding`) and `QITS_ONBOARDING_PUBLIC_BASE` (the base
+  the line pipes, default `https://public.qits.<QITS_DOMAIN>/onboarding`).
+
 ## Lease requirements on target capabilities (qits-4171)
 
 A lease may name `requires` (today only `kvm`): the capabilities its target's runner must report

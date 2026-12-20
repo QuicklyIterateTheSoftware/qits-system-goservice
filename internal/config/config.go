@@ -173,8 +173,14 @@ type TargetsConfig struct {
 	ProbeImageFallback      string
 
 	// External peers for targets
-	ProjectsURL            string
-	EgressURL              string
+	ProjectsURL string
+	EgressURL   string
+	// OnboardingURL is qits-onboarding's private base (QITS_ONBOARDING_URL, default
+	// https://onboarding.qits.<domain>/onboarding): every install line mints a TARGET token there
+	// (qits-4232). OnboardingPublicBase is the public one-line script the line pipes
+	// (QITS_ONBOARDING_PUBLIC_BASE, default https://public.qits.<domain>/onboarding).
+	OnboardingURL          string
+	OnboardingPublicBase   string
 	LoginIssuesEnabled     bool
 	LoginIssuesConfirm     time.Duration
 	LoginIssuesRecheck     time.Duration
@@ -214,6 +220,14 @@ func FromEnv() Config {
 	egressURL := strings.TrimSpace(os.Getenv("QITS_EGRESS_URL"))
 	if egressURL == "" && domain != "" {
 		egressURL = fmt.Sprintf("https://egress.qits.%s/egress", domain)
+	}
+	onboardingURL := strings.TrimSpace(os.Getenv("QITS_ONBOARDING_URL"))
+	if onboardingURL == "" && domain != "" {
+		onboardingURL = fmt.Sprintf("https://onboarding.qits.%s/onboarding", domain)
+	}
+	onboardingPublicBase := strings.TrimRight(strings.TrimSpace(os.Getenv("QITS_ONBOARDING_PUBLIC_BASE")), "/")
+	if onboardingPublicBase == "" && domain != "" {
+		onboardingPublicBase = fmt.Sprintf("https://public.qits.%s/onboarding", domain)
 	}
 
 	telemetryURL := strings.TrimSpace(os.Getenv("QITS_TELEMETRY_ENDPOINT"))
@@ -342,6 +356,8 @@ func FromEnv() Config {
 			ProbeImageFallback:     probeFallback,
 			ProjectsURL:            projectsURL,
 			EgressURL:              egressURL,
+			OnboardingURL:          onboardingURL,
+			OnboardingPublicBase:   onboardingPublicBase,
 			LoginIssuesEnabled:     envBool("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_ENABLED", true),
 			LoginIssuesConfirm:     envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_CONFIRM", 5*time.Minute),
 			LoginIssuesRecheck:     envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_RECHECK", 15*time.Minute),

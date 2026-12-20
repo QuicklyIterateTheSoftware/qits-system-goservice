@@ -163,6 +163,7 @@ erDiagram
     timestamptz node_mirror_images_reset_at
     bigint node_mirror_images_reset_generation "not null"
     bigint node_oom_kills
+    uuid onboarding_token_id
     text quarantine_reason
     timestamptz quarantined_at
     timestamptz registered_at

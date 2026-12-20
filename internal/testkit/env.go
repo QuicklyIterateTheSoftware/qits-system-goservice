@@ -377,6 +377,7 @@ type Env struct {
 	Q         *store.Queries
 	Cfg       config.Config
 	Idp       *Idp
+	Onboarding *Onboarding
 	FakeDocker *FakeDocker
 	Docker    *dockercli.CLI
 	Reads     *reads.Reader
@@ -397,6 +398,7 @@ func Start(t *testing.T) *Env {
 	t.Helper()
 	pool := OpenDB(t)
 	idp := NewIdp(t)
+	onb := NewOnboarding(t)
 	fd := NewFakeDocker(t)
 	log := slog.Default()
 
@@ -426,6 +428,8 @@ func Start(t *testing.T) *Env {
 	cfg.Targets.HealthTimeout = 5 * time.Second
 	cfg.Targets.LoginIssuesEnabled = false
 	cfg.Targets.NodeMemoryReserve = "2g"
+	cfg.Targets.OnboardingURL = onb.URL + "/onboarding"
+	cfg.Targets.OnboardingPublicBase = "https://public.qits.wohlben.eu/onboarding"
 
 	cli := dockercli.New(cfg.DockerBinary, cfg.DockerTimeout, log)
 	reader := reads.New(cli, 5000, 1048576)
@@ -457,6 +461,9 @@ func Start(t *testing.T) *Env {
 		pool.Pool, cfg, reg, healthMgr, dockerMgr, execMgr, signInMgr,
 		addresses, pins, installScript, comm, nil, eventsPub, loginIssues, log,
 	)
+	targetSvc.SetOnboarding(peers.NewOnboardingClient(cfg.Targets.OnboardingURL,
+		func(context.Context) (string, error) { return "Bearer suite-system-client", nil },
+		&http.Client{Timeout: 5 * time.Second}, log))
 	runnerSock := runner.NewSocketHandler(reg, healthMgr, dockerMgr, execMgr, signInMgr, targetSvc, log)
 
 	baseHandler := server.New(server.Deps{
@@ -493,6 +500,7 @@ func Start(t *testing.T) *Env {
 		Q:          q,
 		Cfg:        cfg,
 		Idp:        idp,
+		Onboarding: onb,
 		FakeDocker: fd,
 		Docker:     cli,
 		Reads:      reader,
@@ -513,6 +521,7 @@ func (e *Env) Reset(t testing.TB) {
 	t.Helper()
 	e.FakeDocker.ResetMarkers()
 	e.Idp.Reset()
+	e.Onboarding.Reset()
 	e.Terminals.CloseAll()
 	e.Targets.ResetInMemory()
 	_, err := e.Pool.Exec(context.Background(), `

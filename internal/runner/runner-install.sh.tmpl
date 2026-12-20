@@ -10,8 +10,11 @@
 # (LifecycleArgv.runSuccessor): the toolkit's InstallScriptContractTest runs this script against a
 # stub docker and holds the two to one argv, element for element, so change them together.
 #
-# Not run by hand: {{PAGE}} hands out ONE LINE that downloads this script and pipes it into `sudo env
-# {{ENV_PREFIX}}URL=... {{ENV_PREFIX}}ID=... {{ENV_PREFIX}}REGISTRATION_TOKEN=... {{ENV_PREFIX}}SLOTS=... sh`.
+# Not run by hand: {{PAGE}} hands out ONE LINE that pipes qits-onboarding's public one-line script
+# into `sudo env QITS_ONBOARDING_TOKEN=... {{ENV_PREFIX}}URL=... {{ENV_PREFIX}}ID=...
+# {{ENV_PREFIX}}REGISTRATION_TOKEN=... {{ENV_PREFIX}}SLOTS=... sh` (qits-4232). That script redeems the
+# onboarding token for the node's tunnel (qits-node-tunnel redeem), waits for the platform over it,
+# and then downloads THIS script with the registration token and runs it in the same environment.
 # So this script carries no secret and names no runner: the four values come from its environment,
 # and it runs in a shell of its own, so a refusal ends that shell and never the one it was pasted
 # into. Everything below is inside main(), called on the last line, so a download cut short runs
@@ -21,8 +24,9 @@
 #
 #   1. refuses, one sentence each, when a value is missing or carries a character this script will
 #      not hand to docker, or when docker does not answer;
-#   2. best effort, and only when the server named a network to join: joins the platform's private
-#      network as a WireGuard peer (qits-1977), while the registration token still works;
+#   2. best effort, and only when the server named a network to join and the node is not on it yet
+#      (the onboarding line has normally joined it already): joins the platform's private network
+#      as a WireGuard peer (qits-1977), while the registration token still works;
 #   3. logs in to the platform's registry with the registration token, in a throwaway docker config
 #      that is deleted right after, and pulls the runner image — the host's own docker config is
 #      never written;
@@ -52,9 +56,15 @@ require() { # $1 = name, $2 = value
 }
 
 # The node joins the platform's private network as a WireGuard peer (qits-1977): a host-level
-# userspace tunnel to the private edge only, and split DNS for the platform's zone. It is best
-# effort: a node that cannot join still runs its runner, and reaches the platform publicly.
+# userspace tunnel to the private edge only, and split DNS for the platform's zone. A node that came
+# in through the onboarding line already runs qits-node-tunnel, redeemed with its onboarding token
+# (qits-4232), so there is nothing to join. Otherwise it is best effort: a node that cannot join
+# still installs its runner, but every platform host is private, so that runner reaches the
+# platform only if the node has another way onto the private network.
 join_network() {
+  if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet qits-node-tunnel; then
+    return 0
+  fi
   url='{{NETWORK_ACCESS_URL}}'
   [ -n "$url" ] || return 0
   if [ "$(id -u)" != 0 ]; then

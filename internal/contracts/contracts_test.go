@@ -23,6 +23,7 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/auth"
 	"qits.wohlben.eu/qits-integrations-golib/contracts"
 	"qits.wohlben.eu/qits-integrations-golib/tlscert"
+	onboardinggoldenmasters "qits.wohlben.eu/qits-onboarding-golden-masters"
 	projectsgoldenmasters "qits.wohlben.eu/qits-projects-golden-masters"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/bus"
@@ -328,6 +329,79 @@ func egressPact(t *testing.T) contracts.ConsumerPact {
 	)
 }
 
+// onboardingPact: every install line mints a qits-onboarding TARGET token (qits-4232), and a
+// rotation or decommission revokes the previous one, where one no longer active (409) or gone (404)
+// is as good as revoked.
+func onboardingPact(t *testing.T) contracts.ConsumerPact {
+	gm := contracts.MustReadGoldenMasters(t, onboardinggoldenmasters.FS, "qits-onboarding-goservice")
+	const mintState = "a target registered in qits-system"
+	op, err := gm.Operation(mintState, "mintToken")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mintBody, err := json.Marshal(map[string]any{
+		"kind":     "TARGET",
+		"label":    "lab",
+		"targetId": matchers.FromProviderState(op.Expression("{targetId}"), op.Params["targetId"]),
+		"ttl":      peers.OnboardingTTL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bearer := func(_ context.Context) (string, error) { return "Bearer contract", nil }
+	client := func(base string) *peers.OnboardingClient {
+		return peers.NewOnboardingClient(base+"/onboarding", bearer, http.DefaultClient, slog.Default())
+	}
+	rotate := contracts.OnOperation("rotateTargetRegistrationToken")
+	revoke := func(ctx context.Context, base string, op contracts.Operation) error {
+		return client(base).RevokeToken(ctx, op.Params["tokenId"])
+	}
+	return gm.Pact(t, "qits-system-goservice", nil,
+		contracts.GoldenRow{
+			Trigger:     contracts.OnOperation("createTarget"),
+			State:       mintState,
+			OperationID: "mintToken",
+			Client:      "internal/peers.OnboardingClient.MintTargetToken",
+			Consumes:    []string{"id", "token"},
+			Body:        mintBody,
+			BodyType:    "application/json",
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				tok, err := client(base).MintTargetToken(ctx, op.Params["targetId"], "lab")
+				if err != nil {
+					return err
+				}
+				if tok.ID == "" || tok.Token == "" {
+					return fmt.Errorf("minted no id or token: %+v", tok)
+				}
+				return nil
+			},
+		},
+		contracts.GoldenRow{
+			Trigger:     rotate,
+			State:       "an active device token",
+			OperationID: "revokeToken",
+			Client:      "internal/peers.OnboardingClient.RevokeToken",
+			Call:        revoke,
+		},
+		contracts.GoldenRow{
+			Trigger:     rotate,
+			State:       "a revoked device token",
+			OperationID: "revokeToken",
+			Variant:     "(no longer active)",
+			Client:      "internal/peers.OnboardingClient.RevokeToken",
+			Call:        revoke,
+		},
+		contracts.GoldenRow{
+			Trigger:     contracts.OnOperation("deleteTarget"),
+			State:       "no token with the given id",
+			OperationID: "revokeToken",
+			Variant:     "(already gone)",
+			Client:      "internal/peers.OnboardingClient.RevokeToken",
+			Call:        revoke,
+		},
+	)
+}
+
 func ownPacts(t *testing.T) []contracts.ConsumerPact {
 	out := idpPact(t)
 	return append(out,
@@ -347,6 +421,7 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 		}),
 		projectsPact(t),
 		egressPact(t),
+		onboardingPact(t),
 	)
 }
 

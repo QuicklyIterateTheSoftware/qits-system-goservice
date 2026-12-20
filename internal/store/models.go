@@ -184,6 +184,7 @@ type Target struct {
 	MaintenanceLeasesEndedAt           *time.Time
 	MaintenanceAnnouncedAt             *time.Time
 	HostCleanup                        string
+	OnboardingTokenID                  *string
 }
 
 type TargetAudit struct {
