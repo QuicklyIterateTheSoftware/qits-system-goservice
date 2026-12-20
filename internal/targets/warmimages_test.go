@@ -44,19 +44,28 @@ func warmRow(t *testing.T, q *store.Queries, slot string) store.WarmImage {
 	return w
 }
 
-// The cause of qits-4286: the default map named "qits/qits-workspace", which nothing releases,
-// and no package for DESK. The slot images are released as qits/workspace (qits-workspace-godaemon)
-// and qits/project-agent (qits-projects-daemon).
+// The cause of qits-4286: the default map named "qits/qits-workspace", which nothing releases.
+// qits-4309: desks run qits/workspace (qits-4214), and qits/project-agent is released by nothing
+// since qits-projects-daemon retired, so qits/workspace warms both slots and every warm package
+// is a released slot image.
 func TestWarmImagePackagesNameTheReleasedSlotImages(t *testing.T) {
 	cfg := config.FromEnv()
-	want := map[string]string{"qits/workspace": "WORKSPACE", "qits/project-agent": "DESK"}
-	for pkg, slot := range want {
-		if got := cfg.Targets.WarmImagePackages[pkg]; got != slot {
-			t.Errorf("WarmImagePackages[%q] = %q, want %q", pkg, got, slot)
+	got := cfg.Targets.WarmImagePackages["qits/workspace"]
+	if len(got) != 2 || got[0] != "WORKSPACE" || got[1] != "DESK" {
+		t.Errorf("WarmImagePackages[qits/workspace] = %v, want [WORKSPACE DESK]", got)
+	}
+	for pkg := range cfg.Targets.WarmImagePackages {
+		if _, ok := config.ReleasedSlotImages[pkg]; !ok {
+			t.Errorf("WarmImagePackages names %q, which no repository releases", pkg)
 		}
 	}
-	if _, ok := cfg.Targets.WarmImagePackages["qits/qits-workspace"]; ok {
-		t.Error("WarmImagePackages still names qits/qits-workspace, which nothing releases")
+	for _, stale := range []string{"qits/qits-workspace", "qits/project-agent"} {
+		if _, ok := cfg.Targets.WarmImagePackages[stale]; ok {
+			t.Errorf("WarmImagePackages still names %s, which nothing releases", stale)
+		}
+		if _, ok := config.ReleasedSlotImages[stale]; ok {
+			t.Errorf("ReleasedSlotImages names %s, which nothing releases", stale)
+		}
 	}
 }
 
@@ -83,11 +92,12 @@ func TestOnSoftwareReleaseWarmsTheSlotAndKeepsTheNewest(t *testing.T) {
 	ctx := context.Background()
 	svc, q := newWarmService(t)
 
+	// qits/project-agent is retired (qits-4309): its release warms nothing.
 	if err := svc.OnSoftwareRelease(ctx, "qits/project-agent", "2026.1220.154118", nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := warmRow(t, q, "DESK").Image; got != "registry.qits.wohlben.eu/qits/project-agent:2026.1220.154118" {
-		t.Fatalf("DESK image = %q", got)
+	if rows, err := q.ListWarmImages(ctx); err != nil || len(rows) != 0 {
+		t.Fatalf("a qits/project-agent release warmed %d rows (err %v), want 0", len(rows), err)
 	}
 
 	if err := svc.OnSoftwareRelease(ctx, "qits/workspace", "2026.1220.194722", nil); err != nil {
@@ -98,8 +108,10 @@ func TestOnSoftwareReleaseWarmsTheSlotAndKeepsTheNewest(t *testing.T) {
 	if err := svc.OnSoftwareRelease(ctx, "qits/workspace", "2026.1220.154732", nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := warmRow(t, q, "WORKSPACE").Version; got != "2026.1220.194722" {
-		t.Fatalf("WORKSPACE version = %q, want the newest 2026.1220.194722", got)
+	for _, slot := range []string{"WORKSPACE", "DESK"} {
+		if got := warmRow(t, q, slot).Image; got != "registry.qits.wohlben.eu/qits/workspace:2026.1220.194722" {
+			t.Fatalf("%s image = %q, want the newest qits/workspace", slot, got)
+		}
 	}
 
 	if err := svc.OnSoftwareRelease(ctx, "qits/qits-network-access-goservice", "2026.1220.223059", nil); err != nil {
@@ -150,11 +162,11 @@ func TestQueuedWarmReleasesMoveOnlyTheNewestPerSlot(t *testing.T) {
 	if moved != 2 {
 		t.Fatalf("moved = %d, want 2", moved)
 	}
-	if got := warmRow(t, q, "WORKSPACE").Image; got != "registry.qits.wohlben.eu/qits/workspace:2026.1220.194722" {
-		t.Fatalf("WORKSPACE image = %q", got)
-	}
-	if got := warmRow(t, q, "DESK").Image; got != "registry.qits.wohlben.eu/qits/project-agent:2026.1220.154118" {
-		t.Fatalf("DESK image = %q", got)
+	// Both slots take the newest qits/workspace; the replayed qits/project-agent releases warm nothing.
+	for _, slot := range []string{"WORKSPACE", "DESK"} {
+		if got := warmRow(t, q, slot).Image; got != "registry.qits.wohlben.eu/qits/workspace:2026.1220.194722" {
+			t.Fatalf("%s image = %q", slot, got)
+		}
 	}
 	pending, err := q.ListWarmImagePendingReleases(ctx)
 	if err != nil {

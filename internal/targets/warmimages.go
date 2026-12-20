@@ -12,21 +12,24 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
 
-// WarmSlotOf answers the slot type whose warm image a released package is, from
-// config.Targets.WarmImagePackages.
-func (s *Service) WarmSlotOf(pkg string) (SlotType, bool) {
-	raw, ok := s.cfg.Targets.WarmImagePackages[pkg]
-	if !ok {
-		return "", false
+// WarmSlotsOf answers the slot types whose warm image a released package is, from
+// config.Targets.WarmImagePackages. One package can warm several slots: qits/workspace is the
+// image of both WORKSPACE and DESK (qits-4309).
+func (s *Service) WarmSlotsOf(pkg string) []SlotType {
+	var slots []SlotType
+	for _, raw := range s.cfg.Targets.WarmImagePackages[pkg] {
+		if st, ok := ParseSlotType(raw); ok {
+			slots = append(slots, st)
+		}
 	}
-	return ParseSlotType(raw)
+	return slots
 }
 
 // SlotImageUnmapped answers the slot type whose live leases run pkg's image although no
 // warm-image package names pkg (qits-4286): such a release is a slot image this service
 // cannot warm, which is worth a WARN rather than a silent skip.
 func (s *Service) SlotImageUnmapped(ctx context.Context, pkg string) (SlotType, bool) {
-	if _, ok := s.WarmSlotOf(pkg); ok {
+	if len(s.WarmSlotsOf(pkg)) > 0 {
 		return "", false
 	}
 	for _, st := range []SlotType{SlotWorkspace, SlotDesk} {
@@ -63,49 +66,52 @@ func (s *Service) warmImageRef(pkg, version string) string {
 	return pkg + ":" + version
 }
 
-// OnSoftwareRelease makes a released warm slot image the slot's warm image, unless the slot
-// already holds the same or a newer version of that package, and pushes every connected
-// target's estate when it moved. A package no warm slot names is ignored.
+// OnSoftwareRelease makes a released warm slot image the warm image of every slot it warms,
+// unless a slot already holds the same or a newer version of that package, and pushes every
+// connected target's estate once when one moved. A package no warm slot names is ignored.
 func (s *Service) OnSoftwareRelease(ctx context.Context, pkg, version string, causationID *string) error {
-	st, ok := s.WarmSlotOf(pkg)
-	if !ok {
-		return nil
+	anyMoved := false
+	for _, st := range s.WarmSlotsOf(pkg) {
+		moved, err := s.applyWarmImage(ctx, st, pkg, version, causationID)
+		if err != nil {
+			return err
+		}
+		anyMoved = anyMoved || moved
 	}
-	moved, err := s.applyWarmImage(ctx, st, pkg, version, causationID)
-	if err != nil || !moved {
-		return err
+	if anyMoved {
+		s.pushAllEstates(ctx)
 	}
-	s.pushAllEstates(ctx)
 	return nil
 }
 
 // QueueWarmRelease holds a release of a warm slot image that arrived while the consumer was
-// catching up, keeping only the newest version per slot. It reports whether it was kept.
+// catching up, for every slot it warms, keeping only the newest version per slot. It reports
+// whether it was kept for any slot.
 func (s *Service) QueueWarmRelease(ctx context.Context, pkg, version string, causationID *string) (bool, error) {
-	st, ok := s.WarmSlotOf(pkg)
-	if !ok {
-		return false, nil
-	}
 	s.warmMu.Lock()
 	defer s.warmMu.Unlock()
-	held, err := s.q.GetWarmImagePendingRelease(ctx, string(st))
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-	case err != nil:
-		return false, err
-	case held.PackageName == pkg && CompareCalver(version, held.Version) <= 0:
-		return false, nil
+	kept := false
+	for _, st := range s.WarmSlotsOf(pkg) {
+		held, err := s.q.GetWarmImagePendingRelease(ctx, string(st))
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			return kept, err
+		case held.PackageName == pkg && CompareCalver(version, held.Version) <= 0:
+			continue
+		}
+		if err := s.q.UpsertWarmImagePendingRelease(ctx, store.UpsertWarmImagePendingReleaseParams{
+			SlotType:    string(st),
+			PackageName: pkg,
+			Version:     version,
+			QueuedAt:    time.Now().UTC(),
+			CausationID: causationID,
+		}); err != nil {
+			return kept, err
+		}
+		kept = true
 	}
-	if err := s.q.UpsertWarmImagePendingRelease(ctx, store.UpsertWarmImagePendingReleaseParams{
-		SlotType:    string(st),
-		PackageName: pkg,
-		Version:     version,
-		QueuedAt:    time.Now().UTC(),
-		CausationID: causationID,
-	}); err != nil {
-		return false, err
-	}
-	return true, nil
+	return kept, nil
 }
 
 // FlushWarmReleases moves the queued releases to warm_image (each only if it is newer than

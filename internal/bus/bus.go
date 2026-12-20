@@ -22,7 +22,9 @@ const (
 	// package up under "qits/qits-workspace", which nothing releases, and settled every slot
 	// image release without warming it, so its watermark stands past releases it never applied.
 	// The -v2 id replays the log once so the newest workspace and project-agent images are warm
-	// without waiting for their next release.
+	// without waiting for their next release. qits-4309 did not bump it again: qits/project-agent
+	// stopped warming anything and qits/workspace now warms DESK too, and V0011 copies the current
+	// WORKSPACE row onto DESK once, which is the whole catch-up a second replay would have done.
 	ConsumerWarmImages   = "system.targets.warm-images-v2"
 	ConsumerCertificates = "system-certificates"
 )
@@ -87,7 +89,7 @@ func handleSoftwareRelease(ctx context.Context, d Deps, f eventstream.Frame) err
 			"event", f.ID, "packageName", pkg, "version", ver, "repoName", p.RepoName)
 		return nil
 	}
-	if _, ok := d.Targets.WarmSlotOf(pkg); !ok {
+	if len(d.Targets.WarmSlotsOf(pkg)) == 0 {
 		if st, suspect := d.Targets.SlotImageUnmapped(ctx, pkg); suspect {
 			warn(d, "SoftwareRelease of an image the slot's leases run names no warm slot, so it is not warmed",
 				"event", f.ID, "packageName", pkg, "version", ver, "repoName", p.RepoName, "slotType", string(st))

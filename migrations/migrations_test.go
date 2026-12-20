@@ -290,3 +290,87 @@ func TestNoAgentSlotTypeClearsStoredAgentState(t *testing.T) {
 		t.Error("an AGENT warm image was stored after V0007")
 	}
 }
+
+// TestTheDeskWarmImageCatchesUpToTheWorkspaceImage is qits-4309: V0011 moves the DESK warm image
+// from the retired qits/project-agent to the newest qits/workspace the WORKSPACE row holds, and
+// drops a queued qits/project-agent release. A DESK row already at the same or a newer
+// qits/workspace is not moved back.
+func TestTheDeskWarmImageCatchesUpToTheWorkspaceImage(t *testing.T) {
+	ctx := context.Background()
+	migs, err := db.Load(migrations.FS)
+	if err != nil {
+		t.Fatalf("load migrations: %v", err)
+	}
+	idx := -1
+	for i, m := range migs {
+		if m.Version == 11 {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		t.Fatal("no V0011")
+	}
+	seed := func(t *testing.T, name string, stmts ...string) *db.Pool {
+		t.Helper()
+		pool := openEmptyDB(t, name)
+		for i := 0; i < idx; i++ {
+			if _, err := pool.Exec(ctx, migs[i].SQL); err != nil {
+				t.Fatalf("seed %s: %v", migs[i].Name, err)
+			}
+		}
+		for _, stmt := range stmts {
+			if _, err := pool.Exec(ctx, stmt); err != nil {
+				t.Fatalf("seed: %v\n%s", err, stmt)
+			}
+		}
+		if _, err := pool.Exec(ctx, migs[idx].SQL); err != nil {
+			t.Fatalf("apply %s: %v", migs[idx].Name, err)
+		}
+		return pool
+	}
+	desk := func(t *testing.T, pool *db.Pool) (pkg, ver, image string) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `SELECT package_name, version, image FROM warm_image WHERE slot_type = 'DESK'`).Scan(&pkg, &ver, &image); err != nil {
+			t.Fatalf("DESK warm image: %v", err)
+		}
+		return
+	}
+
+	t.Run("the stale project-agent row moves to the workspace image", func(t *testing.T) {
+		// The table as it stood on 2026-12-20.
+		pool := seed(t, "desk_catch_up",
+			`INSERT INTO warm_image (slot_type, package_name, version, image, updated_at) VALUES
+				('WORKSPACE', 'qits/workspace', '2026.1220.194722', 'registry.qits.wohlben.eu/qits/workspace:2026.1220.194722', now()),
+				('DESK', 'qits/project-agent', '2026.1220.154118', 'registry.qits.wohlben.eu/qits/project-agent:2026.1220.154118', now())`,
+			`INSERT INTO warm_image_pending_release (slot_type, package_name, version, queued_at)
+				VALUES ('DESK', 'qits/project-agent', '2026.1220.160000', now())`,
+		)
+		if pkg, ver, img := desk(t, pool); pkg != "qits/workspace" || ver != "2026.1220.194722" ||
+			img != "registry.qits.wohlben.eu/qits/workspace:2026.1220.194722" {
+			t.Fatalf("DESK = %s %s %s, want the WORKSPACE image", pkg, ver, img)
+		}
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM warm_image_pending_release`).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("pending releases left = %d (err %v), want 0", n, err)
+		}
+	})
+
+	t.Run("a desk row already newer is not moved back", func(t *testing.T) {
+		pool := seed(t, "desk_newer",
+			`INSERT INTO warm_image (slot_type, package_name, version, image, updated_at) VALUES
+				('WORKSPACE', 'qits/workspace', '2026.920.120127', 'r/qits/workspace:2026.920.120127', now()),
+				('DESK', 'qits/workspace', '2026.1220.194722', 'r/qits/workspace:2026.1220.194722', now())`,
+		)
+		if _, ver, _ := desk(t, pool); ver != "2026.1220.194722" {
+			t.Fatalf("DESK version = %s, want 2026.1220.194722 kept", ver)
+		}
+	})
+
+	t.Run("no workspace row leaves the desk without one", func(t *testing.T) {
+		pool := seed(t, "desk_empty")
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM warm_image`).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("warm images = %d (err %v), want 0", n, err)
+		}
+	})
+}

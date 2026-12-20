@@ -197,7 +197,7 @@ type TargetsConfig struct {
 	SlotImages              []string
 	WorkspaceImage          string
 	WorkspaceImageVersion   string
-	WarmImagePackages       map[string]string // packageName -> slotType
+	WarmImagePackages       map[string][]string // packageName -> the slot types it warms
 	ProbeImageFallback      string
 
 	// External peers for targets
@@ -379,13 +379,14 @@ func FromEnv() Config {
 			SlotImages:              slotImages,
 			WorkspaceImage:          workspaceImage,
 			WorkspaceImageVersion:   wsVersion,
-			// The packages each warm slot image is released as (qits-4286): qits/workspace is
-			// built by qits-workspace-godaemon, qits/project-agent by qits-projects-daemon. The
-			// Go port named "qits/qits-workspace", which nothing releases, so warm_image stood
-			// still from the cutover (2026-12-17) on.
-			WarmImagePackages: map[string]string{
-				"qits/workspace":     "WORKSPACE",
-				"qits/project-agent": "DESK",
+			// The package each warm slot image is released as, and the slots it warms (qits-4286,
+			// qits-4309). qits/workspace, built by qits-workspace-godaemon, is the image both
+			// workspaces and desks run: desks moved onto it in qits-4214, and qits-projects-daemon,
+			// which released qits/project-agent, is retired, so that name warms nothing. The Go
+			// port named "qits/qits-workspace", which nothing releases, so warm_image stood still
+			// from the cutover (2026-12-17) until qits-4286.
+			WarmImagePackages: map[string][]string{
+				WorkspaceImagePackage: {"WORKSPACE", "DESK"},
 			},
 			ProbeImageFallback:     probeFallback,
 			ProjectsURL:            projectsURL,

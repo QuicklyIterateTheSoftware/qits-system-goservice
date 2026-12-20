@@ -103,11 +103,11 @@ func TestALiveSlotImageReleaseWarmsItsSlot(t *testing.T) {
 	if err := handleSoftwareRelease(f.ctx, f.deps, release("qits/project-agent", "2026.1220.154118", "qits-projects-daemon")); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.image(t, "WORKSPACE"); got != "registry.qits.wohlben.eu/qits/workspace:2026.1220.194722" {
-		t.Fatalf("WORKSPACE = %q", got)
-	}
-	if got := f.image(t, "DESK"); got != "registry.qits.wohlben.eu/qits/project-agent:2026.1220.154118" {
-		t.Fatalf("DESK = %q", got)
+	// One qits/workspace release warms both slots (qits-4309); qits/project-agent warms nothing.
+	for _, slot := range []string{"WORKSPACE", "DESK"} {
+		if got := f.image(t, slot); got != "registry.qits.wohlben.eu/qits/workspace:2026.1220.194722" {
+			t.Fatalf("%s = %q", slot, got)
+		}
 	}
 }
 
@@ -129,16 +129,23 @@ func TestAReplayQueuesUntilCaughtUpThenTheNewestMoves(t *testing.T) {
 		t.Fatalf("a replayed release reached warm_image before the consumer caught up: %q", got)
 	}
 
-	// Caught up: the next live release (of another slot) moves the queue first.
+	// Caught up: the next live release moves the queue first, then applies itself.
 	caughtUp = nil
-	if err := handleSoftwareRelease(f.ctx, f.deps, release("qits/project-agent", "2026.1220.160000", "qits-projects-daemon")); err != nil {
+	if err := handleSoftwareRelease(f.ctx, f.deps, release("qits/workspace", "2026.1220.150000", "qits-workspace-daemon")); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.image(t, "WORKSPACE"); got != "registry.qits.wohlben.eu/qits/workspace:2026.1220.194722" {
-		t.Fatalf("WORKSPACE = %q, want the newest replayed", got)
+	for _, slot := range []string{"WORKSPACE", "DESK"} {
+		if got := f.image(t, slot); got != "registry.qits.wohlben.eu/qits/workspace:2026.1220.194722" {
+			t.Fatalf("%s = %q, want the newest replayed (an older live release never moves it back)", slot, got)
+		}
 	}
-	if got := f.image(t, "DESK"); got != "registry.qits.wohlben.eu/qits/project-agent:2026.1220.160000" {
-		t.Fatalf("DESK = %q, want the live release", got)
+	if err := handleSoftwareRelease(f.ctx, f.deps, release("qits/workspace", "2026.1220.200000", "qits-workspace-godaemon")); err != nil {
+		t.Fatal(err)
+	}
+	for _, slot := range []string{"WORKSPACE", "DESK"} {
+		if got := f.image(t, slot); got != "registry.qits.wohlben.eu/qits/workspace:2026.1220.200000" {
+			t.Fatalf("%s = %q, want the live release", slot, got)
+		}
 	}
 }
 
