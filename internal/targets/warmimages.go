@@ -177,6 +177,8 @@ func (s *Service) pushAllEstates(ctx context.Context) {
 	for _, tid := range s.registry.ConnectedTargetIDs() {
 		s.PushEstate(ctx, tid)
 	}
+	// A moved warm image can move the login-probe image too (qits-4307).
+	s.RefreshProbeImages(ctx)
 }
 
 // CompareCalver orders two release versions (YYYY.MMDD.HHMMSS, segments not zero-padded) by

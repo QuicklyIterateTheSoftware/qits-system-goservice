@@ -140,7 +140,8 @@ func (s *Service) sendAckTo(ctx context.Context, t store.Target, sess *runner.Se
 		"slotImages":      slotImages,
 		"registryMirrors": s.addresses.RegistryMirrors(),
 	}
-	if probe := s.probeImage(); probe != "" {
+	probe := s.probeImage()
+	if probe != "" {
 		ext["probeImage"] = probe
 	}
 	if t.MaxReleaseMemory != nil && *t.MaxReleaseMemory > 0 {
@@ -204,7 +205,51 @@ func (s *Service) sendAckTo(ctx context.Context, t store.Target, sess *runner.Se
 		}
 	}
 
-	_ = sess.Sender.Send(protocol.BuildAck(slots, adopted, ext))
+	if err := sess.Sender.Send(protocol.BuildAck(slots, adopted, ext)); err == nil {
+		s.probeMu.Lock()
+		if s.ackedProbe == nil {
+			s.ackedProbe = map[string]ackedProbe{}
+		}
+		s.ackedProbe[t.ID] = ackedProbe{session: sess, image: probe}
+		s.probeMu.Unlock()
+	}
+}
+
+// RefreshProbeImages re-sends the Ack to every connected runner whose last Ack named another
+// login-probe image than the one probeImage answers now, and answers how many it sent
+// (qits-4307). The probe image used to travel only in the Ack of the startup handshake, so a
+// runner kept probing with, and protecting from its image sweep, a superseded workspace image
+// until it next reconnected. The runner already takes a re-sent Ack whole (the same frame a
+// target patch re-sends): it replaces the probe image, reprobes and drops the old image from its
+// current set. Only a session this process has already acked is refreshed: a session still
+// between its Hello and the Ack that answers it is left to that Ack, which alone carries the
+// adopted leases (a re-sent Ack adopts nothing).
+func (s *Service) RefreshProbeImages(ctx context.Context) int {
+	probe := s.probeImage()
+	if probe == "" {
+		return 0
+	}
+	sent := 0
+	for _, tid := range s.registry.ConnectedTargetIDs() {
+		sess := s.registry.AnyGreeted(tid)
+		if sess == nil {
+			continue
+		}
+		s.probeMu.Lock()
+		held, ok := s.ackedProbe[tid]
+		s.probeMu.Unlock()
+		if !ok || held.session != sess || held.image == probe {
+			continue
+		}
+		t, err := s.q.GetTarget(ctx, tid)
+		if err != nil {
+			continue
+		}
+		s.log.Info("re-sending the Ack: the login-probe image moved", "targetId", tid, "from", held.image, "to", probe)
+		s.sendAckTo(ctx, t, sess, nil, sess.Draining)
+		sent++
+	}
+	return sent
 }
 
 func (s *Service) PushEstate(ctx context.Context, targetID string) {
@@ -659,7 +704,8 @@ func int64PtrEq(a, b *int64) bool {
 
 // --- Background Sweeps ---
 
-// EstateTick runs an allocation pass and re-pushes estates to every connected target.
+// EstateTick runs an allocation pass, re-pushes estates to every connected target, and re-sends
+// the Ack to a runner whose login-probe image moved (qits-4307).
 func (s *Service) EstateTick(ctx context.Context) {
 	if _, err := s.Pass(ctx); err != nil {
 		s.log.Warn("estate tick allocation pass failed", "error", err)
@@ -667,6 +713,7 @@ func (s *Service) EstateTick(ctx context.Context) {
 	for _, tid := range s.registry.ConnectedTargetIDs() {
 		s.PushEstate(ctx, tid)
 	}
+	s.RefreshProbeImages(ctx)
 }
 
 // EndingDeadlineTick enforces ENDING nudge/deadline, GRANTED requeue/deadline, and

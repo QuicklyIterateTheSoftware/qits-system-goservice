@@ -111,9 +111,17 @@ type Service struct {
 	publishedUsage map[string]publishedUsage
 	usageNames     map[string]string // target id -> name, as last read with a published usage
 
-	// In-memory probe image tracking (by design)
+	// ackedProbe holds, per target, the session last sent an Ack and the login-probe image that
+	// Ack named (qits-4307), so RefreshProbeImages re-sends the Ack to a connected runner once the
+	// probe image moves, instead of leaving it on the one named at its startup handshake.
 	probeMu    sync.Mutex
-	newestSent string
+	ackedProbe map[string]ackedProbe
+}
+
+// ackedProbe is the login-probe image one session was last sent in an Ack.
+type ackedProbe struct {
+	session *runner.Session
+	image   string
 }
 
 // NewService constructs the targets domain Service and wires it to Registry.
@@ -223,7 +231,7 @@ func (s *Service) ResetInMemory() {
 	s.usageNames = map[string]string{}
 	s.usageMu.Unlock()
 	s.probeMu.Lock()
-	s.newestSent = ""
+	s.ackedProbe = nil
 	s.probeMu.Unlock()
 	s.registry.ResetInMemory()
 	if s.signIns != nil {
