@@ -127,6 +127,7 @@ erDiagram
     timestamptz dropped_at
     boolean git_mirror "not null"
     jsonb health
+    text host_cleanup "not null"
     boolean image_mirror "not null"
     bigint kernel_oom_kills
     timestamptz last_health_check_at

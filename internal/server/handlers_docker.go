@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
+	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
@@ -14,43 +15,75 @@ const headerTruncated = "X-Qits-Truncated"
 
 // resolveTargetID accepts either a target UUID or a target name (matching DockerDoor.resolve).
 func (s *Server) resolveTargetID(r *http.Request, idOrName string) (string, error) {
+	t, err := s.resolveTarget(r, idOrName)
+	if err != nil {
+		return "", err
+	}
+	return t.ID, nil
+}
+
+// resolveTarget is the target a door's {id} names, by UUID or by name.
+func (s *Server) resolveTarget(r *http.Request, idOrName string) (store.Target, error) {
 	if t, err := s.deps.Targets.Queries().GetTarget(r.Context(), idOrName); err == nil {
-		return t.ID, nil
+		return t, nil
 	}
 	if t, err := s.deps.Targets.Queries().GetTargetByName(r.Context(), idOrName); err == nil {
-		return t.ID, nil
+		return t, nil
 	}
-	return "", syserr.NotFound("No target " + idOrName)
+	return store.Target{}, syserr.NotFound("No target " + idOrName)
 }
 
 func (s *Server) runTargetDocker(r *http.Request, targetID string, leaseID *string, op string, name *string, tail *int, since *string, argv []string, timeoutSeconds *int) (protocol.DockerResult, error) {
+	req := protocol.DockerRequest{Op: op, Name: name, Tail: tail, Since: since, Argv: argv, TimeoutSeconds: timeoutSeconds}
+	return s.runTargetDockerRequest(r, targetID, leaseID, req, mapDockerStatus)
+}
+
+// runTargetDockerRequest relays req to the target's runner and records it in the target's audit
+// trail; a runner's answer other than OK is turned into the door's refusal by mapStatus.
+func (s *Server) runTargetDockerRequest(r *http.Request, targetID string, leaseID *string, req protocol.DockerRequest, mapStatus func(protocol.DockerResult) error) (protocol.DockerResult, error) {
 	caller := callerOperator(r)
-	auditOp := "DOCKER_" + op
-	res, err := s.deps.Targets.DockerManager().Call(r.Context(), targetID, op, name, tail, since, argv, timeoutSeconds)
+	auditOp := "DOCKER_" + req.Op
+	name := req.Name
+	// A host cleanup op's request is its audit row's args, so the trail says what it was asked.
+	var args any
+	if req.GC != nil {
+		args = json.RawMessage(*req.GC)
+	}
+	res, err := s.deps.Targets.DockerManager().Do(r.Context(), targetID, req)
 	if err != nil {
 		outcome := "ERROR"
 		if se, ok := err.(*syserr.Error); ok && se.Code != "" {
 			outcome = se.Code
 		}
-		s.deps.Targets.RecordAudit(r.Context(), caller.Actor, caller.Roles, &targetID, leaseID, auditOp, name, nil, outcome, err.Error())
+		s.deps.Targets.RecordAudit(r.Context(), caller.Actor, caller.Roles, &targetID, leaseID, auditOp, name, args, outcome, err.Error())
 		return protocol.DockerResult{}, err
 	}
 	if res.Status != "OK" {
-		mapped := mapDockerStatus(res)
-		s.deps.Targets.RecordAudit(r.Context(), caller.Actor, caller.Roles, &targetID, leaseID, auditOp, name, nil, res.Status, mapped.Error())
+		mapped := mapStatus(res)
+		detail := mapped.Error()
+		if d := dockerDetail(res); d != "" && !strings.Contains(detail, d) {
+			detail += ": " + d
+		}
+		s.deps.Targets.RecordAudit(r.Context(), caller.Actor, caller.Roles, &targetID, leaseID, auditOp, name, args, res.Status, detail)
 		return protocol.DockerResult{}, mapped
 	}
-	s.deps.Targets.RecordAudit(r.Context(), caller.Actor, caller.Roles, &targetID, leaseID, auditOp, name, nil, "OK", "")
+	s.deps.Targets.RecordAudit(r.Context(), caller.Actor, caller.Roles, &targetID, leaseID, auditOp, name, args, "OK", "")
 	return res, nil
 }
 
-func mapDockerStatus(res protocol.DockerResult) error {
-	detail := ""
+// dockerDetail is what the runner said beside a status: its stderr, else its body.
+func dockerDetail(res protocol.DockerResult) string {
 	if res.Stderr != nil && strings.TrimSpace(*res.Stderr) != "" {
-		detail = strings.TrimSpace(*res.Stderr)
-	} else if res.Body != nil && strings.TrimSpace(*res.Body) != "" {
-		detail = strings.TrimSpace(*res.Body)
+		return strings.TrimSpace(*res.Stderr)
 	}
+	if res.Body != nil && strings.TrimSpace(*res.Body) != "" {
+		return strings.TrimSpace(*res.Body)
+	}
+	return ""
+}
+
+func mapDockerStatus(res protocol.DockerResult) error {
+	detail := dockerDetail(res)
 	switch res.Status {
 	case "NOT_FOUND":
 		return syserr.NotFound(detail)

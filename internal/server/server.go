@@ -79,7 +79,7 @@ func Register(mux Mux, deps Deps) *Server {
 	return s
 }
 
-// New constructs a Server with all 74 REST operations, 2 WebSocket endpoints,
+// New constructs a Server with all 77 REST operations, 2 WebSocket endpoints,
 // OpenAPI / Swagger UI, and health endpoints registered.
 func New(deps Deps) *Server {
 	if deps.Log == nil {
@@ -180,6 +180,10 @@ func (s *Server) registerRoutesOn(m Mux) {
 	m.HandleFunc("GET /system/api/targets/{id}/docker/disk-usage", s.withRoles(rolesOperator, s.handleTargetDockerDiskUsage))
 	m.HandleFunc("GET /system/api/targets/{id}/docker/volume-sizes", s.withRoles(rolesOperator, s.handleTargetDockerVolumeSizes))
 	m.HandleFunc("GET /system/api/targets/{id}/docker/audit", s.withRoles(rolesOperator, s.handleTargetDockerAudit))
+	// Host cleanup (qits-4262): the docker write doors' roles plus qits:system, qits-orchestrator's.
+	m.HandleFunc("POST /system/api/targets/{id}/docker/gc/images", s.withRoles(rolesOperatorSystem, s.handleTargetDockerGCImages))
+	m.HandleFunc("POST /system/api/targets/{id}/docker/gc/volumes", s.withRoles(rolesOperatorSystem, s.handleTargetDockerGCVolumes))
+	m.HandleFunc("POST /system/api/targets/{id}/docker/gc/build-cache", s.withRoles(rolesOperatorSystem, s.handleTargetDockerGCBuildCache))
 
 	// --- Leases & Lease Execs ---
 	m.HandleFunc("GET /system/api/leases", s.withRoles(rolesReadAll, s.handleListLeases))

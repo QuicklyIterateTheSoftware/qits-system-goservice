@@ -224,6 +224,66 @@
           }
         },
         {
+          "operationId": "gcTargetBuildCache",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/docker/gc/build-cache",
+          "body": {
+            "dryRun": true
+          },
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/gcTargetBuildCache.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "gcTargetImages",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/docker/gc/images",
+          "body": {
+            "dryRun": true,
+            "minAge": "PT2H",
+            "keep": [],
+            "keepPrefixes": [
+              "registry.qits.wohlben.eu/qits/workspace:2026"
+            ]
+          },
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/gcTargetImages.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "gcTargetVolumes",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/docker/gc/volumes",
+          "body": {
+            "dryRun": true,
+            "minAge": "PT1H"
+          },
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/gcTargetVolumes.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
           "operationId": "inspectTargetContainer",
           "method": "GET",
           "path": "/system/api/targets/{targetId}/docker/containers/{containerName}",
@@ -2850,6 +2910,95 @@
           "frozen": {
             "ids": [],
             "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target cleaning its whole node",
+      "slug": "a-target-cleaning-its-whole-node",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}",
+          "status": 200,
+          "file": "a-target-cleaning-its-whole-node/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "hostCleanup": "OWN"
+          },
+          "status": 200,
+          "file": "a-target-cleaning-its-whole-node/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target cleaning only its own resources",
+      "slug": "a-target-cleaning-only-its-own-resources",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "hostCleanup": "NODE"
+          },
+          "status": 200,
+          "file": "a-target-cleaning-only-its-own-resources/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
             "strings": [],
             "listFilteredTo": null
           }

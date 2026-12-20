@@ -55,7 +55,8 @@ update target set
     node_mirror_artifacts_reset_at = $20,
     node_mirror_images_reset_generation = $21,
     node_mirror_images_reset_at = $22,
-    max_release_memory = $23
+    max_release_memory = $23,
+    host_cleanup = $24
 where id = $1
 returning *;
 

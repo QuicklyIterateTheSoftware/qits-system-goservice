@@ -115,8 +115,12 @@ type TargetView struct {
 	ArtifactsMirror   bool                             `json:"artifactsMirror"`
 	ImageMirror       bool                             `json:"imageMirror"`
 	MirrorResets      map[string]TargetMirrorResetView `json:"mirrorResets"`
-	ReleaseMemory     *TargetReleaseMemoryView         `json:"releaseMemory"`
-	UnstartedLease    *TargetUnstartedLeaseView        `json:"unstartedLease"`
+	// HostCleanup is what the target's runner may clean on its node (qits-4262): OWN, the default,
+	// only dangling images and build cache; NODE also unused unpinned images and anonymous unused
+	// volumes. Set by PATCH hostCleanup, sent in every Estate.
+	HostCleanup    string                    `json:"hostCleanup"`
+	ReleaseMemory  *TargetReleaseMemoryView  `json:"releaseMemory"`
+	UnstartedLease *TargetUnstartedLeaseView `json:"unstartedLease"`
 	// Maintenance says whether a maintenance window holds the target now (qits-3705), asked of its
 	// windows at the time of the read. Always present.
 	Maintenance TargetMaintenanceView `json:"maintenance"`
@@ -733,6 +737,7 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 			"artifacts": {Generation: t.NodeMirrorArtifactsResetGeneration, RequestedAt: t.NodeMirrorArtifactsResetAt},
 			"images":    {Generation: t.NodeMirrorImagesResetGeneration, RequestedAt: t.NodeMirrorImagesResetAt},
 		},
+		HostCleanup:          HostCleanupOf(t),
 		ReleaseMemory:        relMem,
 		UnstartedLease:       unstarted,
 		Maintenance:          MaintenanceToView(maintenanceStatusOf(t, scheduleRows, now)),

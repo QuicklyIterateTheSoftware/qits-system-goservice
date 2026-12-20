@@ -90,6 +90,7 @@
       "requestedAt": null
     }
   },
+  "hostCleanup": "OWN",
   "releaseMemory": {
     "total": 9000,
     "used": 4000,

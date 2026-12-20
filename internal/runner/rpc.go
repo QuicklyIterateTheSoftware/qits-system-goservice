@@ -102,6 +102,34 @@ func NewDockerManager(registry *Registry, timeout time.Duration) *DockerManager 
 }
 
 func (m *DockerManager) Call(ctx context.Context, targetID, op string, name *string, tail *int, since *string, argv []string, timeoutSeconds *int) (protocol.DockerResult, error) {
+	return m.Do(ctx, targetID, protocol.DockerRequest{Op: op, Name: name, Tail: tail, Since: since, Argv: argv, TimeoutSeconds: timeoutSeconds})
+}
+
+// Deadlines of the docker ops the runner runs under a deadline of its own, longer than the
+// manager's: the relay waits that long plus a margin before it answers DOCKER_TIMEOUT.
+const (
+	// DiskUsageWait covers DISK_USAGE and VOLUME_SIZES: docker walks every volume (runner: 120 s).
+	DiskUsageWait = 135 * time.Second
+	// HostCleanupWait covers the GC_* ops (qits-4262): a prune of a large node (runner: up to 600 s).
+	HostCleanupWait = 615 * time.Second
+)
+
+// OpWait is how long the relay waits for op's answer at least, beyond the manager's own timeout.
+func OpWait(op string) time.Duration {
+	switch op {
+	case protocol.DockerOpDiskUsage, protocol.DockerOpVolumeSizes:
+		return DiskUsageWait
+	case protocol.DockerOpGCImages, protocol.DockerOpGCVolumes, protocol.DockerOpGCBuildCache:
+		return HostCleanupWait
+	default:
+		return 0
+	}
+}
+
+// Do relays one docker frame to the target's serving session and waits for its answer: the
+// manager's timeout, or longer for an op with a deadline of its own (OpWait) or an EXEC's
+// timeoutSeconds.
+func (m *DockerManager) Do(ctx context.Context, targetID string, req protocol.DockerRequest) (protocol.DockerResult, error) {
 	reqID := ids.New().String()
 	ch := make(chan protocol.DockerResult, 1)
 	m.mu.Lock()
@@ -113,27 +141,35 @@ func (m *DockerManager) Call(ctx context.Context, targetID, op string, name *str
 		m.mu.Unlock()
 	}()
 
-	frame := protocol.BuildDocker(reqID, op, name, tail, since, argv, timeoutSeconds)
+	frame := protocol.BuildDockerRequest(reqID, req)
 	if !m.registry.SendToServing(targetID, frame, true) {
 		return protocol.DockerResult{}, syserr.Conflict(syserr.TargetOffline, "Target "+targetID+" is not connected")
 	}
 
-	wait := m.timeout
-	if timeoutSeconds != nil && *timeoutSeconds > 0 {
-		if d := time.Duration(*timeoutSeconds)*time.Second + 5*time.Second; d > wait {
-			wait = d
-		}
-	}
+	wait := m.waitFor(req)
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case res := <-ch:
 		return res, nil
 	case <-timer.C:
-		return protocol.DockerResult{}, syserr.GatewayTimeout(syserr.DockerTimeout, fmt.Sprintf("docker %s on target %s timed out", op, targetID))
+		return protocol.DockerResult{}, syserr.GatewayTimeout(syserr.DockerTimeout, fmt.Sprintf("docker %s on target %s timed out", req.Op, targetID))
 	case <-ctx.Done():
 		return protocol.DockerResult{}, ctx.Err()
 	}
+}
+
+func (m *DockerManager) waitFor(req protocol.DockerRequest) time.Duration {
+	wait := m.timeout
+	if d := OpWait(req.Op); d > wait {
+		wait = d
+	}
+	if req.TimeoutSeconds != nil && *req.TimeoutSeconds > 0 {
+		if d := time.Duration(*req.TimeoutSeconds)*time.Second + 5*time.Second; d > wait {
+			wait = d
+		}
+	}
+	return wait
 }
 
 func (m *DockerManager) Complete(res protocol.DockerResult) {
