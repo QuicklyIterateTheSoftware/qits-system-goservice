@@ -1886,9 +1886,12 @@ components:
           description: The runner's one-use registration token. Returned once
         installLine:
           type: string
-          description: "The one line that installs the target's runner: it fetches\
-            \ install.sh with the registration token and pipes it into sudo sh. Returned\
-            \ once"
+          description: "The one line that installs the target's runner, with no tunnel\
+            \ needed (qits-4232): it pipes qits-onboarding's public one-line script\
+            \ (QITS_ONBOARDING_PUBLIC_BASE, default https://public.qits.<domain>/onboarding)\
+            \ into sudo env QITS_ONBOARDING_TOKEN=<single-use TARGET token, 7 days> plus\
+            \ the runner's URL, ID, REGISTRATION_TOKEN and SLOTS ... sh, which redeems\
+            \ the token for the node's tunnel and then runs install.sh. Returned once"
     TargetRegistrationCheck:
       type: object
       properties:
@@ -3557,7 +3560,9 @@ paths:
           description: qits-idp refused the registration token
         "503":
           description: "Commissioning is off, RUNNER_PLANE_UNCONFIGURED, or no runner\
-            \ version is pinned"
+            \ version is pinned; or ONBOARDING_UNAVAILABLE (error onboarding-unavailable):\
+            \ qits-onboarding could not mint the line's token, the target stays declared\
+            \ and a rotation gives a line"
         "401":
           description: Not Authorized
         "403":
@@ -4807,7 +4812,9 @@ paths:
         "502":
           description: qits-idp refused the registration token
         "503":
-          description: "Commissioning is off, or RUNNER_PLANE_UNCONFIGURED"
+          description: "Commissioning is off, or RUNNER_PLANE_UNCONFIGURED; or ONBOARDING_UNAVAILABLE\
+            \ (error onboarding-unavailable): qits-onboarding could not revoke the previous\
+            \ line's token or mint the new one, and the target keeps its registration token"
         "401":
           description: Not Authorized
         "403":

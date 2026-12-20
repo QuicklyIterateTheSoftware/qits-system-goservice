@@ -27,7 +27,7 @@ insert into target (
     $12, $13,
     $14, $15,
     $16, $17
-) returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup
+) returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id
 `
 
 type CreateTargetParams struct {
@@ -140,6 +140,7 @@ func (q *Queries) CreateTarget(ctx context.Context, arg CreateTargetParams) (Tar
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
 }
@@ -154,7 +155,7 @@ func (q *Queries) DeleteTarget(ctx context.Context, id string) error {
 }
 
 const getTarget = `-- name: GetTarget :one
-select id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup from target where id = $1
+select id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id from target where id = $1
 `
 
 func (q *Queries) GetTarget(ctx context.Context, id string) (Target, error) {
@@ -229,12 +230,13 @@ func (q *Queries) GetTarget(ctx context.Context, id string) (Target, error) {
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
 }
 
 const getTargetByClientID = `-- name: GetTargetByClientID :one
-select id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup from target where client_id = $1
+select id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id from target where client_id = $1
 `
 
 func (q *Queries) GetTargetByClientID(ctx context.Context, clientID *string) (Target, error) {
@@ -309,12 +311,13 @@ func (q *Queries) GetTargetByClientID(ctx context.Context, clientID *string) (Ta
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
 }
 
 const getTargetByName = `-- name: GetTargetByName :one
-select id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup from target where name = $1
+select id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id from target where name = $1
 `
 
 func (q *Queries) GetTargetByName(ctx context.Context, name string) (Target, error) {
@@ -389,12 +392,13 @@ func (q *Queries) GetTargetByName(ctx context.Context, name string) (Target, err
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
 }
 
 const getTargetForUpdate = `-- name: GetTargetForUpdate :one
-select id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup from target where id = $1 for update
+select id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id from target where id = $1 for update
 `
 
 func (q *Queries) GetTargetForUpdate(ctx context.Context, id string) (Target, error) {
@@ -469,12 +473,13 @@ func (q *Queries) GetTargetForUpdate(ctx context.Context, id string) (Target, er
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
 }
 
 const listTargets = `-- name: ListTargets :many
-select id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup from target order by name
+select id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id from target order by name
 `
 
 func (q *Queries) ListTargets(ctx context.Context) ([]Target, error) {
@@ -555,6 +560,7 @@ func (q *Queries) ListTargets(ctx context.Context) ([]Target, error) {
 			&i.MaintenanceLeasesEndedAt,
 			&i.MaintenanceAnnouncedAt,
 			&i.HostCleanup,
+			&i.OnboardingTokenID,
 		); err != nil {
 			return nil, err
 		}
@@ -592,7 +598,7 @@ update target set
     max_release_memory = $23,
     host_cleanup = $24
 where id = $1
-returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup
+returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id
 `
 
 type UpdateTargetParams struct {
@@ -719,6 +725,7 @@ func (q *Queries) UpdateTarget(ctx context.Context, arg UpdateTargetParams) (Tar
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
 }
@@ -763,7 +770,7 @@ update target set
     unstarted_lease_granted_at = null,
     unstarted_lease_at = null
 where id = $1
-returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup
+returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id
 `
 
 func (q *Queries) UpdateTargetGreenlight(ctx context.Context, id string) (Target, error) {
@@ -838,6 +845,7 @@ func (q *Queries) UpdateTargetGreenlight(ctx context.Context, id string) (Target
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
 }
@@ -848,7 +856,7 @@ update target set
     last_health_check_at = $3,
     health = $4
 where id = $1
-returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup
+returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id
 `
 
 type UpdateTargetHealthParams struct {
@@ -935,6 +943,7 @@ func (q *Queries) UpdateTargetHealth(ctx context.Context, arg UpdateTargetHealth
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
 }
@@ -949,7 +958,7 @@ update target set
     credential_volume = coalesce($7, credential_volume),
     last_seen_at = $8
 where id = $1
-returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup
+returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id
 `
 
 type UpdateTargetHelloParams struct {
@@ -1044,6 +1053,7 @@ func (q *Queries) UpdateTargetHello(ctx context.Context, arg UpdateTargetHelloPa
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
 }
@@ -1055,7 +1065,7 @@ update target set
     login_checked_at = $4,
     credential_volume = coalesce($5, credential_volume)
 where id = $1
-returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup
+returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id
 `
 
 type UpdateTargetLoginParams struct {
@@ -1144,6 +1154,7 @@ func (q *Queries) UpdateTargetLogin(ctx context.Context, arg UpdateTargetLoginPa
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
 }
@@ -1164,7 +1175,7 @@ update target set
     slots_total = $13,
     slots_by_memory = $14
 where id = $1
-returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup
+returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id
 `
 
 type UpdateTargetMemoryParams struct {
@@ -1271,8 +1282,25 @@ func (q *Queries) UpdateTargetMemory(ctx context.Context, arg UpdateTargetMemory
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
+}
+
+const updateTargetOnboardingToken = `-- name: UpdateTargetOnboardingToken :exec
+update target set
+    onboarding_token_id = $2
+where id = $1
+`
+
+type UpdateTargetOnboardingTokenParams struct {
+	ID                string
+	OnboardingTokenID *string
+}
+
+func (q *Queries) UpdateTargetOnboardingToken(ctx context.Context, arg UpdateTargetOnboardingTokenParams) error {
+	_, err := q.db.Exec(ctx, updateTargetOnboardingToken, arg.ID, arg.OnboardingTokenID)
+	return err
 }
 
 const updateTargetQuarantine = `-- name: UpdateTargetQuarantine :one
@@ -1283,7 +1311,7 @@ update target set
     unstarted_lease_granted_at = $5,
     unstarted_lease_at = $6
 where id = $1
-returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup
+returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id
 `
 
 type UpdateTargetQuarantineParams struct {
@@ -1374,6 +1402,7 @@ func (q *Queries) UpdateTargetQuarantine(ctx context.Context, arg UpdateTargetQu
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
 }
@@ -1388,7 +1417,7 @@ update target set
     quarantined_at = coalesce(quarantined_at, $5),
     quarantine_reason = case when quarantined_at is null then $6 else quarantine_reason end
 where id = $1
-returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup
+returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id
 `
 
 type UpdateTargetRegisteredParams struct {
@@ -1479,6 +1508,7 @@ func (q *Queries) UpdateTargetRegistered(ctx context.Context, arg UpdateTargetRe
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
 }
@@ -1488,7 +1518,7 @@ update target set
     registration_token_id = $2,
     registration_token_subject = $3
 where id = $1
-returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup
+returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id
 `
 
 type UpdateTargetRegistrationTokenParams struct {
@@ -1569,6 +1599,7 @@ func (q *Queries) UpdateTargetRegistrationToken(ctx context.Context, arg UpdateT
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
 }
@@ -1592,7 +1623,7 @@ update target set
     slots_total = $2,
     slots_by_memory = $3
 where id = $1
-returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup
+returning id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id
 `
 
 type UpdateTargetSlotsTotalParams struct {
@@ -1673,6 +1704,7 @@ func (q *Queries) UpdateTargetSlotsTotal(ctx context.Context, arg UpdateTargetSl
 		&i.MaintenanceLeasesEndedAt,
 		&i.MaintenanceAnnouncedAt,
 		&i.HostCleanup,
+		&i.OnboardingTokenID,
 	)
 	return i, err
 }

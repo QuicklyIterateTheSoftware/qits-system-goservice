@@ -126,7 +126,7 @@ func run(ctx context.Context) error {
 	defer termSessions.CloseAll()
 	termSocket := terminal.NewSocketHandler(termSessions, cfg.TerminalOriginDomain, 5*time.Second, log)
 
-	// --- Peer Clients (IdP, Projects, Egress) ---
+	// --- Peer Clients (IdP, Projects, Egress, Onboarding) ---
 	var bearerSource peers.BearerSource
 	if tokens != nil {
 		bearerSource = func(c context.Context) (string, error) {
@@ -140,6 +140,7 @@ func run(ctx context.Context) error {
 	commissioner := peers.NewCommissioner(cfg.IdpURL, cfg.IdpClientID, cfg.IdpClientSecret, nil, log)
 	projectsClient := peers.NewProjectsClient(cfg.Targets.ProjectsURL, bearerSource, nil, log)
 	egressClient := peers.NewEgressClient(cfg.Targets.EgressURL, bearerSource, nil, log)
+	onboardingClient := peers.NewOnboardingClient(cfg.Targets.OnboardingURL, bearerSource, nil, log)
 
 	// --- Targets & Runner Control Plane ---
 	q := store.New(pool.Pool)
@@ -170,6 +171,7 @@ func run(ctx context.Context) error {
 		addresses, pins, installScript, commissioner, projectsClient, eventsPub, loginIssues, log,
 	)
 	defer targetSvc.Close()
+	targetSvc.SetOnboarding(onboardingClient)
 
 	if esdb != nil && cfg.EventstreamEnabled {
 		listeners := bus.Listeners(bus.Deps{

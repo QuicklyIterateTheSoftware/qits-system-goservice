@@ -45,30 +45,36 @@ var (
 	reVersion          = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
 	reRegistry         = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
 	reRunnerID         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	// reOnboardingToken is a TARGET onboarding token, qits_onb_t_<base64url of 32 bytes>.
+	reOnboardingToken = regexp.MustCompile(`^qits_onb_t_[A-Za-z0-9_-]{43}$`)
 )
 
 // Addresses derives the public URLs advertised to target runners.
 type Addresses struct {
-	domain         string
-	registryHost   string
-	serviceBase    string
-	networkAccess  string
-	idpURL         string
-	eventsURL      string
-	projectsURL    string
-	githostURL     string
-	artifactsURL   string
+	domain        string
+	registryHost  string
+	serviceBase   string
+	networkAccess string
+	idpURL        string
+	eventsURL     string
+	projectsURL   string
+	githostURL    string
+	artifactsURL  string
+	// onboardingPublic is qits-onboarding's public one-line script, the base every install line
+	// pipes (qits-4232).
+	onboardingPublic string
 }
 
 // NewAddresses constructs Addresses from runtime Config.
 func NewAddresses(cfg config.Config) *Addresses {
 	d := strings.TrimSpace(cfg.Domain)
 	a := &Addresses{
-		domain:       d,
-		registryHost: strings.TrimSpace(cfg.Targets.RunnerRegistry),
-		idpURL:       strings.TrimRight(strings.TrimSpace(cfg.IdpURL), "/"),
-		eventsURL:    serviceBase(cfg.EventsURL, "/events"),
-		projectsURL:  serviceBase(cfg.Targets.ProjectsURL, "/projects"),
+		domain:           d,
+		registryHost:     strings.TrimSpace(cfg.Targets.RunnerRegistry),
+		idpURL:           strings.TrimRight(strings.TrimSpace(cfg.IdpURL), "/"),
+		eventsURL:        serviceBase(cfg.EventsURL, "/events"),
+		projectsURL:      serviceBase(cfg.Targets.ProjectsURL, "/projects"),
+		onboardingPublic: strings.TrimRight(strings.TrimSpace(cfg.Targets.OnboardingPublicBase), "/"),
 	}
 	if d != "" {
 		a.serviceBase = "https://system.qits." + d
@@ -81,6 +87,9 @@ func NewAddresses(cfg config.Config) *Addresses {
 		a.artifactsURL = "https://artifacts.qits." + d
 		if a.registryHost == "" {
 			a.registryHost = "registry.qits." + d
+		}
+		if a.onboardingPublic == "" {
+			a.onboardingPublic = "https://public.qits." + d + "/onboarding"
 		}
 	}
 	return a
@@ -108,11 +117,15 @@ func (a *Addresses) TokenURL() string {
 	}
 	return a.idpURL + "/token"
 }
-func (a *Addresses) EventsURL() string        { return a.eventsURL }
-func (a *Addresses) ProjectsURL() string      { return a.projectsURL }
-func (a *Addresses) GithostURL() string       { return a.githostURL }
-func (a *Addresses) ArtifactsURL() string     { return a.artifactsURL }
-func (a *Addresses) Domain() string           { return a.domain }
+func (a *Addresses) EventsURL() string    { return a.eventsURL }
+func (a *Addresses) ProjectsURL() string  { return a.projectsURL }
+func (a *Addresses) GithostURL() string   { return a.githostURL }
+func (a *Addresses) ArtifactsURL() string { return a.artifactsURL }
+
+// OnboardingPublicBase is qits-onboarding's public base, https://public.qits.<domain>/onboarding
+// unless QITS_ONBOARDING_PUBLIC_BASE names another: GET on it answers the one-line script.
+func (a *Addresses) OnboardingPublicBase() string { return a.onboardingPublic }
+func (a *Addresses) Domain() string               { return a.domain }
 func (a *Addresses) MirrorHost() string {
 	return a.registryHost
 }
@@ -181,6 +194,9 @@ func (s *InstallScript) RequireRenderable() error {
 	if err := s.addresses.RequireConfigured(); err != nil {
 		return err
 	}
+	if public := s.addresses.OnboardingPublicBase(); !reURL.MatchString(public) {
+		return syserr.ServiceUnavailable("", fmt.Sprintf("A runner install line cannot carry the onboarding base '%s'", public))
+	}
 	_, err := s.Script()
 	return err
 }
@@ -236,13 +252,28 @@ func (s *InstallScript) Script() (string, error) {
 	return out, nil
 }
 
-func (s *InstallScript) Line(targetID, registrationToken string, slots int) (string, error) {
+// Line is the one line a target's runner is installed with (qits-4232). It needs no tunnel: it pipes
+// qits-onboarding's public one-line script into a root shell, which redeems the onboarding token
+// for the node's tunnel (qits-node-tunnel redeem), waits for qits-system over it, and then fetches
+// and runs this service's install.sh with the runner's four values, which it reads from the same
+// environment:
+//
+//	curl -fsSL https://public.qits.<d>/onboarding | sudo env QITS_ONBOARDING_TOKEN='<t>' \
+//	  QITS_SYSTEM_RUNNER_URL='…' QITS_SYSTEM_RUNNER_ID='…' QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='…' QITS_SYSTEM_RUNNER_SLOTS='…' sh
+func (s *InstallScript) Line(targetID, registrationToken, onboardingToken string, slots int) (string, error) {
 	base := strings.TrimRight(s.addresses.ServiceBase(), "/")
 	if !reURL.MatchString(base) {
 		return "", syserr.ServiceUnavailable("", fmt.Sprintf("A runner install script cannot carry the service base '%s'", base))
 	}
+	public := s.addresses.OnboardingPublicBase()
+	if !reURL.MatchString(public) {
+		return "", syserr.ServiceUnavailable("", fmt.Sprintf("A runner install line cannot carry the onboarding base '%s'", public))
+	}
 	if err := RequireCarriable(registrationToken); err != nil {
 		return "", err
+	}
+	if !reOnboardingToken.MatchString(onboardingToken) {
+		return "", syserr.OnboardingUnavailableError("qits-onboarding answered a token the install line cannot carry verbatim")
 	}
 	if !reRunnerID.MatchString(targetID) {
 		return "", syserr.BadRequest(fmt.Sprintf("A runner install line needs the runner's id, not '%s'", targetID))
@@ -251,10 +282,9 @@ func (s *InstallScript) Line(targetID, registrationToken string, slots int) (str
 		slots = 1
 	}
 	return fmt.Sprintf(
-		"curl -fsSL -H 'Authorization: Bearer %s' %s%s | sudo env %sURL='%s' %sID='%s' %sREGISTRATION_TOKEN='%s' %sSLOTS='%d' sh",
-		registrationToken,
-		base,
-		InstallScriptPath,
+		"curl -fsSL %s | sudo env QITS_ONBOARDING_TOKEN='%s' %sURL='%s' %sID='%s' %sREGISTRATION_TOKEN='%s' %sSLOTS='%d' sh",
+		public,
+		onboardingToken,
 		protocol.EnvPrefix, base,
 		protocol.EnvPrefix, targetID,
 		protocol.EnvPrefix, registrationToken,

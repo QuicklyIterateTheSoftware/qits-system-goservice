@@ -167,3 +167,8 @@ returning *;
 
 -- name: DeleteTarget :exec
 delete from target where id = $1;
+
+-- name: UpdateTargetOnboardingToken :exec
+update target set
+    onboarding_token_id = $2
+where id = $1;

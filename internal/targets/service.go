@@ -83,6 +83,7 @@ type Service struct {
 	install      *runner.InstallScript
 	commissioner *peers.Commissioner
 	projects     *peers.ProjectsClient
+	onboarding   Onboarding
 	events       *Events
 	loginIssues  *LoginIssues
 	log          *slog.Logger
@@ -167,6 +168,46 @@ func NewService(
 	})
 	go s.allocLoop()
 	return s
+}
+
+// Onboarding mints and revokes the qits-onboarding TARGET tokens install lines carry (qits-4232);
+// *peers.OnboardingClient in production.
+type Onboarding interface {
+	MintTargetToken(ctx context.Context, targetID, label string) (peers.OnboardingToken, error)
+	RevokeToken(ctx context.Context, id string) error
+}
+
+// SetOnboarding wires qits-onboarding. Without it a declare or rotation answers 503
+// ONBOARDING_UNAVAILABLE, as when qits-onboarding cannot be reached.
+func (s *Service) SetOnboarding(o Onboarding) { s.onboarding = o }
+
+// mintOnboarding mints the TARGET token of t's install line. qits-onboarding asks qits-system
+// whether the target exists, so t must be stored first. Any failure is 503 ONBOARDING_UNAVAILABLE:
+// the target stays as it is, and rotating it later gives a line.
+func (s *Service) mintOnboarding(ctx context.Context, t store.Target) (peers.OnboardingToken, error) {
+	if s.onboarding == nil {
+		return peers.OnboardingToken{}, syserr.OnboardingUnavailableError(
+			"qits-onboarding is not configured, so there is no install line; target " + t.Name + " is declared, rotate its registration token for a line")
+	}
+	tok, err := s.onboarding.MintTargetToken(ctx, t.ID, t.Name)
+	if err != nil {
+		s.log.Warn("qits-onboarding did not mint the install line's token", "targetId", t.ID, "error", err)
+		return peers.OnboardingToken{}, syserr.OnboardingUnavailableError(
+			"qits-onboarding could not mint the install line's token; target " + t.Name + " is declared, rotate its registration token for a line")
+	}
+	return tok, nil
+}
+
+// revokeOnboarding revokes an onboarding token, best effort: one that is no longer active is fine.
+func (s *Service) revokeOnboarding(ctx context.Context, id *string) error {
+	if id == nil || *id == "" || s.onboarding == nil {
+		return nil
+	}
+	if err := s.onboarding.RevokeToken(ctx, *id); err != nil {
+		s.log.Warn("qits-onboarding did not revoke an install line's token", "onboardingTokenId", *id, "error", err)
+		return err
+	}
+	return nil
 }
 
 // ResetInMemory clears all in-memory caches and live maps (used by tests).
@@ -406,11 +447,23 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (Targe
 		return TargetRegistrationView{}, err
 	}
 
+	// The target is stored, so qits-onboarding's check that it exists passes. Without a token there
+	// is no line: 503, and the target stays declared (rotation gives a line later).
+	onb, err := s.mintOnboarding(ctx, created)
+	if err != nil {
+		return TargetRegistrationView{}, err
+	}
+	if err := s.q.UpdateTargetOnboardingToken(ctx, store.UpdateTargetOnboardingTokenParams{ID: created.ID, OnboardingTokenID: &onb.ID}); err != nil {
+		_ = s.revokeOnboarding(ctx, &onb.ID)
+		return TargetRegistrationView{}, err
+	}
+	created.OnboardingTokenID = &onb.ID
+
 	installSlots := maxInt(int(created.SlotsTotal), targetReservationsSum(created))
 	if in.Slots != nil && *in.Slots > 0 {
 		installSlots = *in.Slots
 	}
-	line, err := s.install.Line(created.ID, issued.Token, installSlots)
+	line, err := s.install.Line(created.ID, issued.Token, onb.Token, installSlots)
 	if err != nil {
 		return TargetRegistrationView{}, err
 	}
@@ -770,6 +823,8 @@ func (s *Service) DeleteTarget(ctx context.Context, id string) error {
 	if gone.RegistrationTokenID != nil {
 		s.commissioner.DeleteToken(ctx, *gone.RegistrationTokenID)
 	}
+	// An unused install line of a decommissioned target must not still join a node.
+	_ = s.revokeOnboarding(ctx, gone.OnboardingTokenID)
 	if s.loginIssues != nil {
 		s.loginIssues.TargetDeleted(ctx, gone.ID, gone.Name)
 	}
@@ -797,7 +852,21 @@ func (s *Service) RotateRegistrationToken(ctx context.Context, id string, slots 
 		return TargetRegistrationView{}, err
 	}
 
-	var prevTokenID *string
+	// The previous line's onboarding token goes first (one already redeemed, expired or revoked is
+	// fine), then the new line's is minted. Either failing is 503: the new registration token is
+	// given back and the target keeps its registration token; rotating again gives a line.
+	if err := s.revokeOnboarding(ctx, t.OnboardingTokenID); err != nil {
+		s.commissioner.DeleteToken(ctx, issued.TokenID)
+		return TargetRegistrationView{}, syserr.OnboardingUnavailableError(
+			"qits-onboarding could not revoke the previous install line's token; rotate again for a line")
+	}
+	onb, err := s.mintOnboarding(ctx, t)
+	if err != nil {
+		s.commissioner.DeleteToken(ctx, issued.TokenID)
+		return TargetRegistrationView{}, err
+	}
+
+	var prevTokenID, prevOnboardingID *string
 	var updated store.Target
 	err = s.withTx(ctx, func(q *store.Queries) error {
 		row, gerr := q.GetTargetForUpdate(ctx, id)
@@ -808,20 +877,33 @@ func (s *Service) RotateRegistrationToken(ctx context.Context, id string, slots 
 			return gerr
 		}
 		prevTokenID = row.RegistrationTokenID
+		prevOnboardingID = row.OnboardingTokenID
 		var uerr error
 		updated, uerr = q.UpdateTargetRegistrationToken(ctx, store.UpdateTargetRegistrationTokenParams{
 			ID:                       id,
 			RegistrationTokenID:      &issued.TokenID,
 			RegistrationTokenSubject: &issued.Subject,
 		})
-		return uerr
+		if uerr != nil {
+			return uerr
+		}
+		if uerr = q.UpdateTargetOnboardingToken(ctx, store.UpdateTargetOnboardingTokenParams{ID: id, OnboardingTokenID: &onb.ID}); uerr != nil {
+			return uerr
+		}
+		updated.OnboardingTokenID = &onb.ID
+		return nil
 	})
 	if err != nil {
 		s.commissioner.DeleteToken(ctx, issued.TokenID)
+		_ = s.revokeOnboarding(ctx, &onb.ID)
 		return TargetRegistrationView{}, err
 	}
 	if prevTokenID != nil {
 		s.commissioner.DeleteToken(ctx, *prevTokenID)
+	}
+	// A rotation that ran alongside this one stored a token this one did not revoke above.
+	if prevOnboardingID != nil && (t.OnboardingTokenID == nil || *prevOnboardingID != *t.OnboardingTokenID) {
+		_ = s.revokeOnboarding(ctx, prevOnboardingID)
 	}
 	if slots != nil {
 		if _, perr := s.PatchTarget(ctx, id, PatchTargetInput{Slots: slots, HasSlots: true}); perr == nil {
@@ -834,7 +916,7 @@ func (s *Service) RotateRegistrationToken(ctx context.Context, id string, slots 
 	if slots != nil && *slots > 0 {
 		installSlots = *slots
 	}
-	line, err := s.install.Line(updated.ID, issued.Token, installSlots)
+	line, err := s.install.Line(updated.ID, issued.Token, onb.Token, installSlots)
 	if err != nil {
 		return TargetRegistrationView{}, err
 	}
