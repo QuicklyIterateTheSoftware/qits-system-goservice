@@ -79,9 +79,46 @@ func setWarm(t *testing.T, ctx context.Context, q *store.Queries, version string
 	}
 }
 
-// Criteria 1 and 3: a new workspace launch pin reaches the connected runner as its probe image in
-// a re-sent Ack on the same session, at the next estate tick, without a reconnect; and only once.
-func TestANewWorkspacePinIsSentAsTheProbeImageWithoutAReconnect(t *testing.T) {
+func workspaceLease(t *testing.T, ctx context.Context, q *store.Queries, ref, image string, requested time.Time) {
+	t.Helper()
+	if _, err := q.CreateLease(ctx, store.CreateLeaseParams{
+		ID: ids.New().String(), SlotType: "WORKSPACE", OwnerApp: "qits-workspaces", OwnerRef: ref,
+		State: "QUEUED", RequestedAt: requested,
+		Spec:     []byte(`{"image":"` + image + `"}`),
+		SpecHash: ptrStr("h-" + ref),
+	}); err != nil {
+		t.Fatalf("create lease: %v", err)
+	}
+}
+
+// The live failure of the first fix (2026-12-21): a long-running workspace on a superseded image,
+// requested after every other live lease, pinned the probe image for the whole estate. The probe
+// follows the warm workspace image instead, whatever the newest live lease runs.
+func TestALongRunningOlderLeaseNoLongerDecidesTheProbeImage(t *testing.T) {
+	ctx := context.Background()
+	svc, q := newWarmService(t)
+	reg := svc.Registry()
+	connect := func(tid, client string, s *recordingSender) {
+		reg.Register(tid, client, s)
+		reg.MarkGreeted(ctx, s.id, "2026.1220.172648", nil, "")
+	}
+	workspaceLease(t, ctx, q, "ws-1000089", probeOld, time.Now().UTC())
+	setWarm(t, ctx, q, "2026.1220.194722")
+	tid, sender := probeTarget(t, ctx, q, connect)
+	svc.SendAck(ctx, tid)
+	if got := sender.acks(); len(got) != 1 || got[0] != probeNew {
+		t.Fatalf("handshake Acks = %v, want one naming the warm image %s, not the lease's %s", got, probeNew, probeOld)
+	}
+	svc.EstateTick(ctx)
+	if got := sender.acks(); len(got) != 1 {
+		t.Fatalf("Acks after a tick = %v; the older lease must not move the probe image back", got)
+	}
+}
+
+// Criteria 1 and 3: a warm workspace image move reaches the connected runner as its probe image in
+// a re-sent Ack on the same session, without a reconnect, though the newest live lease still runs
+// the old image; and only once.
+func TestAWarmImageMoveIsSentAsTheProbeImageWithoutAReconnect(t *testing.T) {
 	ctx := context.Background()
 	svc, q := newWarmService(t)
 	reg := svc.Registry()
@@ -90,6 +127,7 @@ func TestANewWorkspacePinIsSentAsTheProbeImageWithoutAReconnect(t *testing.T) {
 		reg.MarkGreeted(ctx, s.id, "2026.1220.172648", nil, "")
 	}
 	setWarm(t, ctx, q, "2026.1220.152517")
+	workspaceLease(t, ctx, q, "ws-1", probeOld, time.Now().UTC())
 	tid, sender := probeTarget(t, ctx, q, connect)
 	svc.SendAck(ctx, tid) // the startup handshake's Ack
 	if got := sender.acks(); len(got) != 1 || got[0] != probeOld {
@@ -102,19 +140,13 @@ func TestANewWorkspacePinIsSentAsTheProbeImageWithoutAReconnect(t *testing.T) {
 		t.Fatalf("Acks after an unmoved tick = %v, want only the handshake's", got)
 	}
 
-	// A workspace lease pins the new image: the next estate tick re-sends the Ack naming it.
-	if _, err := q.CreateLease(ctx, store.CreateLeaseParams{
-		ID: ids.New().String(), SlotType: "WORKSPACE", OwnerApp: "qits-workspaces", OwnerRef: "ws-1",
-		State: "QUEUED", RequestedAt: time.Now().UTC(),
-		Spec:     []byte(`{"image":"` + probeNew + `"}`),
-		SpecHash: ptrStr("h-ws-1"),
-	}); err != nil {
-		t.Fatalf("create lease: %v", err)
-	}
+	// The warm image moves (written directly, as a pending release flushed elsewhere would): the
+	// next estate tick re-sends the Ack naming it, on the same session.
+	setWarm(t, ctx, q, "2026.1220.194722")
 	svc.EstateTick(ctx)
 	got := sender.acks()
 	if len(got) != 2 || got[1] != probeNew {
-		t.Fatalf("Acks after the pin = %v, want a second naming %s", got, probeNew)
+		t.Fatalf("Acks after the warm move = %v, want a second naming %s", got, probeNew)
 	}
 	if svc.Registry().AnyGreeted(tid).Sender != sender {
 		t.Fatalf("the runner was sent the new probe image on another session")
@@ -123,6 +155,29 @@ func TestANewWorkspacePinIsSentAsTheProbeImageWithoutAReconnect(t *testing.T) {
 	// Already told: the next tick sends nothing more.
 	if n := svc.RefreshProbeImages(ctx); n != 0 {
 		t.Fatalf("RefreshProbeImages re-sent %d Acks for an unmoved probe image", n)
+	}
+}
+
+// With no warm image yet, the probe falls back to the newest live lease's image, and moves with it.
+func TestWithNoWarmImageTheNewestLeaseDecidesTheProbeImage(t *testing.T) {
+	ctx := context.Background()
+	svc, q := newWarmService(t)
+	reg := svc.Registry()
+	connect := func(tid, client string, s *recordingSender) {
+		reg.Register(tid, client, s)
+		reg.MarkGreeted(ctx, s.id, "2026.1220.172648", nil, "")
+	}
+	now := time.Now().UTC()
+	workspaceLease(t, ctx, q, "ws-1", probeOld, now.Add(-time.Hour))
+	tid, sender := probeTarget(t, ctx, q, connect)
+	svc.SendAck(ctx, tid)
+	if got := sender.acks(); len(got) != 1 || got[0] != probeOld {
+		t.Fatalf("handshake Acks = %v, want one naming the lease image %s", got, probeOld)
+	}
+	workspaceLease(t, ctx, q, "ws-2", probeNew, now)
+	svc.EstateTick(ctx)
+	if got := sender.acks(); len(got) != 2 || got[1] != probeNew {
+		t.Fatalf("Acks after a newer lease = %v, want a second naming %s", got, probeNew)
 	}
 }
 

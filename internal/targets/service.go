@@ -1582,16 +1582,24 @@ func (s *Service) capacityBeforeReleaseOf(t store.Target, globalReserve int64) *
 	return Capacity(res, t.MemoryMaxBytes, t.MemoryTotalBytes)
 }
 
+// probeImage is the image the runners' login probe runs, and so protects from their image
+// sweep: the current workspace launch image, which is the WORKSPACE warm image (qits-4307).
+// warm_image follows every qits/workspace release (qits-4309), every runner able to run a
+// workspace already pulls it, and a just-released image is still in the registry. It used to be
+// the image of the most recently requested live WORKSPACE (then DESK) lease, so one long-running
+// workspace on a superseded image pinned the probe for the whole estate, long after that image
+// had left the registry. The newest lease image is now only the fallback for an estate with no
+// warm image yet, and the configured fallback after that.
 func (s *Service) probeImage() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
+	if wi, err := s.q.GetWarmImage(ctx, string(SlotWorkspace)); err == nil && wi.Image != "" {
+		return wi.Image
+	}
 	for _, st := range []SlotType{SlotWorkspace, SlotDesk} {
 		if img, err := s.q.NewestImageBySlotType(ctx, string(st)); err == nil && img != "" {
 			return img
 		}
-	}
-	if wi, err := s.q.GetWarmImage(ctx, string(SlotWorkspace)); err == nil && wi.Image != "" {
-		return wi.Image
 	}
 	return s.cfg.Targets.ProbeImageFallback
 }
