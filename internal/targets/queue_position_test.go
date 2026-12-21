@@ -85,12 +85,14 @@ func TestYieldedWorkVolumePreservesQueuePosition(t *testing.T) {
 	}
 	newerLease := makeRunning("rel-newer", "rel-newer-c1", 2*time.Minute)
 	olderLease := makeRunning("rel-older", "rel-older-c1", 1*time.Minute)
-	eightGB := 8000
-	if _, err := a.svc.ResizeLease(a.ctx, newerLease, admitRelease, &eightGB); err != nil {
-		t.Fatalf("resize newer: %v", err)
-	}
-	if _, err := a.svc.ResizeLease(a.ctx, olderLease, admitRelease, &eightGB); err != nil {
-		t.Fatalf("resize older: %v", err)
+	// Both growth requests land in one statement: ResizeLease kicks an asynchronous allocation
+	// pass, which under load could grant rel-newer before rel-older's request exists at all.
+	// rel-newer asked first.
+	asked := time.Now().UTC().Add(-30 * time.Second)
+	if _, err := a.pool.Exec(a.ctx, `update lease set release_memory_requested = 8000,
+		release_memory_requested_at = case when id = $1 then $3::timestamptz else $3::timestamptz + interval '10 seconds' end
+		where id in ($1, $2)`, newerLease, olderLease, asked); err != nil {
+		t.Fatalf("ask both leases to grow: %v", err)
 	}
 
 	if _, err := a.svc.Pass(a.ctx); err != nil {
