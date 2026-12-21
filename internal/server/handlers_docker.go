@@ -174,6 +174,12 @@ func redactValue(v any) any {
 					continue
 				}
 			}
+			// A listing row's labels are docker's one "k=v,k=v" string: each secret key's value is
+			// masked there too, as Java's DockerRedaction.labelString did.
+			if lbl, ok := val.(string); ok && k == "Labels" {
+				cp[k] = redactLabelString(lbl)
+				continue
+			}
 			if protocol.IsSecretKey(k) {
 				cp[k] = "***"
 			} else {
@@ -190,6 +196,38 @@ func redactValue(v any) any {
 	default:
 		return v
 	}
+}
+
+// redactLabelString masks the value of every secret key in docker's "k=v,k=v" label string.
+func redactLabelString(labels string) string {
+	if labels == "" {
+		return labels
+	}
+	pairs := strings.Split(labels, ",")
+	for i, pair := range pairs {
+		if eq := strings.IndexByte(pair, '='); eq >= 0 && protocol.IsSecretKey(pair[:eq]) {
+			pairs[i] = pair[:eq+1] + "***"
+		}
+	}
+	return strings.Join(pairs, ",")
+}
+
+// parseJSONMemberObject is the runner's answer when it is a JSON object whose member is an array
+// (disk usage's "types", volume sizes' "volumes"); any other shape is the runner's failure, as Java's
+// DockerRedaction.diskUsage / volumeSizes refused it.
+func parseJSONMemberObject(body *string, member string) (any, error) {
+	text := ""
+	if body != nil {
+		text = strings.TrimSpace(*body)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(text), &obj); err != nil || obj == nil {
+		return nil, syserr.BadGateway(syserr.DockerFailed, "runner returned no JSON object with a "+member+" array")
+	}
+	if _, ok := obj[member].([]any); !ok {
+		return nil, syserr.BadGateway(syserr.DockerFailed, "runner returned no JSON object with a "+member+" array")
+	}
+	return redactValue(obj), nil
 }
 
 // --- Handlers ---
@@ -397,7 +435,7 @@ func (s *Server) handleTargetDockerDiskUsage(w http.ResponseWriter, r *http.Requ
 		syserr.WriteError(w, err)
 		return
 	}
-	doc, err := parseJSONObjectRedacted(res.Body)
+	doc, err := parseJSONMemberObject(res.Body, "types")
 	if err != nil {
 		syserr.WriteError(w, err)
 		return
@@ -416,7 +454,7 @@ func (s *Server) handleTargetDockerVolumeSizes(w http.ResponseWriter, r *http.Re
 		syserr.WriteError(w, err)
 		return
 	}
-	doc, err := parseJSONObjectRedacted(res.Body)
+	doc, err := parseJSONMemberObject(res.Body, "volumes")
 	if err != nil {
 		syserr.WriteError(w, err)
 		return

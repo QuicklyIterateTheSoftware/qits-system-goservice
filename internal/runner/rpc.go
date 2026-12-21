@@ -381,13 +381,12 @@ func (m *SignInManager) OnProgress(targetID string, p protocol.SignInProgress) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	v, ok := m.sessions[p.SignInID]
-	if !ok || v.TargetID != targetID {
+	// A report moves only an unsettled sign-in: a runner's late SUCCEEDED after a cancel leaves it
+	// CANCELLED. The harness is the one the sign-in was started for, whatever a report spells.
+	if !ok || v.TargetID != targetID || isTerminalSignIn(v.State) {
 		return
 	}
 	v.State = p.State
-	if p.Harness != "" {
-		v.Harness = p.Harness
-	}
 	if p.URL != nil {
 		v.URL = p.URL
 	}

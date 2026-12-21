@@ -52,7 +52,7 @@ type Session struct {
 	LastHeardAt   time.Time
 	DrainingAt    time.Time
 	// In-memory login-seen-on-connection tracking
-	LoginSeen bool
+	LoginSeen    bool
 	Capabilities map[string]any
 }
 

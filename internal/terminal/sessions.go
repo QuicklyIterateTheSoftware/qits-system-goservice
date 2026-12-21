@@ -12,6 +12,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -91,14 +92,14 @@ type Session struct {
 	scrollMax     int
 	onFinished    func(uuid.UUID)
 
-	mu            sync.Mutex
-	sinks         map[*Handle]struct{}
-	scrollback    []byte
-	lastActivity  time.Time
-	lastDetached  time.Time
-	closed        bool
-	exited        bool
-	exitCode      int
+	mu           sync.Mutex
+	sinks        map[*Handle]struct{}
+	scrollback   []byte
+	lastActivity time.Time
+	lastDetached time.Time
+	closed       bool
+	exited       bool
+	exitCode     int
 }
 
 func (s *Session) View() View {
@@ -127,15 +128,22 @@ func (s *Session) View() View {
 func (s *Session) startReader() {
 	go func() {
 		buf := make([]byte, 4096)
+		var pending []byte
 		for {
 			n, err := s.pty.Read(buf)
 			if n > 0 {
-				chunk := string(buf[:n])
-				s.broadcast(chunk)
+				var chunk string
+				chunk, pending = splitUTF8(append(pending, buf[:n]...))
+				if chunk != "" {
+					s.broadcast(chunk)
+				}
 			}
 			if err != nil {
 				break
 			}
+		}
+		if len(pending) > 0 {
+			s.broadcast(strings.ToValidUTF8(string(pending), "\uFFFD"))
 		}
 		exitCode := 0
 		if err := s.cmd.Wait(); err != nil {
@@ -154,7 +162,7 @@ func (s *Session) broadcast(text string) {
 	s.lastActivity = time.Now()
 	s.scrollback = append(s.scrollback, text...)
 	if len(s.scrollback) > s.scrollMax && s.scrollMax > 0 {
-		s.scrollback = s.scrollback[len(s.scrollback)-s.scrollMax:]
+		s.scrollback = trimToRuneStart(s.scrollback[len(s.scrollback)-s.scrollMax:])
 	}
 	targets := make([]*Handle, 0, len(s.sinks))
 	for h := range s.sinks {
@@ -261,6 +269,39 @@ func (s *Session) terminate() {
 	_ = s.pty.Close()
 }
 
+// splitUTF8 splits b into a valid UTF-8 string ending on a rune boundary and the incomplete
+// trailing sequence (at most utf8.UTFMax-1 bytes) a later read will complete. A PTY read ends
+// wherever the kernel's buffer did, so a multi-byte character can straddle two reads; sent as
+// two text frames, each half is invalid UTF-8 and a browser fails the socket (RFC 6455, 1007).
+// Bytes that can never become valid are replaced with U+FFFD rather than sent raw.
+func splitUTF8(b []byte) (string, []byte) {
+	cut := len(b)
+	for i := len(b) - 1; i >= 0 && i >= len(b)-(utf8.UTFMax-1); i-- {
+		if utf8.RuneStart(b[i]) {
+			if !utf8.FullRune(b[i:]) {
+				cut = i
+			}
+			break
+		}
+	}
+	var rest []byte
+	if cut < len(b) {
+		rest = append([]byte(nil), b[cut:]...)
+	}
+	return strings.ToValidUTF8(string(b[:cut]), "\uFFFD"), rest
+}
+
+// trimToRuneStart drops leading continuation bytes left by cutting a valid UTF-8 buffer at an
+// arbitrary offset, so the scrollback replay starts on a whole character.
+func trimToRuneStart(b []byte) []byte {
+	for i := 0; i < len(b) && i < utf8.UTFMax; i++ {
+		if utf8.RuneStart(b[i]) {
+			return b[i:]
+		}
+	}
+	return b
+}
+
 // Sessions manages all live terminal sessions, limits, linger/idle reaping, and boot sweep.
 type Sessions struct {
 	cfg    config.Config
@@ -269,6 +310,13 @@ type Sessions struct {
 
 	mu       sync.Mutex
 	sessions map[uuid.UUID]*Session
+	// reserved counts Creates that passed the limit check and are still starting their process;
+	// they count against TerminalMaxSessions so concurrent Creates cannot overshoot it.
+	reserved int
+	// glancesStarting is non-nil while a Glances session is being started; it is closed once that
+	// start succeeded (the session is registered) or failed. A concurrent Glances Create waits on
+	// it instead of starting a second one.
+	glancesStarting chan struct{}
 }
 
 // NewSessions constructs a Sessions registry.
@@ -347,21 +395,47 @@ type Created struct {
 
 // Create opens a new terminal session (or returns the live Glances session with Fresh=false).
 func (m *Sessions) Create(launch Launch, createdBy string) (Created, error) {
+	// The singleton check, the limit check and the slot reservation happen under one lock; the
+	// process is spawned outside it and the reservation becomes the session (or is released).
 	m.mu.Lock()
-	if launch.Kind == KindGlances {
-		for _, existing := range m.sessions {
-			if existing.launch.Kind == KindGlances {
-				m.mu.Unlock()
-				return Created{Session: existing, Fresh: false}, nil
-			}
+	for launch.Kind == KindGlances {
+		if existing := m.liveGlancesLocked(); existing != nil {
+			m.mu.Unlock()
+			return Created{Session: existing, Fresh: false}, nil
 		}
+		starting := m.glancesStarting
+		if starting == nil {
+			break
+		}
+		m.mu.Unlock()
+		<-starting
+		m.mu.Lock()
 	}
-	if m.cfg.TerminalMaxSessions > 0 && len(m.sessions) >= m.cfg.TerminalMaxSessions {
+	if m.cfg.TerminalMaxSessions > 0 && len(m.sessions)+m.reserved >= m.cfg.TerminalMaxSessions {
 		m.mu.Unlock()
 		return Created{}, syserr.Conflict(syserr.TerminalLimitReached,
 			fmt.Sprintf("terminal limit of %d reached", m.cfg.TerminalMaxSessions))
 	}
+	m.reserved++
+	var glancesDone chan struct{}
+	if launch.Kind == KindGlances {
+		glancesDone = make(chan struct{})
+		m.glancesStarting = glancesDone
+	}
 	m.mu.Unlock()
+	// settle turns the reservation into s (nil: the start failed) and wakes Glances waiters.
+	settle := func(s *Session) {
+		m.mu.Lock()
+		m.reserved--
+		if s != nil {
+			m.sessions[s.id] = s
+		}
+		if glancesDone != nil {
+			m.glancesStarting = nil
+			close(glancesDone)
+		}
+		m.mu.Unlock()
+	}
 
 	sessionID, err := uuid.Parse(ids.New().String())
 	if err != nil {
@@ -369,6 +443,7 @@ func (m *Sessions) Create(launch Launch, createdBy string) (Created, error) {
 	}
 	pty, err := OpenPTY(80, 24)
 	if err != nil {
+		settle(nil)
 		return Created{}, syserr.ServiceUnavailable(syserr.TerminalUnavailable, "could not open PTY: "+err.Error())
 	}
 
@@ -391,9 +466,11 @@ func (m *Sessions) Create(launch Launch, createdBy string) (Created, error) {
 		if shell == "" {
 			shell = "sh"
 		}
+		launch.Shell = shell // the view reports the shell that actually runs
 		argv = []string{m.docker.Binary(), "exec", "-it", launch.ContainerID, shell}
 	default:
 		_ = pty.Close()
+		settle(nil)
 		return Created{}, syserr.BadRequest("unsupported terminal kind: " + string(launch.Kind))
 	}
 
@@ -401,6 +478,7 @@ func (m *Sessions) Create(launch Launch, createdBy string) (Created, error) {
 	cmd, err := pty.StartCommand(argv, env)
 	if err != nil {
 		_ = pty.Close()
+		settle(nil)
 		return Created{}, syserr.ServiceUnavailable(syserr.TerminalUnavailable, "could not start terminal: "+err.Error())
 	}
 
@@ -420,12 +498,20 @@ func (m *Sessions) Create(launch Launch, createdBy string) (Created, error) {
 		onFinished:    m.remove,
 	}
 
-	m.mu.Lock()
-	m.sessions[sessionID] = s
-	m.mu.Unlock()
+	settle(s)
 
 	s.startReader()
 	return Created{Session: s, Fresh: true}, nil
+}
+
+// liveGlancesLocked returns the registered Glances session, if any. m.mu must be held.
+func (m *Sessions) liveGlancesLocked() *Session {
+	for _, existing := range m.sessions {
+		if existing.launch.Kind == KindGlances {
+			return existing
+		}
+	}
+	return nil
 }
 
 // Attach joins a live session and replays its scrollback buffer.
