@@ -23,7 +23,19 @@ func fakeDocker(t *testing.T) (binary, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir = t.TempDir()
+	// Not t.TempDir: the fake appends to results.log from an EXIT trap after it logged the call,
+	// so a call the test already saw in calls.log may still be writing when the test ends, and
+	// t.TempDir's cleanup fails on "directory not empty". Removal retries until the child is done.
+	dir, err = os.MkdirTemp("", "terminal-fake-docker-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		deadline := time.Now().Add(await)
+		for os.RemoveAll(dir) != nil && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
 	binary = filepath.Join(dir, "docker")
 	if err := os.WriteFile(binary, raw, 0o755); err != nil {
 		t.Fatal(err)

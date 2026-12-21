@@ -93,7 +93,7 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 		// Filter leases waiting for release isolation.
 		var eligible []store.Lease
 		for _, l := range queued {
-			if held, updated := s.heldForIsolationInTx(ctx, q, l, byID, volByKey); held {
+			if held, updated := s.heldForIsolationInTx(ctx, q, l, targetRows, byID, volByKey); held {
 				if updated != nil {
 					changed = append(changed, *updated)
 				}
@@ -256,7 +256,7 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 	return decisions, nil
 }
 
-func (s *Service) heldForIsolationInTx(ctx context.Context, q *store.Queries, l store.Lease, byID map[string]store.Target, volByKey map[string]store.WorkVolume) (bool, *store.Lease) {
+func (s *Service) heldForIsolationInTx(ctx context.Context, q *store.Queries, l store.Lease, targetRows []store.Target, byID map[string]store.Target, volByKey map[string]store.WorkVolume) (bool, *store.Lease) {
 	if l.SlotType != string(SlotRelease) || MountPolicyOf(l.Spec) == "" {
 		return false, nil
 	}
@@ -278,7 +278,9 @@ func (s *Service) heldForIsolationInTx(ctx context.Context, q *store.Queries, l 
 			waits = "target " + t.Name + ": " + WaitsForIsolation
 		}
 	} else {
-		for _, t := range byID {
+		// In the targets' listed order, never the map's: the detail must name the same target
+		// every pass, or each pass rewrites it and publishes a lease change for nothing.
+		for _, t := range targetRows {
 			if t.MaxReleaseMemory != nil && *t.MaxReleaseMemory > 0 && s.registry.Connected(t.ID) && !SupportsReleaseIsolation(t.Capabilities) {
 				waits = "target " + t.Name + ": " + WaitsForIsolation
 				break
