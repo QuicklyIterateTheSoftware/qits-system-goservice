@@ -243,7 +243,7 @@ func (t TargetSlots) PlusRequest(req AllocRequest) TargetSlots {
 	if req.Type == SlotImageBuild {
 		bld = req.ReleaseUnits
 	}
-	t.Release = t.Release.Plus(req.PoolHold(), bld)
+	t.Release = t.Release.Plus(req.Adds(), bld)
 	return t
 }
 
@@ -261,6 +261,12 @@ type AllocRequest struct {
 	// Growth marks a placed lease's growth (qits-3601): a running lease's, so a target's draining
 	// maintenance window (qits-3705) does not hold it back.
 	Growth bool
+	// KeptMB is what a growth's own container still holds above its grant (qits-4348): the target's
+	// Used counts it, and this request may have it.
+	KeptMB int
+	// KeptLong says that container kept KeptMB so long that nobody waiting gets it: what goes first
+	// to older requests then does not hold this growth back, or the two would wait for each other.
+	KeptLong bool
 	// Requires are the capabilities its target must report true (qits-4171).
 	Requires []string
 }
@@ -277,6 +283,11 @@ func (r AllocRequest) PoolHold() int {
 		return 0
 	}
 	return PoolHold(r.ReleaseUnits, r.ChargeBytes)
+}
+
+// Adds is what granting r takes from the pool beyond what its lease holds already.
+func (r AllocRequest) Adds() int {
+	return maxInt(0, r.PoolHold()-r.KeptMB)
 }
 
 func (r AllocRequest) After(run RunKeep) bool {
@@ -363,7 +374,7 @@ func place(state map[string]TargetSlots, order []string, queue []AllocRequest, r
 	}
 	decisions := make([]AllocDecision, 0, len(ordered))
 	for _, req := range ordered {
-		view := viewFor(state, req, keeps, starts)
+		view := lendKept(viewFor(state, req, keeps, starts), req)
 		dec := decide(view, order, req)
 		if dec.Granted() {
 			if t, ok := state[dec.TargetID]; ok {
@@ -371,13 +382,13 @@ func place(state map[string]TargetSlots, order []string, queue []AllocRequest, r
 			}
 			if req.Run != "" && keeps[dec.TargetID] != nil {
 				if cur, ok := keeps[dec.TargetID][req.Run]; ok {
-					keeps[dec.TargetID][req.Run] = maxInt(0, cur-req.PoolHold())
+					keeps[dec.TargetID][req.Run] = maxInt(0, cur-req.Adds())
 				}
 			}
 		} else {
 			if waits := waitsOn(view, order, req); waits != "" {
 				if t, ok := state[waits]; ok {
-					t.Release = t.Release.Reserving(req.PoolHold())
+					t.Release = t.Release.Reserving(req.Adds())
 					state[waits] = t
 				}
 			}
@@ -424,6 +435,24 @@ func viewFor(state map[string]TargetSlots, req AllocRequest, keeps map[string]ma
 		return state
 	}
 	return view
+}
+
+// lendKept is view with the memory req's own container still holds free for req alone (qits-4348).
+func lendKept(view map[string]TargetSlots, req AllocRequest) map[string]TargetSlots {
+	t, ok := view[req.PinnedTo]
+	if !ok || req.KeptMB <= 0 {
+		return view
+	}
+	t.Release.Used = maxInt(0, t.Release.Used-req.KeptMB)
+	if req.KeptLong {
+		t.Release.Reserved = 0
+	}
+	out := make(map[string]TargetSlots, len(view))
+	for k, v := range view {
+		out[k] = v
+	}
+	out[req.PinnedTo] = t
+	return out
 }
 
 func waitsOn(view map[string]TargetSlots, order []string, req AllocRequest) string {

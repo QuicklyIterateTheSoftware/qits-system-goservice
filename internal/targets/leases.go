@@ -404,7 +404,7 @@ func (s *Service) ResizeLease(ctx context.Context, id, ownerApp string, memoryMB
 			l.SpecHash = &h
 		case LeaseGranted, LeaseRunning:
 			wanted := s.poolHoldAt(*memoryMB)
-			curHold := s.poolHoldOf(l)
+			curHold := s.grantHoldOf(l)
 			if wanted > curHold && l.TargetID != nil {
 				if t, terr := q.GetTarget(ctx, *l.TargetID); terr == nil {
 					offered := int32OrZero(t.MaxReleaseMemory)

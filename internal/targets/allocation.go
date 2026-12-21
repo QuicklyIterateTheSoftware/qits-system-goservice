@@ -163,7 +163,7 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 				continue
 			}
 			growsMap[l.ID] = l
-			requests = append(requests, runs.order(l, s.growthOf(l, s.poolHoldOf(l), wanted)))
+			requests = append(requests, runs.order(l, s.growthOf(l, wanted, time.Now().UTC())))
 		}
 
 		decisions = Allocate(slots, requests, runs.keeps)
@@ -361,7 +361,7 @@ func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView
 				floor = 0
 			}
 			if wanted+floor <= offered[*l.TargetID] {
-				requests = append(requests, runs.order(l, s.growthOf(l, s.poolHoldOf(l), wanted)))
+				requests = append(requests, runs.order(l, s.growthOf(l, wanted, time.Now().UTC())))
 			}
 		}
 
@@ -927,13 +927,34 @@ func (s *Service) limitBytesOf(l store.Lease) int64 {
 	return ChargeOfSpec(l.Spec)
 }
 
-func (s *Service) poolHoldOf(l store.Lease) int {
+// grantHoldOf is the release memory l's grant holds of its target's pool.
+func (s *Service) grantHoldOf(l store.Lease) int {
 	st, _ := ParseSlotType(l.SlotType)
 	if !st.UsesReleaseMemory() {
 		return 0
 	}
 	return PoolHold(int32OrZero(l.ReleaseMemory), s.limitBytesOf(l))
 }
+
+// poolHoldOf is the release memory l takes of its target's pool: the larger of its grant and the
+// limit its runner last reported for its container (qits-4348). A runner keeps the larger limit
+// after a shrink while a smaller one would kill something in the container, so that memory is not
+// free until the runner reports the smaller limit. The report counts whatever generation it names:
+// an earlier one is still what the container has. Only for a lease that occupies its target.
+func (s *Service) poolHoldOf(l store.Lease) int {
+	hold := s.grantHoldOf(l)
+	st, _ := ParseSlotType(l.SlotType)
+	if !st.UsesReleaseMemory() || l.MemoryLimitBytes == nil {
+		return hold
+	}
+	return maxInt(hold, PoolHold(0, *l.MemoryLimitBytes))
+}
+
+// keptMemoryGrace is how long a growth asked by a lease that still holds more than its grant waits
+// behind older requests for that memory (qits-4348). A runner applies a shrink within seconds and
+// tries one it kept every 15 s: what is kept longer is held by something left in the container,
+// and is not coming back to the pool.
+const keptMemoryGrace = time.Minute
 
 func (s *Service) requestOf(l store.Lease, pinned string) AllocRequest {
 	st, _ := ParseSlotType(l.SlotType)
@@ -950,19 +971,27 @@ func (s *Service) requestOf(l store.Lease, pinned string) AllocRequest {
 	}
 }
 
-func (s *Service) growthOf(l store.Lease, held, wanted int) AllocRequest {
+// growthOf is l's growth to wanted MB. It asks for what its grant lacks, and is lent what its
+// container still holds above the grant, so its own kept memory never blocks it (qits-4348). It is
+// asked of the pool, not taken at once: usually the shrink is seconds away, and that memory then
+// goes to who waits first.
+func (s *Service) growthOf(l store.Lease, wanted int, now time.Time) AllocRequest {
 	at := l.RequestedAt
 	if l.ReleaseMemoryRequestedAt != nil {
 		at = *l.ReleaseMemoryRequestedAt
 	}
+	granted := s.grantHoldOf(l)
+	kept := s.poolHoldOf(l) - granted
 	return AllocRequest{
 		LeaseID:      l.ID,
 		Type:         SlotRelease,
 		Priority:     int(l.Priority),
 		RequestedAt:  at,
 		PinnedTo:     strOrEmpty(l.TargetID),
-		ReleaseUnits: maxInt(0, wanted-held),
+		ReleaseUnits: maxInt(0, wanted-granted),
 		Growth:       true,
+		KeptMB:       kept,
+		KeptLong:     kept > 0 && now.Sub(at) >= keptMemoryGrace,
 	}
 }
 

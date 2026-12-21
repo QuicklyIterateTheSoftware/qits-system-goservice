@@ -276,6 +276,7 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 	}
 	var changed []store.Lease
 	var credited []string
+	freed := false
 
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		tid := targetID
@@ -291,12 +292,14 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 				repPtr = &cp
 			}
 			beforeLimit := AppliedMemoryLimitBytes(l)
+			beforeHold := s.poolHoldOf(l)
 			killed := applyLeaseMemory(&l, repPtr)
 			if killed {
 				credited = append(credited, l.ID)
 			}
 			applyLeaseResolvers(&l, repPtr)
 			applyLeaseMemoryLimit(&l, repPtr)
+			freed = freed || s.poolHoldOf(l) < beforeHold
 			moved := transitionLease(&l, repPtr, now)
 			limitApplied := !int64PtrEq(beforeLimit, AppliedMemoryLimitBytes(l))
 			if moved || killed || limitApplied {
@@ -343,12 +346,12 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 		s.applyNodeFacts(ctx, targetID, inv.Node, credited)
 	}
 
-	// 4. Trigger allocation pass if any slot was freed
+	// 4. Trigger allocation pass if any slot was freed, or a shrink was applied (qits-4348)
 	for _, l := range changed {
-		if !LeaseState(l.State).Occupying() {
-			s.RequestPass()
-			break
-		}
+		freed = freed || !LeaseState(l.State).Occupying()
+	}
+	if freed {
+		s.RequestPass()
 	}
 }
 
@@ -680,6 +683,12 @@ func applyLeaseMemoryLimit(l *store.Lease, rep *protocol.LeaseReport) {
 		l.MemoryLimitBytes = rep.MemoryLimitBytes
 		// qits-3983: the generation the limit was applied for; nil from a runner that reports none.
 		l.MemoryLimitGeneration = rep.MemoryLimitGeneration
+		return
+	}
+	// qits-4348: STARTING without a limit is a lease with no container on the node, so nothing holds
+	// the limit an earlier container had.
+	if rep != nil && strings.EqualFold(strings.TrimSpace(rep.State), "STARTING") {
+		l.MemoryLimitBytes, l.MemoryLimitGeneration = nil, nil
 	}
 }
 
@@ -825,6 +834,8 @@ func (s *Service) requeueGranted(ctx context.Context, granted store.Lease, detai
 			l.AvoidTargetID = &avoid
 		}
 		l.TargetID = nil
+		// qits-4348: the limit was that target's container's.
+		l.MemoryLimitBytes, l.MemoryLimitGeneration = nil, nil
 		l.GrantedAt = nil
 		l.Detail = &detail
 		if upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr == nil {

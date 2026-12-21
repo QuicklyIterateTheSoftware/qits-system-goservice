@@ -1920,7 +1920,8 @@ components:
           format: int32
           description: "The MB its GRANTED, RUNNING and ENDING RELEASE and IMAGE_BUILD\
             \ leases hold: each the larger of its MB and its container's memory limit\
-            \ (qits-3950)"
+            \ (qits-3950), and the limit its runner last reported while that is still\
+            \ larger, as after a shrink the runner has not applied (qits-4348)"
         free:
           type: integer
           format: int32
