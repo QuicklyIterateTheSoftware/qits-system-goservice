@@ -437,7 +437,9 @@ func (s *Service) applyNodeFacts(ctx context.Context, targetID string, node *pro
 			if leases, lerr := q.ListLiveLeasesWithProjectOnTarget(ctx, &tid); lerr == nil {
 				seen := map[string]bool{}
 				for _, l := range leases {
-					if l.ProjectID != nil && !seen[*l.ProjectID] {
+					// Only the leases occupying the target may have been hit (GRANTED, RUNNING,
+					// ENDING), as Java's TargetOomKilled names them; an EXITED or FAILED one is not.
+					if l.ProjectID != nil && LeaseState(l.State).Occupying() && !seen[*l.ProjectID] {
 						seen[*l.ProjectID] = true
 						projectIDs = append(projectIDs, *l.ProjectID)
 					}
@@ -732,10 +734,7 @@ func (s *Service) EndingDeadlineTick(ctx context.Context, now time.Time) {
 					s.log.Warn("forced ENDING lease past deadline", "leaseId", l.ID)
 				}
 			} else if l.EndingNudgedAt == nil && now.Sub(since) >= s.cfg.Targets.EndingNudgeAfter {
-				if n, _ := s.q.MarkLeaseEndingNudged(ctx, store.MarkLeaseEndingNudgedParams{
-					ID:             l.ID,
-					EndingNudgedAt: &now,
-				}); n > 0 && l.TargetID != nil {
+				if s.markEndingNudged(ctx, l.ID, now) && l.TargetID != nil {
 					s.PushEstate(ctx, *l.TargetID)
 				}
 			}
@@ -790,6 +789,26 @@ func (s *Service) EndingDeadlineTick(ctx context.Context, now time.Time) {
 			s.abandonLease(ctx, l, now, det)
 		}
 	}
+}
+
+// markEndingNudged stamps an ENDING lease not nudged yet as nudged at now, and answers whether it
+// did. (MarkLeaseEndingNudged compares the previous stamp with a non-null parameter, so a lease
+// never nudged, whose stamp is NULL, never matched it and was never nudged.)
+func (s *Service) markEndingNudged(ctx context.Context, id string, now time.Time) bool {
+	marked := false
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		l, err := q.GetLeaseForUpdate(ctx, id)
+		if err != nil || l.State != string(LeaseEnding) || l.EndingNudgedAt != nil {
+			return err
+		}
+		l.EndingNudgedAt = &now
+		if _, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr != nil {
+			return uerr
+		}
+		marked = true
+		return nil
+	})
+	return err == nil && marked
 }
 
 func (s *Service) requeueGranted(ctx context.Context, granted store.Lease, detail string, unstarted bool) {
