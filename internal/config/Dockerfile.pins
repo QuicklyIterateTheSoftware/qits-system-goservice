@@ -2,4 +2,4 @@
 # pins (it only discovers literal ARG defaults in Dockerfile* files, never Go
 # constants). config.go embeds it and derives its pins from these lines (qits-3983).
 ARG SYSTEM_RUNNER=registry.qits.${QITS_DOMAIN}/qits/qits-system-runner:2026.1220.225628
-ARG MIRROR_NODE=registry.qits.${QITS_DOMAIN}/qits/qits-mirror-node:2026.1221.121944
+ARG MIRROR_NODE=registry.qits.${QITS_DOMAIN}/qits/qits-mirror-node:2026.1221.161506
