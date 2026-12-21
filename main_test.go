@@ -1,0 +1,608 @@
+package main
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"qits.wohlben.eu/qits-integrations-golib/pgtest"
+	"qits.wohlben.eu/qits-system-goservice/internal/testkit"
+)
+
+func TestMain(m *testing.M) { testkit.Main(m) }
+
+var dbSeq atomic.Int64
+
+// emptyDatabase creates a fresh, unmigrated database on the embedded Postgres and answers its
+// postgres:// URL: run() migrates it itself.
+func emptyDatabase(t *testing.T, setup ...string) string {
+	t.Helper()
+	ctx := context.Background()
+	admin := pgtest.DSN(t)
+	name := fmt.Sprintf("main_test_%d_%d", os.Getpid(), dbSeq.Add(1))
+	conn, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		t.Fatalf("connect admin: %v", err)
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+		t.Fatalf("create %s: %v", name, err)
+	}
+	u, _ := url.Parse(admin)
+	u.Path = "/" + name
+	if len(setup) > 0 {
+		c, err := pgx.Connect(ctx, u.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close(ctx)
+		for _, stmt := range setup {
+			if _, err := c.Exec(ctx, stmt); err != nil {
+				t.Fatalf("setup %q: %v", stmt, err)
+			}
+		}
+	}
+	return u.String()
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+// idpWithTokenEndpoint fronts the fake IdP with the client-credentials /token endpoint it lacks,
+// so the service's own bearer (eventstream, telemetry, peers) can be minted.
+func idpWithTokenEndpoint(t *testing.T, idp *testkit.Idp) string {
+	t.Helper()
+	target, _ := url.Parse(strings.TrimSuffix(idp.URL, "/idp"))
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /idp/token", func(w http.ResponseWriter, r *http.Request) {
+		user, _, ok := r.BasicAuth()
+		if !ok {
+			http.Error(w, `{"error":"invalid_client"}`, http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": idp.MintSub(t, user, "qits:system"),
+			"expires_in":   3600,
+		})
+	})
+	mux.Handle("/", proxy)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv.URL + "/idp"
+}
+
+// releaseFrame is the one event in the fake qits-events log: a workspace image release.
+const releaseFrame = `{"id":"0193f2a4-0000-7000-8000-000000000001","name":"SoftwareRelease","occurredAt":"2026-12-21T08:00:00Z",` +
+	`"payload":"{\"packageType\":\"docker\",\"packageName\":\"qits/workspace\",\"version\":\"2026.1221.1\",\"repoName\":\"qits-workspace-godaemon\"}"}`
+
+// fakeEvents is a qits-events whose log holds one SoftwareRelease: the first page of a read
+// naming SoftwareRelease answers it, every later page is the head of the log.
+func fakeEvents(t *testing.T) (string, *atomic.Int64) {
+	t.Helper()
+	var reads atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			if reads.Add(1) == 1 {
+				// A first read that takes a moment: the ticker that moves queued releases sees
+				// the bus still catching up, and leaves them queued.
+				time.Sleep(150 * time.Millisecond)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			q := r.URL.Query()
+			if strings.Contains(q.Get("name"), "SoftwareRelease") && q.Get("cursor") == "" {
+				_, _ = io.WriteString(w, `{"events":[`+releaseFrame+`],"nextCursor":null}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"events":[],"nextCursor":null}`)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, &reads
+}
+
+// sink answers 200 to everything and counts what reached it (telemetry, peers).
+func sink(t *testing.T) (string, *atomic.Int64) {
+	t.Helper()
+	var hits atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, &hits
+}
+
+type service struct {
+	idp     *testkit.Idp
+	onb     *testkit.Onboarding
+	docker  *testkit.FakeDocker
+	port    int
+	base    string
+	events  *atomic.Int64
+	metrics *atomic.Int64
+}
+
+// baseEnv sets the environment of a fully wired service: its own database and eventstream
+// database, the fake IdP, fake docker, a fake qits-events, telemetry into a sink, and every
+// background ticker short so each fires during the test. Nothing points at the platform.
+func baseEnv(t *testing.T) *service {
+	t.Helper()
+	idp := testkit.NewIdp(t)
+	onb := testkit.NewOnboarding(t)
+	fd := testkit.NewFakeDocker(t)
+	eventsURL, reads := fakeEvents(t)
+	telURL, metrics := sink(t)
+	peersURL, _ := sink(t)
+	port := freePort(t)
+
+	for k, v := range map[string]string{
+		// A domain that resolves nowhere, and every address it would derive set explicitly, so
+		// nothing reaches the platform the test container itself lives on.
+		"QITS_DOMAIN":                              "example.invalid",
+		"QITS_TOKEN":                               "",
+		"QITS_TRUST_ANCHORS":                       "",
+		"QITS_SERVED_HOSTS":                        "",
+		"QITS_TLS_CERT_FILE":                       "",
+		"QITS_TLS_KEY_FILE":                        "",
+		"QITS_EVENTSTREAM_NAME_PREFIX":             "",
+		"TMPDIR":                                   t.TempDir(),
+		"QITS_HTTP_PORT":                           fmt.Sprint(port),
+		"QITS_SHUTDOWN_DELAY":                      "-1s",
+		"QITS_RESOURCE_DB_URL":                     emptyDatabase(t),
+		"QITS_RESOURCE_DB_USERNAME":                "",
+		"QITS_RESOURCE_DB_PASSWORD":                "",
+		"QITS_EVENTSTREAM_ENABLED":                 "true",
+		"QITS_RESOURCE_EVENTSTREAM_URL":            emptyDatabase(t),
+		"QITS_EVENTS_URL":                          eventsURL,
+		"QITS_RESOURCE_IDP_URL":                    idpWithTokenEndpoint(t, idp),
+		"QITS_RESOURCE_IDP_CLIENT_ID":              "dev-qits-system",
+		"QITS_RESOURCE_IDP_CLIENT_SECRET":          "suite-secret",
+		"QITS_TELEMETRY_ENABLED":                   "true",
+		"QITS_TELEMETRY_ENDPOINT":                  telURL,
+		"QITS_SYSTEM_DOCKER_BINARY":                fd.BinaryPath,
+		"QITS_SYSTEM_GLANCES_IMAGE_REPO":           "registry.example.test/hub/glances",
+		"QITS_SYSTEM_HOST_CGROUP":                  t.TempDir(),
+		"QITS_PROJECTS_URL":                        peersURL + "/projects",
+		"QITS_EGRESS_URL":                          peersURL + "/egress",
+		"QITS_ONBOARDING_URL":                      onb.URL + "/onboarding",
+		"QITS_ONBOARDING_PUBLIC_BASE":              "https://public.example.test/onboarding",
+		"QITS_SYSTEM_TARGETS_RUNNER_REGISTRY":      "registry.example.test",
+		"QITS_SYSTEM_TARGETS_LOGIN_ISSUES_ENABLED": "false",
+
+		"QITS_SYSTEM_CONTAINER_MEMORY_INTERVAL":          "20ms",
+		"QITS_SYSTEM_TARGETS_HEARTBEAT_INTERVAL":         "20ms",
+		"QITS_SYSTEM_TARGETS_ESTATE_INTERVAL":            "20ms",
+		"QITS_SYSTEM_LEASES_ENDING_CHECK_INTERVAL":       "20ms",
+		"QITS_SYSTEM_TARGETS_OFFLINE_INTERVAL":           "20ms",
+		"QITS_SYSTEM_TARGETS_MAINTENANCE_CHECK_INTERVAL": "20ms",
+		"QITS_SYSTEM_LEASES_RETENTION_INTERVAL":          "20ms",
+		"QITS_SYSTEM_TARGETS_HEALTH_INTERVAL":            "20ms",
+		"QITS_SYSTEM_TARGETS_COMMISSION_INTERVAL":        "20ms",
+		"QITS_SYSTEM_TARGETS_RELEASE_PREPARER_INTERVAL":  "20ms",
+		"QITS_SYSTEM_TARGETS_LOGIN_ISSUES_INTERVAL":      "20ms",
+		"OTEL_METRIC_EXPORT_INTERVAL":                    "50",
+	} {
+		t.Setenv(k, v)
+	}
+	return &service{idp: idp, onb: onb, docker: fd, port: port, base: fmt.Sprintf("http://127.0.0.1:%d", port), events: reads, metrics: metrics}
+}
+
+var plainClient = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+
+func get(t *testing.T, c *http.Client, u, bearer string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, u, nil)
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	res, err := c.Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", u, err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(b)
+}
+
+// awaitReady polls the readiness probe until it answers 200 or run gave up.
+func awaitReady(t *testing.T, c *http.Client, base string, done <-chan error) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case err := <-done:
+			t.Fatalf("run returned before it was ready: %v", err)
+		default:
+		}
+		if res, err := c.Get(base + "/system/q/health/ready"); err == nil {
+			res.Body.Close()
+			if res.StatusCode == http.StatusOK {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("the service never became ready")
+}
+
+func awaitReturn(t *testing.T, done <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(30 * time.Second):
+		t.Fatal("run did not return after its context ended")
+		return nil
+	}
+}
+
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("never: %s", what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// The service as it starts: it migrates its database, answers the readiness probe without a
+// credential, refuses an anonymous, a stranger's and an under-privileged caller, serves an
+// operator through the docker CLI, reads the event log, exports telemetry, and returns cleanly
+// when its context ends. (TokenValidationBootstrapIT, PackagedSurfaceIT.)
+func TestRunServesTheWiredServiceAndStopsWithItsContext(t *testing.T) {
+	s := baseEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx) }()
+	awaitReady(t, plainClient, s.base, done)
+
+	admin := s.idp.Mint(t, "qits:admin")
+	for _, c := range []struct {
+		path, bearer string
+		want         int
+	}{
+		{"/system/q/health/ready", "", 200},
+		{"/system/q/health/live", "", 200},
+		{"/system/q/openapi", "", 200},
+		{"/system/api/overview", "", 401},
+		{"/system/api/terminals", "", 401},
+		{"/system/api/overview", "not-a-token", 401},
+		{"/system/api/overview", s.idp.Mint(t, "qits:unrelated"), 403},
+		{"/system/api/overview", admin, 200},
+		{"/system/api/swarm/nodes", admin, 200},
+		{"/system/api/targets", admin, 200},
+		{"/system/api/targets/warm-images", admin, 200},
+		{"/system/api/nope", admin, 404},
+		{"/api/overview", admin, 404},
+	} {
+		code, body := get(t, plainClient, s.base+c.path, c.bearer)
+		if code != c.want {
+			t.Errorf("GET %s = %d, want %d: %s", c.path, code, c.want, body)
+		}
+	}
+	_, overview := get(t, plainClient, s.base+"/system/api/overview", admin)
+	if !strings.Contains(overview, "fake-host") {
+		t.Errorf("the overview did not come from the docker CLI: %s", overview)
+	}
+	calls, _ := os.ReadFile(filepath.Join(s.docker.Dir, "calls.log"))
+	if len(calls) == 0 {
+		t.Error("the service never ran the docker CLI")
+	}
+
+	// An operator's new target is commissioned at the IdP and gets an onboarding token minted
+	// with the service's own bearer.
+	req, _ := http.NewRequest(http.MethodPost, s.base+"/system/api/targets", strings.NewReader(`{"name":"edge","slots":2}`))
+	req.Header.Set("Authorization", "Bearer "+admin)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := plainClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("POST target = %d %s", res.StatusCode, body)
+	}
+	if mints := s.onb.Mints(); len(mints) != 1 || mints[0]["label"] != "edge" {
+		t.Errorf("onboarding mints = %v, want one for edge", mints)
+	}
+
+	// The durable listeners read qits-events with the service's own bearer: the logged workspace
+	// release, queued while catching up, reaches the warm images once caught up.
+	eventually(t, "qits-events read", func() bool { return s.events.Load() > 0 })
+	eventually(t, "the released workspace image is warm", func() bool {
+		_, warm := get(t, plainClient, s.base+"/system/api/targets/warm-images", admin)
+		return strings.Contains(warm, "registry.example.test/qits/workspace:2026.1221.1")
+	})
+	eventually(t, "telemetry exported", func() bool { return s.metrics.Load() > 0 })
+	// Let every short ticker fire at least once.
+	time.Sleep(150 * time.Millisecond)
+
+	cancel()
+	if err := awaitReturn(t, done); err != nil {
+		t.Fatalf("run after cancel = %v, want nil", err)
+	}
+	if _, err := plainClient.Get(s.base + "/system/q/health/ready"); err == nil {
+		t.Error("the listener still answers after run returned")
+	}
+}
+
+// The service without eventstream, telemetry or tickers: the dark configuration still serves.
+func TestRunDarkWithoutEventstreamOrTelemetry(t *testing.T) {
+	s := baseEnv(t)
+	t.Setenv("QITS_EVENTSTREAM_ENABLED", "false")
+	t.Setenv("QITS_TELEMETRY_ENABLED", "false")
+	t.Setenv("QITS_TELEMETRY_ENDPOINT", "")
+	t.Setenv("QITS_DOMAIN", "") // no telemetry endpoint derived either
+	t.Setenv("QITS_SYSTEM_TARGETS_HEARTBEAT_INTERVAL", "0s")
+	// No temporary directory for the docker registry credentials: a warning, not a stop.
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx) }()
+	awaitReady(t, plainClient, s.base, done)
+	if code, _ := get(t, plainClient, s.base+"/system/api/targets", s.idp.Mint(t, "qits:admin")); code != 200 {
+		t.Errorf("targets = %d", code)
+	}
+	cancel()
+	if err := awaitReturn(t, done); err != nil {
+		t.Fatalf("run = %v", err)
+	}
+	if s.events.Load() != 0 {
+		t.Error("a dark eventstream read qits-events")
+	}
+}
+
+// An eventstream database that cannot be opened, or a qits-events address the bus refuses,
+// leaves the service running without the bus.
+func TestRunSurvivesABrokenEventstream(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		env  map[string]string
+	}{
+		{"database refused", map[string]string{}},
+		{"events address refused", map[string]string{"QITS_EVENTS_URL": "ftp://events.example.test"}},
+		{"schema refused", map[string]string{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := baseEnv(t)
+			if c.name == "database refused" {
+				u, _ := url.Parse(os.Getenv("QITS_RESOURCE_EVENTSTREAM_URL"))
+				u.Path = "/no_such_database"
+				t.Setenv("QITS_RESOURCE_EVENTSTREAM_URL", u.String())
+			}
+			if c.name == "schema refused" {
+				// An eventstream database whose schema_migrations is of another shape: adoption and
+				// migration both fail and are reported, the service still starts.
+				t.Setenv("QITS_RESOURCE_EVENTSTREAM_URL", emptyDatabase(t,
+					`CREATE TABLE outbox_event (id int)`,
+					`CREATE TABLE schema_migrations (version BIGINT PRIMARY KEY)`))
+			}
+			for k, v := range c.env {
+				t.Setenv(k, v)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- run(ctx) }()
+			awaitReady(t, plainClient, s.base, done)
+			cancel()
+			if err := awaitReturn(t, done); err != nil {
+				t.Fatalf("run = %v", err)
+			}
+			if c.name != "schema refused" && s.events.Load() != 0 {
+				t.Error("qits-events was read without a bus")
+			}
+		})
+	}
+}
+
+func selfSigned(t *testing.T) (certFile, keyFile string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(42),
+		Subject:      pkix.Name{CommonName: "system.qits.example.test"},
+		DNSNames:     []string{"system.qits.example.test", "localhost"},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(30 * 24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kder, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	certFile, keyFile = filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
+	if err := os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kder}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return certFile, keyFile
+}
+
+// With the deployer's certificate the service also serves TLS, behind the direct ingress and its
+// gate: the readiness probe stays open, the API wants a credential.
+func TestRunServesTLSWithTheDeployersCertificate(t *testing.T) {
+	s := baseEnv(t)
+	certFile, keyFile := selfSigned(t)
+	tlsPort := freePort(t)
+	t.Setenv("QITS_TLS_CERT_FILE", certFile)
+	t.Setenv("QITS_TLS_KEY_FILE", keyFile)
+	t.Setenv("QITS_HTTPS_PORT", fmt.Sprint(tlsPort))
+	t.Setenv("QITS_CERTIFICATES_CLIENT_URL", "https://127.0.0.1:1/certificates/api/public-certificate")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx) }()
+
+	pool := x509.NewCertPool()
+	pemBytes, _ := os.ReadFile(certFile)
+	pool.AppendCertsFromPEM(pemBytes)
+	tlsClient := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
+		DisableKeepAlives: true,
+		TLSClientConfig:   &tls.Config{RootCAs: pool, ServerName: "localhost"},
+	}}
+	secure := fmt.Sprintf("https://127.0.0.1:%d", tlsPort)
+	awaitReady(t, tlsClient, secure, done)
+
+	if code, _ := get(t, tlsClient, secure+"/system/api/overview", ""); code != 401 {
+		t.Errorf("anonymous over TLS = %d, want 401", code)
+	}
+	if code, body := get(t, tlsClient, secure+"/system/api/targets", s.idp.Mint(t, "qits:admin")); code != 200 {
+		t.Errorf("admin over TLS = %d %s", code, body)
+	}
+	// The plain listener serves too.
+	if code, _ := get(t, plainClient, s.base+"/system/q/health/ready", ""); code != 200 {
+		t.Errorf("plain readiness = %d", code)
+	}
+	cancel()
+	if err := awaitReturn(t, done); err != nil {
+		t.Fatalf("run = %v", err)
+	}
+}
+
+// The configurations the service refuses to start with, each named in the error.
+func TestRunRefusesABadConfiguration(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		prepare func(t *testing.T, s *service)
+		want    string
+	}{
+		{"unreleased workspace image", func(t *testing.T, _ *service) {
+			t.Setenv("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE", "qits/qits-workspace")
+		}, "QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE"},
+		{"no idp client", func(t *testing.T, _ *service) {
+			t.Setenv("QITS_RESOURCE_IDP_CLIENT_ID", "")
+		}, "no idp client configured"},
+		{"half a certificate pair", func(t *testing.T, _ *service) {
+			cert, _ := selfSigned(t)
+			t.Setenv("QITS_TLS_CERT_FILE", cert)
+		}, "half a certificate pair"},
+		{"no database configured", func(t *testing.T, _ *service) {
+			t.Setenv("QITS_RESOURCE_DB_URL", "")
+		}, "open primary db"},
+		{"database does not exist", func(t *testing.T, _ *service) {
+			u, _ := url.Parse(os.Getenv("QITS_RESOURCE_DB_URL"))
+			u.Path = "/no_such_database"
+			t.Setenv("QITS_RESOURCE_DB_URL", u.String())
+		}, "open primary db"},
+		{"migrations fail", func(t *testing.T, _ *service) {
+			t.Setenv("QITS_RESOURCE_DB_URL", emptyDatabase(t,
+				`CREATE TABLE target (id int)`,
+				`CREATE TABLE schema_migrations (version BIGINT PRIMARY KEY)`))
+		}, "apply migrations"},
+		{"plain port taken", func(t *testing.T, s *service) {
+			l, err := net.Listen("tcp", fmt.Sprintf(":%d", s.port))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { l.Close() })
+		}, "address already in use"},
+		{"tls port taken", func(t *testing.T, _ *service) {
+			cert, key := selfSigned(t)
+			t.Setenv("QITS_TLS_CERT_FILE", cert)
+			t.Setenv("QITS_TLS_KEY_FILE", key)
+			t.Setenv("QITS_CERTIFICATES_CLIENT_URL", "https://127.0.0.1:1/certificates/api/public-certificate")
+			l, err := net.Listen("tcp", ":0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { l.Close() })
+			t.Setenv("QITS_HTTPS_PORT", fmt.Sprint(l.Addr().(*net.TCPAddr).Port))
+		}, "address already in use"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := baseEnv(t)
+			c.prepare(t, s)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			err := run(ctx)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("run = %v, want an error containing %q", err, c.want)
+			}
+		})
+	}
+}
+
+// start is main's shim: it answers 1 when run fails, and 0 when SIGTERM ends a running service.
+func TestStartTurnsSignalsAndErrorsIntoExitCodes(t *testing.T) {
+	t.Run("refused", func(t *testing.T) {
+		baseEnv(t)
+		t.Setenv("QITS_RESOURCE_IDP_CLIENT_ID", "")
+		if code := start(); code != 1 {
+			t.Fatalf("start = %d, want 1", code)
+		}
+	})
+	t.Run("terminated", func(t *testing.T) {
+		s := baseEnv(t)
+		t.Setenv("QITS_EVENTSTREAM_ENABLED", "false")
+		t.Setenv("QITS_TELEMETRY_ENDPOINT", "")
+		code := make(chan int, 1)
+		errs := make(chan error)
+		go func() { code <- start() }()
+		awaitReady(t, plainClient, s.base, errs)
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case c := <-code:
+			if c != 0 {
+				t.Fatalf("start after SIGTERM = %d, want 0", c)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatal("start did not return after SIGTERM")
+		}
+	})
+}
