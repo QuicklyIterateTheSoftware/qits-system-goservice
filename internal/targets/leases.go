@@ -1369,6 +1369,20 @@ func (s *Service) StartLeaseExec(ctx context.Context, leaseID, ownerApp string, 
 
 	se := secretEnv
 	res, rerr := s.execs.Call(ctx, *l.TargetID, "START", leaseID, &execID, argv, in.Env, in.Workdir, nil, wk, &se, nil, in.SecretFiles, s.cfg.Targets.ExecStartTimeout)
+	var timedOut *syserr.Error
+	if errors.As(rerr, &timedOut) && timedOut.Status == http.StatusGatewayTimeout {
+		// The runner did not answer, so the command may run (Java's LeaseCommands.start): it stays
+		// RUNNING with its key, confirmed as started, and the runner's own report settles it
+		// (OnExecExited, or a read's STATES refresh failing it once the runner does not know it).
+		startedAt := time.Now().UTC()
+		_, _ = s.q.UpdateLeaseExec(ctx, store.UpdateLeaseExecParams{
+			ID:        execID,
+			State:     "RUNNING",
+			StartedAt: &startedAt,
+		})
+		return LeaseExecView{}, false, syserr.GatewayTimeout(timedOut.Code,
+			fmt.Sprintf("%s; command %s may run: read it", timedOut.Message, execID))
+	}
 	if rerr != nil || res.Status != "OK" {
 		det := "failed to start command"
 		if rerr != nil {
@@ -1513,38 +1527,77 @@ func (s *Service) CancelLeaseExec(ctx context.Context, leaseID, execID, ownerApp
 	if err != nil || row.LeaseID != leaseID {
 		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
 	}
-	if row.State != "RUNNING" {
+	// Bring it up to date first: one that ended already is answered as it is, with its real
+	// end (Java's LeaseCommands.cancel).
+	if row.State == "RUNNING" {
+		s.refreshRunningExecs(ctx, l)
+		if refreshed, rerr := s.q.GetLeaseExec(ctx, execID); rerr == nil {
+			row = refreshed
+		}
+	}
+	if row.State != "RUNNING" || l.TargetID == nil {
+		return LeaseExecToView(row), nil
+	}
+	// Only the runner's own report ends it. A runner that did not answer, could not cancel, or
+	// answered without a report leaves it RUNNING, so its real end (its exit push, or a later
+	// read) still lands rather than being dropped behind a CANCELLED row.
+	res, cerr := s.execs.Call(ctx, *l.TargetID, "CANCEL", leaseID, &execID, nil, nil, nil, nil, nil, nil, nil, false, s.cfg.Targets.ExecStartTimeout)
+	if cerr != nil {
+		return LeaseExecView{}, cerr
+	}
+	switch res.Status {
+	case "OK":
+	case "NOT_FOUND":
+		return LeaseExecView{}, syserr.New(http.StatusNotFound, syserr.NoSuchExec, "Lease "+leaseID+"'s runner has no command "+execID)
+	default:
+		det := "failed to cancel command"
+		if res.Detail != nil && *res.Detail != "" {
+			det = *res.Detail
+		}
+		return LeaseExecView{}, syserr.BadGateway(syserr.ExecFailed, det)
+	}
+	var rep *protocol.ExecReport
+	for i := range res.Execs {
+		if res.Execs[i].ExecID == execID {
+			rep = &res.Execs[i]
+			break
+		}
+	}
+	if rep == nil || rep.State == "" || rep.State == "RUNNING" {
 		return LeaseExecToView(row), nil
 	}
 	now := time.Now().UTC()
-	det := "cancelled"
-	state := "CANCELLED"
-	var exitCode *int32
-	var oomKilled *bool
-	if l.TargetID != nil {
-		if res, cerr := s.execs.Call(ctx, *l.TargetID, "CANCEL", leaseID, &execID, nil, nil, nil, nil, nil, nil, nil, false, s.cfg.Targets.ExecStartTimeout); cerr == nil && len(res.Execs) > 0 {
-			rep := res.Execs[0]
-			if rep.State != "" {
-				state = rep.State
-			}
-			exitCode = intPtrToInt32Ptr(rep.ExitCode)
-			oomKilled = rep.OomKilled
-			if rep.Detail != nil && *rep.Detail != "" {
-				det = *rep.Detail
-			}
+	var updated store.LeaseExec
+	changed := false
+	uerr := s.withTx(ctx, func(q *store.Queries) error {
+		cur, gerr := q.GetLeaseExecForUpdate(ctx, execID)
+		if gerr != nil {
+			return gerr
 		}
-	}
-	updated, uerr := s.q.UpdateLeaseExec(ctx, store.UpdateLeaseExecParams{
-		ID:        execID,
-		State:     state,
-		ExitCode:  exitCode,
-		OomKilled: oomKilled,
-		Detail:    &det,
-		StartedAt: row.StartedAt,
-		EndedAt:   &now,
+		updated = cur
+		if cur.State != "RUNNING" {
+			return nil // settled meanwhile by the runner's own push
+		}
+		u, err := q.UpdateLeaseExec(ctx, store.UpdateLeaseExecParams{
+			ID:        execID,
+			State:     rep.State,
+			ExitCode:  intPtrToInt32Ptr(rep.ExitCode),
+			OomKilled: rep.OomKilled,
+			Detail:    rep.Detail,
+			StartedAt: cur.StartedAt,
+			EndedAt:   &now,
+		})
+		if err != nil {
+			return err
+		}
+		updated, changed = u, true
+		return nil
 	})
 	if uerr != nil {
 		return LeaseExecView{}, uerr
+	}
+	if !changed {
+		return LeaseExecToView(updated), nil
 	}
 	s.events.ExecChanged(ctx, l, updated)
 	return LeaseExecToView(updated), nil

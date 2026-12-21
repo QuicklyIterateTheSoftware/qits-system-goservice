@@ -271,3 +271,38 @@ func TestAllocTheSmallHelpers(t *testing.T) {
 		t.Fatalf("WaitsForCapabilities = %q", got)
 	}
 }
+
+// TestAllocASpecMayNotSetWhatTheSlotPolicyOwnsNorRunAsRoot is the regression of the port dropping
+// the Java LeaseSpecs.requireShape refusals: the runner's SlotPolicy fails such a lease after it was
+// granted a slot, so the door refuses it.
+func TestAllocASpecMayNotSetWhatTheSlotPolicyOwnsNorRunAsRoot(t *testing.T) {
+	for _, key := range []string{"HOME", "CLAUDE_CONFIG_DIR", "BUILDKIT_HOST"} {
+		_, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"`+key+`":"/x"}}`), SlotWorkspace, nil)
+		se, ok := err.(*syserr.Error)
+		if !ok || se.Status != http.StatusBadRequest || se.Code != "ENV_KEY_NOT_ALLOWED" || se.Message != "spec.env."+key+" is set by the slot's policy, not by a lease" {
+			t.Errorf("%s: %v", key, err)
+		}
+	}
+	// Keys the policy does not own, even close ones, are the lease's.
+	if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"HOME_DIR":"/x","home":"/y","QITS_TOKEN":"t"}}`), SlotWorkspace, nil); err != nil {
+		t.Errorf("other keys: %v", err)
+	}
+	for _, user := range []string{`"0"`, `"0:0"`, `"000"`, `"0:1000"`, `"root"`, `"root:wheel"`, `" ROOT "`, `"Root:0"`, `0`} {
+		_, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","user":`+user+`}`), SlotDesk, nil)
+		se, ok := err.(*syserr.Error)
+		if !ok || se.Status != http.StatusBadRequest || !strings.HasPrefix(se.Message, "A slot never runs as root (spec.user ") {
+			t.Errorf("user %s: %v", user, err)
+		}
+	}
+	for _, user := range []string{`"1000"`, `"1000:0"`, `"10"`, `"rooty"`, `1000`, `""`, `null`} {
+		if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","user":`+user+`}`), SlotDesk, nil); err != nil {
+			t.Errorf("user %s: %v", user, err)
+		}
+	}
+	if u, ok := specUser(json.Number("00")); !ok || !RootUser(u) {
+		t.Error("a json.Number user")
+	}
+	if _, ok := specUser(true); ok {
+		t.Error("a bool is no user")
+	}
+}

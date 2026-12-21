@@ -144,6 +144,11 @@ func TestLeaseMemoryFacts(t *testing.T) {
 	if !applyLeaseMemory(&l, leaseMemory("EXITED", leaseP(int64(0)), leaseP(int64(0)), nil, leaseP(true))) || *l.OomKills != 1 {
 		t.Fatalf("docker's OOMKilled was not credited: %v", l.OomKills)
 	}
+	// ... and, with no oom event of the lease's own, it reads NODE (qits-4298 regression: the Go
+	// port called it LEASE, though docker sets OOMKilled for a node or kernel kill too).
+	if scope := OomScope(l); scope == nil || *scope != "NODE" {
+		t.Fatalf("docker's OOMKilled with no lease oom event reads %v, want NODE", scope)
+	}
 	if applyLeaseMemory(&l, leaseMemory("EXITED", leaseP(int64(0)), leaseP(int64(0)), nil, leaseP(true))) || *l.OomKills != 1 {
 		t.Fatal("the same OOMKilled was credited twice")
 	}

@@ -343,7 +343,19 @@ func NewFakeDocker(t testing.TB) *FakeDocker {
 	if err != nil {
 		t.Fatalf("read fake-docker fixture %s: %v", src, err)
 	}
-	dir := t.TempDir()
+	// Not t.TempDir: the fake appends to results.log from an EXIT trap after it logged the call, so
+	// a child still finishing when the test ends would fail t.TempDir's cleanup with "directory not
+	// empty". Removal retries until the child is done.
+	dir, err := os.MkdirTemp("", "fake-docker-")
+	if err != nil {
+		t.Fatalf("make fake-docker dir: %v", err)
+	}
+	t.Cleanup(func() {
+		deadline := time.Now().Add(10 * time.Second)
+		for os.RemoveAll(dir) != nil && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
 	dst := filepath.Join(dir, "docker")
 	if err := os.WriteFile(dst, raw, 0o755); err != nil {
 		t.Fatalf("write fake-docker %s: %v", dst, err)

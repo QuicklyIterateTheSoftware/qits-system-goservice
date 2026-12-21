@@ -199,10 +199,8 @@ func OomScope(l store.Lease) *string {
 		s := "LEASE"
 		return &s
 	}
-	if l.OomKilled != nil && *l.OomKilled {
-		s := "LEASE"
-		return &s
-	}
+	// Docker's OOMKilled alone does not say whose memory ran out: a node or kernel OOM kill sets it
+	// too. Without the lease's own oom events it is NODE, as in Java (qits-2502).
 	s := "NODE"
 	return &s
 }

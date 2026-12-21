@@ -190,7 +190,7 @@ func TestAllocALeaseChangePublishesItsProjectAndOomScope(t *testing.T) {
 		scope   any
 	}{
 		{store.Lease{ID: "a", ProjectID: allocStrp("p-1"), State: "RUNNING", OomKills: &one, OomEvents: &one}, "qits", "LEASE"},
-		{store.Lease{ID: "b", ProjectID: allocStrp("p-gone"), State: "RUNNING", OomKills: &one, OomKilled: &yes}, nil, "LEASE"},
+		{store.Lease{ID: "b", ProjectID: allocStrp("p-gone"), State: "RUNNING", OomKills: &one, OomKilled: &yes}, nil, "NODE"}, // docker's flag alone, no own oom events: NODE
 		{store.Lease{ID: "c", SlotType: "DESK", OwnerApp: "qits-projects", OwnerRef: "qits", State: "RUNNING", OomKills: &one}, "qits", "NODE"},
 		{store.Lease{ID: "d", SlotType: "DESK", OwnerApp: "qits-workspaces", OwnerRef: "x", State: "RUNNING", OomKills: &zero}, nil, nil},
 	}

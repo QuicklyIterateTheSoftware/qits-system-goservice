@@ -155,14 +155,39 @@ func TestLeaseAStartTheRunnerRefusesLeavesAFailedCommandAndGivesItsKeyUp(t *test
 }
 
 // A start the runner never answers fails (in the Go port) with 504 EXEC_TIMEOUT.
-func TestLeaseAStartTheRunnerNeverAnswersTimesOut(t *testing.T) {
+// aStartTheRunnerNeverAnswersIsA504AndReadsAsRunning (qits-4298 regression: the Go port recorded
+// such a command FAILED and gave its key up, so the runner's own report of it was dropped and a
+// retry under the same key started it a second time).
+func TestLeaseAStartTheRunnerNeverAnswersIsA504AndReadsAsRunning(t *testing.T) {
 	f := leaseRunningRelease(t)
-	f.s = f.r.connect(f.lab)
-	_, _, err := f.r.svc.StartLeaseExec(f.r.ctx, f.lease, leaseRelease, true, targets.StartExecInput{Argv: []string{"true"}})
+	r := f.r
+	f.s = r.connect(f.lab)
+	key := "build.1"
+	_, _, err := r.svc.StartLeaseExec(r.ctx, f.lease, leaseRelease, true, targets.StartExecInput{Argv: []string{"true"}, Key: &key})
 	leaseWant(t, err, 504, syserr.ExecTimeout)
-	rows, _ := f.r.q.ListLeaseExecs(f.r.ctx, f.lease)
-	if len(rows) != 1 || rows[0].State != "FAILED" {
+	if !strings.Contains(err.Error(), "may run") {
+		t.Fatalf("the timeout does not say the command may run: %v", err)
+	}
+	rows, _ := r.q.ListLeaseExecs(r.ctx, f.lease)
+	if len(rows) != 1 || rows[0].State != "RUNNING" || rows[0].StartedAt == nil || rows[0].EndedAt != nil ||
+		rows[0].StartKey == nil || *rows[0].StartKey != key {
 		t.Fatalf("the unanswered start = %+v", rows)
+	}
+	id := rows[0].ID
+
+	// A retry under the same key answers that command and starts nothing.
+	starts := len(f.s.typed(protocol.TypeExec))
+	again, started, err := r.svc.StartLeaseExec(r.ctx, f.lease, leaseRelease, true, targets.StartExecInput{Argv: []string{"true"}, Key: &key})
+	if err != nil || started || again.ID != id || len(f.s.typed(protocol.TypeExec)) != starts {
+		t.Fatalf("the retry = %+v started=%v %v (frames %d -> %d)", again, started, err, starts, len(f.s.typed(protocol.TypeExec)))
+	}
+
+	// The runner's own report of the command settles it with its real exit code.
+	r.svc.OnExecExited(r.ctx, f.lab, protocol.ExecExited{LeaseID: f.lease, Report: protocol.ExecReport{
+		ExecID: id, State: "EXITED", ExitCode: leasePtr(3),
+	}})
+	if e := r.execRow(id); e.State != "EXITED" || e.ExitCode == nil || *e.ExitCode != 3 {
+		t.Fatalf("after the runner's report = %+v", e)
 	}
 }
 
@@ -270,7 +295,15 @@ func TestLeaseACancelReachesTheRunnerAndAnEndedCommandIsAnsweredAsItIs(t *testin
 	_, err = r.svc.CancelLeaseExec(r.ctx, f.lease, "00000000-0000-4000-8000-000000000999", leaseRelease, false)
 	leaseWant(t, err, 404, "")
 
+	stillRunning := func(frame map[string]any) *protocol.ExecResult {
+		var reps []protocol.ExecReport
+		for _, id := range frame["execIds"].([]string) {
+			reps = append(reps, protocol.ExecReport{ExecID: id, State: "RUNNING"})
+		}
+		return leaseOK(reps...)
+	}
 	f.s.answer(leaseAnswering(map[string]func(map[string]any) *protocol.ExecResult{
+		"STATES": stillRunning,
 		"CANCEL": func(frame map[string]any) *protocol.ExecResult {
 			if *frame["execId"].(*string) != a {
 				t.Errorf("cancel of %v", frame["execId"])
@@ -285,14 +318,103 @@ func TestLeaseACancelReachesTheRunnerAndAnEndedCommandIsAnsweredAsItIs(t *testin
 	if again, err := r.svc.CancelLeaseExec(r.ctx, f.lease, a, leaseRelease, true); err != nil || again.State != "CANCELLED" {
 		t.Fatalf("cancel again = %+v, %v", again, err)
 	}
-	// A runner that answers nothing about it: cancelled as asked.
+	if n := len(r.outbox.named("TargetExecChanged")); n != 1 {
+		t.Fatalf("TargetExecChanged = %d, want 1", n)
+	}
+}
+
+// qits-4298 regressions: the Go port recorded CANCELLED whatever the runner said, so a command
+// that had already ended lost its exit code, and one the runner could not cancel, or would end
+// later, read CANCELLED while its real end was dropped (only RUNNING rows are settled).
+// aCancelReachesTheRunnerAndAnEndedCommandIsAnsweredAsItIs (its second half) in Java.
+func TestLeaseACancelRecordsOnlyWhatTheRunnerReports(t *testing.T) {
+	f := leaseRunningRelease(t)
+	r := f.r
+	f.s = r.connect(f.lab)
+	cancels := func() int {
+		n := 0
+		for _, fr := range f.s.typed(protocol.TypeExec) {
+			if fr["op"] == "CANCEL" {
+				n++
+			}
+		}
+		return n
+	}
+
+	// Ended already: answered with its real end, and nothing is cancelled.
+	done := r.runningExec(f.lease, true, time.Minute)
+	f.s.answer(leaseAnswering(map[string]func(map[string]any) *protocol.ExecResult{
+		"STATES": func(map[string]any) *protocol.ExecResult {
+			return leaseOK(protocol.ExecReport{ExecID: done, State: "EXITED", ExitCode: leasePtr(0)})
+		},
+		"CANCEL": func(map[string]any) *protocol.ExecResult { return leaseOK() },
+	}))
+	if v, err := r.svc.CancelLeaseExec(r.ctx, f.lease, done, leaseRelease, false); err != nil || v.State != "EXITED" || *v.ExitCode != 0 {
+		t.Fatalf("cancel of an ended command = %+v, %v", v, err)
+	}
+	if n := cancels(); n != 0 {
+		t.Fatalf("an ended command was cancelled %d times", n)
+	}
+
+	running := func(frame map[string]any) *protocol.ExecResult {
+		var reps []protocol.ExecReport
+		for _, id := range frame["execIds"].([]string) {
+			reps = append(reps, protocol.ExecReport{ExecID: id, State: "RUNNING"})
+		}
+		return leaseOK(reps...)
+	}
+	// Accepted without a report: still RUNNING, and the runner's push of its end lands.
 	b := r.runningExec(f.lease, true, time.Minute)
-	f.s.answer(func(map[string]any) *protocol.ExecResult { return leaseOK() })
-	if v, err := r.svc.CancelLeaseExec(r.ctx, f.lease, b, leaseRelease, false); err != nil || v.State != "CANCELLED" || *v.Detail != "cancelled" {
+	f.s.answer(leaseAnswering(map[string]func(map[string]any) *protocol.ExecResult{
+		"STATES": running,
+		"CANCEL": func(map[string]any) *protocol.ExecResult { return leaseOK() },
+	}))
+	if v, err := r.svc.CancelLeaseExec(r.ctx, f.lease, b, leaseRelease, false); err != nil || v.State != "RUNNING" {
 		t.Fatalf("cancel without a report = %+v, %v", v, err)
 	}
+	r.svc.OnExecExited(r.ctx, f.lab, protocol.ExecExited{LeaseID: f.lease, Report: protocol.ExecReport{
+		ExecID: b, State: "CANCELLED", ExitCode: leasePtr(143),
+	}})
+	if e := r.execRow(b); e.State != "CANCELLED" || e.ExitCode == nil || *e.ExitCode != 143 {
+		t.Fatalf("after the runner's push = %+v", e)
+	}
+
+	// The runner does not know it: 404, and nothing is recorded.
+	c := r.runningExec(f.lease, true, time.Minute)
+	f.s.answer(leaseAnswering(map[string]func(map[string]any) *protocol.ExecResult{
+		"STATES": running,
+		"CANCEL": func(map[string]any) *protocol.ExecResult {
+			return &protocol.ExecResult{Status: "NOT_FOUND", Detail: leasePtr("gone")}
+		},
+	}))
+	_, err := r.svc.CancelLeaseExec(r.ctx, f.lease, c, leaseRelease, false)
+	leaseWant(t, err, 404, syserr.NoSuchExec)
+	// It cannot cancel it: 502.
+	f.s.answer(leaseAnswering(map[string]func(map[string]any) *protocol.ExecResult{
+		"STATES": running,
+		"CANCEL": func(map[string]any) *protocol.ExecResult {
+			return &protocol.ExecResult{Status: "FAILED", Detail: leasePtr("docker died")}
+		},
+	}))
+	_, err = r.svc.CancelLeaseExec(r.ctx, f.lease, c, leaseRelease, false)
+	leaseWant(t, err, 502, syserr.ExecFailed)
+	// It does not answer the cancel: 504, the command may still run.
+	f.s.answer(leaseAnswering(map[string]func(map[string]any) *protocol.ExecResult{"STATES": running}))
+	_, err = r.svc.CancelLeaseExec(r.ctx, f.lease, c, leaseRelease, false)
+	leaseWant(t, err, 504, syserr.ExecTimeout)
+	if e := r.execRow(c); e.State != "RUNNING" || e.EndedAt != nil {
+		t.Fatalf("a cancel the runner did not carry out recorded %+v", e)
+	}
+	// Its runner gone: the command is not recorded cancelled either.
+	r.drop(f.lab)
+	if _, err := r.svc.CancelLeaseExec(r.ctx, f.lease, c, leaseRelease, false); err == nil {
+		t.Fatal("a cancel with no runner passed")
+	}
+	if e := r.execRow(c); e.State != "RUNNING" {
+		t.Fatalf("a cancel with no runner recorded %s", e.State)
+	}
 	if n := len(r.outbox.named("TargetExecChanged")); n != 2 {
-		t.Fatalf("TargetExecChanged = %d, want 2", n)
+		t.Fatalf("TargetExecChanged = %d, want 2 (the refresh's EXITED and the push's CANCELLED)", n)
 	}
 }
 

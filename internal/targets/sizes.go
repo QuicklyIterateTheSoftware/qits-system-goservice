@@ -228,6 +228,13 @@ func ValidateSpec(spec map[string]any, slotType SlotType, allowedImagePrefixes [
 		}
 	}
 	if env, ok := spec["env"].(map[string]any); ok && env != nil {
+		// The runner fails a lease that sets a key its slot policy owns (SlotPolicy.OWNED_ENV); the
+		// door refuses it, as the Java service did, rather than grant a slot to a lease that will fail.
+		for _, key := range policyEnvKeys {
+			if _, has := env[key]; has {
+				return nil, nil, "", syserr.BadRequestCode(EnvKeyNotAllowed, "spec.env."+key+" is set by the slot's policy, not by a lease")
+			}
+		}
 		if val, has := env["QITS_RELEASE_IMAGE_BUILDER"]; has && val != nil {
 			s, _ := val.(string)
 			if slotType != SlotRelease || s != "rootless-buildkit" {
@@ -235,11 +242,46 @@ func ValidateSpec(spec map[string]any, slotType SlotType, allowedImagePrefixes [
 			}
 		}
 	}
+	// Nor does the runner start a lease as root (SlotPolicy.root).
+	if user, ok := specUser(spec["user"]); ok && RootUser(user) {
+		return nil, nil, "", syserr.BadRequest("A slot never runs as root (spec.user " + user + ")")
+	}
 	canon, err := CanonicalJSON(spec)
 	if err != nil {
 		return nil, nil, "", syserr.BadRequest("spec could not be encoded as JSON")
 	}
 	return spec, canon, SpecHash(canon), nil
+}
+
+// EnvKeyNotAllowed refuses a spec env key the slot's policy owns (Java TargetRefusal).
+const EnvKeyNotAllowed = "ENV_KEY_NOT_ALLOWED"
+
+// policyEnvKeys are the env keys the runner's slot policy owns, exactly its SlotPolicy.OWNED_ENV:
+// BUILDKIT_HOST is the build plane's, CLAUDE_CONFIG_DIR the credential volume's, HOME the image's.
+var policyEnvKeys = []string{"BUILDKIT_HOST", "CLAUDE_CONFIG_DIR", "HOME"}
+
+// specUser is spec.user as text, when it is a string or a number.
+func specUser(v any) (string, bool) {
+	switch u := v.(type) {
+	case string:
+		return strings.TrimSpace(u), true
+	case float64:
+		return strconv.FormatFloat(u, 'f', -1, 64), true
+	case json.Number:
+		return u.String(), true
+	}
+	return "", false
+}
+
+// RootUser reports whether user is root as the runner's SlotPolicy.root judges it: the uid
+// before any ":group", trimmed and lowercased, is "root" or one or more zeros.
+func RootUser(user string) bool {
+	uid := strings.TrimSpace(user)
+	if colon := strings.IndexByte(uid, ':'); colon >= 0 {
+		uid = uid[:colon]
+	}
+	uid = strings.ToLower(uid)
+	return uid == "root" || (uid != "" && strings.Trim(uid, "0") == "")
 }
 
 func imageAllowed(image string, prefixes []string) bool {

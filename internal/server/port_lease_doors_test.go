@@ -202,6 +202,14 @@ func TestPortLeaseExecDoors(t *testing.T) {
 			res["text"] = "hello\n"
 			res["offset"] = 6
 			res["more"] = false
+		case "STATES":
+			// The runner still runs every command it is asked about (a cancel refreshes first).
+			var running []any
+			ids, _ := req["execIds"].([]any)
+			for _, id := range ids {
+				running = append(running, map[string]any{"execId": id, "state": "RUNNING"})
+			}
+			res["execs"] = running
 		case "CANCEL":
 			res["execs"] = []any{map[string]any{"execId": req["execId"], "state": "CANCELLED", "exitCode": 143, "detail": "stopped"}}
 		}
