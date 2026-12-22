@@ -84,11 +84,11 @@
     "artifactsMirror": false,
     "imageMirror": false,
     "mirrorResets": {
-      "git": {
+      "artifacts": {
         "generation": 0,
         "requestedAt": null
       },
-      "artifacts": {
+      "git": {
         "generation": 0,
         "requestedAt": null
       },
@@ -104,7 +104,8 @@
       "free": 4000,
       "requestsAtOnce": 2,
       "provisioned": 1,
-      "requestsFree": 1
+      "requestsFree": 1,
+      "queued": 1
     },
     "unstartedLease": null,
     "maintenance": {

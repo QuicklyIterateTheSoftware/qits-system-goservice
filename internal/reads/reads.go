@@ -1021,15 +1021,18 @@ func (r *Reader) LocalNodeID(ctx context.Context) (string, error) {
 	return strings.TrimSpace(*sw.NodeID), nil
 }
 
+// RequireLocal refuses a node other than the one this service runs on. nodeID is "local", the
+// node's hostname or its id.
 func (r *Reader) RequireLocal(ctx context.Context, nodeID string) error {
 	if strings.EqualFold(nodeID, LocalAlias) {
 		return nil
 	}
-	local, err := r.LocalNodeID(ctx)
+	info, err := r.Info(ctx)
 	if err != nil {
 		return err
 	}
-	if local != "" && local == nodeID {
+	local, hostname := strVal(swarmInfoFrom(info).NodeID), strVal(text(info, "Name"))
+	if nodeID != "" && (nodeID == strings.TrimSpace(local) || strings.EqualFold(nodeID, hostname)) {
 		return nil
 	}
 	return syserr.Conflict(syserr.NodeRemote, "only the local node is reachable in this version")

@@ -1,0 +1,12 @@
+[
+  {
+    "ownerApp": "qits-workspaces-goservice",
+    "workKey": "ws-17",
+    "targetId": "00000000-0000-4000-8000-000000000001",
+    "targetName": "lab",
+    "volumeName": "qits-system-runner-work-ws-17-00000000",
+    "purgeRequestedAt": null,
+    "lostAt": null,
+    "lostDetail": null
+  }
+]

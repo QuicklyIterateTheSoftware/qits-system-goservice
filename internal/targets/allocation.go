@@ -1191,7 +1191,20 @@ func (s *Service) releaseMemoryView(ctx context.Context, t store.Target) *Target
 		RequestsAtOnce: atOnce,
 		Provisioned:    len(provVols),
 		RequestsFree:   reqFree,
+		Queued:         s.queuedReleases(ctx),
 	}
+}
+
+// queuedReleases is how many release leases wait. They wait for any target.
+func (s *Service) queuedReleases(ctx context.Context) int {
+	rows, _ := s.q.ListQueuedLeases(ctx)
+	n := 0
+	for _, l := range rows {
+		if l.SlotType == string(SlotRelease) {
+			n++
+		}
+	}
+	return n
 }
 
 // volumeTargetInTx chooses the target of a new release work volume: an available one that offers

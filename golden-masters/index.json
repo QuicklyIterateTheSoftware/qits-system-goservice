@@ -4854,6 +4854,154 @@
           }
         }
       ]
+    },
+    {
+      "name": "a target asked for by its name",
+      "slug": "a-target-asked-for-by-its-name",
+      "params": {
+        "target": "lab"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{target}",
+          "status": 200,
+          "file": "a-target-asked-for-by-its-name/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.connectedSince",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.runnerVersion",
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "query": {
+            "targetId": "{target}"
+          },
+          "status": 200,
+          "file": "a-target-asked-for-by-its-name/listLeases.json",
+          "frozen": {
+            "ids": [
+              "$[*].id",
+              "$[*].targetId"
+            ],
+            "instants": [
+              "$[*].requestedAt",
+              "$[*].grantedAt",
+              "$[*].startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listWorkVolumes",
+          "method": "GET",
+          "path": "/system/api/work-volumes",
+          "query": {
+            "targetId": "{target}"
+          },
+          "status": 200,
+          "file": "a-target-asked-for-by-its-name/listWorkVolumes.json",
+          "frozen": {
+            "ids": [
+              "$[*].targetId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "setTargetMaintenance",
+          "method": "POST",
+          "path": "/system/api/targets/{target}/maintenance",
+          "body": {
+            "until": "2h",
+            "reason": "kernel upgrade",
+            "endLeases": true
+          },
+          "status": 200,
+          "file": "a-target-asked-for-by-its-name/setTargetMaintenance.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.connectedSince",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.createdAt",
+              "$.maintenance.startedAt",
+              "$.maintenance.until",
+              "$.maintenanceWindow.startsAt",
+              "$.maintenanceWindow.until",
+              "$.maintenanceWindow.setAt"
+            ],
+            "strings": [
+              "$.runnerVersion",
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "no target of that name",
+      "slug": "no-target-of-that-name",
+      "params": {
+        "target": "nowhere"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{target}",
+          "status": 404,
+          "file": "no-target-of-that-name/getTarget.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLeases",
+          "method": "GET",
+          "path": "/system/api/leases",
+          "query": {
+            "targetId": "{target}"
+          },
+          "status": 404,
+          "file": "no-target-of-that-name/listLeases.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
     }
   ]
 }

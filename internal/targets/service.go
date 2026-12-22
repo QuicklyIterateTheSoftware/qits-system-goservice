@@ -398,6 +398,10 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (Targe
 		return TargetRegistrationView{}, syserr.BadRequest(
 			fmt.Sprintf("A target's name is a lower-case letter, then up to 63 lower-case letters, digits and hyphens; not '%s'", in.Name))
 	}
+	// GET /targets/<name> is another read for these.
+	if in.Name == "capacity" || in.Name == "usage" || in.Name == "warm-images" {
+		return TargetRegistrationView{}, syserr.BadRequest("A target cannot be named '" + in.Name + "': the API has a path of that name")
+	}
 	if in.Description != nil && len(*in.Description) > DescriptionMax {
 		return TargetRegistrationView{}, syserr.BadRequest(
 			fmt.Sprintf("A target's description is at most %d characters", DescriptionMax))
@@ -1233,12 +1237,15 @@ func (s *Service) ListAudit(ctx context.Context, targetID, leaseID *string, limi
 	if err != nil {
 		return nil, err
 	}
+	names := s.targetNames(ctx)
 	out := make([]TargetAuditView, 0, len(rows))
 	for _, r := range rows {
 		if leaseID != nil && *leaseID != "" && strOrEmpty(r.LeaseID) != *leaseID {
 			continue
 		}
-		out = append(out, AuditToView(r))
+		v := AuditToView(r)
+		v.TargetName = nameOf(names, r.TargetID)
+		out = append(out, v)
 	}
 	return out, nil
 }

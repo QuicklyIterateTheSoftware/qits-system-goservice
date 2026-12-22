@@ -35,9 +35,13 @@ func (s *Server) handleListLeases(w http.ResponseWriter, r *http.Request) {
 		str := string(st)
 		filter.SlotType = &str
 	}
-	if v := strings.TrimSpace(q.Get("targetId")); v != "" {
-		filter.TargetID = &v
+	target := q.Get("targetId")
+	targetID, err := s.optionalTargetRef(r, &target)
+	if err != nil {
+		syserr.WriteError(w, err)
+		return
 	}
+	filter.TargetID = targetID
 	if !isOperator(r) && !s.hasAnyRole(r, []string{roleAgent}) {
 		owner := s.ownerApp(r)
 		filter.OwnerApp = &owner
@@ -57,6 +61,14 @@ func (s *Server) handleCreateLease(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSON(r, &in); err != nil {
 		syserr.WriteError(w, err)
 		return
+	}
+	for _, ref := range []**string{&in.PinTargetID, &in.AvoidTargetID} {
+		id, err := s.optionalTargetRef(r, *ref)
+		if err != nil {
+			syserr.WriteError(w, err)
+			return
+		}
+		*ref = id
 	}
 	v, err := s.deps.Targets.CreateLease(r.Context(), s.ownerApp(r), in)
 	if err != nil {
@@ -275,9 +287,12 @@ func (s *Server) handleDeleteReleasePreparer(w http.ResponseWriter, r *http.Requ
 
 func (s *Server) handleListWorkVolumes(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	var ownerPtr, targetPtr *string
-	if v := strings.TrimSpace(q.Get("targetId")); v != "" {
-		targetPtr = &v
+	var ownerPtr *string
+	target := q.Get("targetId")
+	targetPtr, err := s.optionalTargetRef(r, &target)
+	if err != nil {
+		syserr.WriteError(w, err)
+		return
 	}
 	if !isOperator(r) && !s.hasAnyRole(r, []string{roleAgent}) {
 		own := s.ownerApp(r)
@@ -325,7 +340,12 @@ func (s *Server) handleHoldWorkVolume(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	v, created, err := s.deps.Targets.HoldWorkVolume(r.Context(), s.ownerApp(r), r.PathValue("workKey"), body.TargetID, body.Force, body.Requires)
+	targetID, err := s.optionalTargetRef(r, body.TargetID)
+	if err != nil {
+		syserr.WriteError(w, err)
+		return
+	}
+	v, created, err := s.deps.Targets.HoldWorkVolume(r.Context(), s.ownerApp(r), r.PathValue("workKey"), targetID, body.Force, body.Requires)
 	if err != nil {
 		syserr.WriteError(w, err)
 		return

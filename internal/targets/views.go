@@ -70,6 +70,8 @@ type TargetReleaseMemoryView struct {
 	RequestsAtOnce int `json:"requestsAtOnce"`
 	Provisioned    int `json:"provisioned"`
 	RequestsFree   int `json:"requestsFree"`
+	// Queued are the release leases that wait for release memory, on any target.
+	Queued int `json:"queued"`
 }
 
 type TargetUnstartedLeaseView struct {
@@ -250,10 +252,14 @@ type LeaseView struct {
 	OwnerApp               string         `json:"ownerApp"`
 	OwnerRef               string         `json:"ownerRef"`
 	ProjectID              *string        `json:"projectId"`
+	ProjectSlug            *string        `json:"projectSlug"`
 	WorkKey                *string        `json:"workKey"`
 	PinTargetID            *string        `json:"pinTargetId"`
+	PinTargetName          *string        `json:"pinTargetName"`
 	AvoidTargetID          *string        `json:"avoidTargetId"`
+	AvoidTargetName        *string        `json:"avoidTargetName"`
 	TargetID               *string        `json:"targetId"`
+	TargetName             *string        `json:"targetName"`
 	Priority               int32          `json:"priority"`
 	State                  string         `json:"state"`
 	Spec                   map[string]any `json:"spec"`
@@ -317,6 +323,7 @@ type WorkVolumeView struct {
 	OwnerApp         string     `json:"ownerApp"`
 	WorkKey          string     `json:"workKey"`
 	TargetID         string     `json:"targetId"`
+	TargetName       *string    `json:"targetName"`
 	VolumeName       string     `json:"volumeName"`
 	PurgeRequestedAt *time.Time `json:"purgeRequestedAt"`
 	LostAt           *time.Time `json:"lostAt"`
@@ -348,17 +355,19 @@ type TargetCapacityView struct {
 }
 
 type TargetAuditView struct {
-	ID        string    `json:"id"`
-	At        time.Time `json:"at"`
-	Actor     string    `json:"actor"`
-	Roles     string    `json:"roles"`
-	TargetID  *string   `json:"targetId"`
-	LeaseID   *string   `json:"leaseId"`
-	Operation string    `json:"operation"`
-	Resource  *string   `json:"resource"`
-	Args      any       `json:"args"`
-	Outcome   string    `json:"outcome"`
-	Detail    *string   `json:"detail"`
+	ID       string    `json:"id"`
+	At       time.Time `json:"at"`
+	Actor    string    `json:"actor"`
+	Roles    string    `json:"roles"`
+	TargetID *string   `json:"targetId"`
+	// TargetName is null for a target that is gone.
+	TargetName *string `json:"targetName"`
+	LeaseID    *string `json:"leaseId"`
+	Operation  string  `json:"operation"`
+	Resource   *string `json:"resource"`
+	Args       any     `json:"args"`
+	Outcome    string  `json:"outcome"`
+	Detail     *string `json:"detail"`
 }
 
 type TargetsUsageView struct {

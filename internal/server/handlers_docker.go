@@ -2,45 +2,15 @@ package server
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
-	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
 const headerTruncated = "X-Qits-Truncated"
-
-// resolveTargetID accepts either a target UUID or a target name (matching DockerDoor.resolve).
-func (s *Server) resolveTargetID(r *http.Request, idOrName string) (string, error) {
-	t, err := s.resolveTarget(r, idOrName)
-	if err != nil {
-		return "", err
-	}
-	return t.ID, nil
-}
-
-// resolveTarget is the target a door's {id} names, by UUID or by name.
-func (s *Server) resolveTarget(r *http.Request, idOrName string) (store.Target, error) {
-	q := s.deps.Targets.Queries()
-	if _, err := uuid.Parse(idOrName); err == nil {
-		t, err := q.GetTarget(r.Context(), idOrName)
-		if err == nil || !errors.Is(err, pgx.ErrNoRows) {
-			return t, err
-		}
-	}
-	t, err := q.GetTargetByName(r.Context(), idOrName)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return store.Target{}, syserr.NotFound("No target " + idOrName)
-	}
-	return t, err
-}
 
 func (s *Server) runTargetDocker(r *http.Request, targetID string, leaseID *string, op string, name *string, tail *int, since *string, argv []string, timeoutSeconds *int) (protocol.DockerResult, error) {
 	req := protocol.DockerRequest{Op: op, Name: name, Tail: tail, Since: since, Argv: argv, TimeoutSeconds: timeoutSeconds}

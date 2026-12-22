@@ -65,11 +65,7 @@ func (s *Service) ListLeases(ctx context.Context, f LeaseFilter) ([]LeaseView, e
 	if err != nil {
 		return nil, err
 	}
-	out := make([]LeaseView, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, LeaseToView(r))
-	}
-	return out, nil
+	return s.leaseViews(ctx, rows), nil
 }
 
 func (s *Service) GetLease(ctx context.Context, id string) (store.Lease, error) {
@@ -91,7 +87,7 @@ func (s *Service) GetLeaseView(ctx context.Context, id string) (LeaseView, error
 	if err != nil {
 		return LeaseView{}, err
 	}
-	return LeaseToView(l), nil
+	return s.leaseView(ctx, l), nil
 }
 
 func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLeaseInput) (LeaseView, error) {
@@ -270,7 +266,7 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 	}
 	s.events.LeaseChanged(ctx, created, nil)
 	s.RequestPass()
-	return LeaseToView(created), nil
+	return s.leaseView(ctx, created), nil
 }
 
 func validateGitBuild(in CreateLeaseInput) error {
@@ -450,7 +446,7 @@ func (s *Service) ResizeLease(ctx context.Context, id, ownerApp string, memoryMB
 		s.PushEstate(ctx, *resized.TargetID)
 	}
 	s.RequestPass()
-	return LeaseToView(resized), nil
+	return s.leaseView(ctx, resized), nil
 }
 
 func (s *Service) ReplaceLeaseSpec(ctx context.Context, id, ownerApp string, given map[string]any) (LeaseView, error) {
@@ -505,7 +501,7 @@ func (s *Service) ReplaceLeaseSpec(ctx context.Context, id, ownerApp string, giv
 		s.PushEstate(ctx, *rolled.TargetID)
 	}
 	s.RequestPass()
-	return LeaseToView(rolled), nil
+	return s.leaseView(ctx, rolled), nil
 }
 
 func (s *Service) EndLeaseByOwner(ctx context.Context, id, ownerApp, reason string) (LeaseView, error) {
@@ -525,7 +521,7 @@ func (s *Service) EndLeaseByOwner(ctx context.Context, id, ownerApp, reason stri
 	if err != nil {
 		return LeaseView{}, err
 	}
-	return LeaseToView(ended), nil
+	return s.leaseView(ctx, ended), nil
 }
 
 func (s *Service) EndLeaseByOperator(ctx context.Context, id string, op Operator, reason string) (LeaseView, error) {
@@ -560,7 +556,7 @@ func (s *Service) EndLeaseByOperator(ctx context.Context, id string, op Operator
 	}
 	lid := ended.ID
 	s.RecordAudit(ctx, op.Actor, op.Roles, ended.TargetID, &lid, "LEASE_END", nil, args, outcome, auditDetail)
-	return LeaseToView(ended), nil
+	return s.leaseView(ctx, ended), nil
 }
 
 func (s *Service) endOneLease(ctx context.Context, id string, byOperator bool, detail *string) (store.Lease, LeaseState, error) {
@@ -621,7 +617,7 @@ func (s *Service) RefreshLeaseByOwner(ctx context.Context, id, ownerApp string) 
 	if err != nil {
 		return LeaseView{}, err
 	}
-	return LeaseToView(refreshed), nil
+	return s.leaseView(ctx, refreshed), nil
 }
 
 func (s *Service) RefreshLeaseByOperator(ctx context.Context, id string, op Operator) (LeaseView, error) {
@@ -642,7 +638,7 @@ func (s *Service) RefreshLeaseByOperator(ctx context.Context, id string, op Oper
 	}
 	lid := refreshed.ID
 	s.RecordAudit(ctx, op.Actor, op.Roles, refreshed.TargetID, &lid, "LEASE_REFRESH", nil, nil, "REFRESHED", fmt.Sprintf("generation %d", refreshed.Generation))
-	return LeaseToView(refreshed), nil
+	return s.leaseView(ctx, refreshed), nil
 }
 
 func (s *Service) refreshOneLease(ctx context.Context, id string) (store.Lease, error) {
@@ -755,11 +751,7 @@ func (s *Service) ListWorkVolumes(ctx context.Context, ownerApp *string, targetI
 	if err != nil {
 		return nil, err
 	}
-	out := make([]WorkVolumeView, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, WorkVolumeToView(r))
-	}
-	return out, nil
+	return s.workVolumeViews(ctx, rows), nil
 }
 
 // HoldWorkVolume holds ownerApp's release work volume workKey, on targetID or on a target it
@@ -902,7 +894,7 @@ func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, 
 	if created {
 		s.PushEstate(ctx, vol.TargetID)
 	}
-	return WorkVolumeToView(vol), created, nil
+	return s.workVolumeView(ctx, vol), created, nil
 }
 
 func (s *Service) PurgeWorkVolume(ctx context.Context, ownerApp, workKey string, isOperator bool) (WorkVolumeView, bool, error) {
@@ -980,7 +972,7 @@ func (s *Service) PurgeWorkVolume(ctx context.Context, ownerApp, workKey string,
 	if targetID != "" {
 		s.PushEstate(ctx, targetID)
 	}
-	return WorkVolumeToView(vol), deleted, nil
+	return s.workVolumeView(ctx, vol), deleted, nil
 }
 
 // --- Release Preparers ---

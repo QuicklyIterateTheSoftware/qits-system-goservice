@@ -268,6 +268,85 @@ var unfrozenSwarmStates = map[string]bool{
 	"a swarm node this service cannot reach": true,
 }
 
+// freezeOrdered is freezeValue in the answer's order of members, as a file holds it.
+func (f *javaFreezer) freezeOrdered(v any) any {
+	switch x := v.(type) {
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = f.freezeOrdered(e)
+		}
+		return out
+	case *orderedObj:
+		out := &orderedObj{vals: map[string]any{}}
+		for _, k := range x.keys {
+			key := f.freezeTokens(k)
+			out.keys = append(out.keys, key)
+			out.vals[key] = f.freezeOrdered(x.vals[k])
+		}
+		return out
+	default:
+		return f.freezeValue(v)
+	}
+}
+
+func (o *orderedObj) MarshalJSON() ([]byte, error) {
+	var out bytes.Buffer
+	out.WriteByte('{')
+	for i, k := range o.keys {
+		if i > 0 {
+			out.WriteByte(',')
+		}
+		key, err := plainJSON(k)
+		if err != nil {
+			return nil, err
+		}
+		value, err := plainJSON(o.vals[k])
+		if err != nil {
+			return nil, err
+		}
+		out.Write(key)
+		out.WriteByte(':')
+		out.Write(value)
+	}
+	out.WriteByte('}')
+	return out.Bytes(), nil
+}
+
+// plainJSON is v with <, > and & as they are.
+func plainJSON(v any) ([]byte, error) {
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	err := enc.Encode(v)
+	return bytes.TrimSpace(out.Bytes()), err
+}
+
+// writeGolden writes the file of an answer, unless the file says the same already.
+func writeGolden(t *testing.T, path string, v any) {
+	t.Helper()
+	raw, err := plainJSON(v)
+	if err != nil {
+		t.Fatalf("encode %s: %v", path, err)
+	}
+	var got, want any
+	old, _ := os.ReadFile(path)
+	if json.Unmarshal(raw, &got) == nil && json.Unmarshal(old, &want) == nil && reflect.DeepEqual(got, want) {
+		return
+	}
+	var out bytes.Buffer
+	if err := json.Indent(&out, raw, "", "  "); err != nil {
+		t.Fatalf("indent %s: %v", path, err)
+	}
+	out.WriteByte('\n')
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, out.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // setUp empties the service and brings it into one state of the golden masters.
 func (p *providerStates) setUp(t *testing.T, state string) map[string]string {
 	t.Helper()
@@ -427,6 +506,13 @@ func TestGoldenMasters(t *testing.T) {
 					gotFrozen = toPlainJSON(gotVal)
 				} else {
 					gotFrozen = fr.freezeValue(gotVal)
+				}
+
+				if os.Getenv("QITS_GOLDEN_UPDATE") == "true" {
+					if !unfrozenSwarmStates[gs.Name] {
+						gotVal = fr.freezeOrdered(gotVal)
+					}
+					writeGolden(t, filepath.Join(gmDir, filepath.FromSlash(*op.File)), gotVal)
 				}
 
 				wantRaw, err := os.ReadFile(filepath.Join(gmDir, filepath.FromSlash(*op.File)))

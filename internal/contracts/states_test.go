@@ -177,6 +177,8 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"a target reporting its usage":                       p.aTargetReportingUsage,
 		"a target with little memory":                        p.aTargetWithLittleMemory,
 
+		"a target asked for by its name":                          p.aTargetAskedForByItsName,
+		"no target of that name":                                  func() map[string]string { return map[string]string{"target": "nowhere"} },
 		"a connected target":                                      p.aConnectedTarget,
 		"a target in maintenance":                                 p.aTargetInMaintenance,
 		"a target with a maintenance schedule":                    p.aTargetWithAMaintenanceSchedule,
@@ -615,6 +617,14 @@ func (p *providerStates) aConnectedTarget() map[string]string {
 	p.seedTarget(gmTargetID, "lab", 4, gmRunnerClient, false)
 	p.connectRunner(4)
 	return map[string]string{"targetId": gmTargetID}
+}
+
+// aTargetAskedForByItsName is "a connected target" that holds a workspace lease and its volume. Its
+// operations name the target as a person does.
+func (p *providerStates) aTargetAskedForByItsName() map[string]string {
+	p.aConnectedTarget()
+	p.seedRunningLease(gmWorkspaceLeaseID, tenantWorkspaces.slotType, tenantWorkspaces.app, gmListedWorkspaceRef, tenantWorkspaces.workKey, tenantWorkspaces.image, "1000")
+	return map[string]string{"target": "lab"}
 }
 
 // gmMaintenanceScheduleID is "a target with a maintenance schedule"'s Saturday night window.

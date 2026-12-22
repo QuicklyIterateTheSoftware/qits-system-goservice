@@ -46,6 +46,20 @@ the one line it answers, as root, on the node:
   `https://onboarding.qits.<QITS_DOMAIN>/onboarding`) and `QITS_ONBOARDING_PUBLIC_BASE` (the base
   the line pipes, default `https://public.qits.<QITS_DOMAIN>/onboarding`).
 
+## A target is named by its name (qits-4393)
+
+Every `{id}` of `/system/api/targets/{id}...`, the `targetId` query of the leases and the work
+volumes, `targetId` of a held work volume, and `pinTargetId` and `avoidTargetId` of a new lease take
+the target's name or its id. `internal/server/resolve.go` is the one place that resolves it, after
+the role check. An unknown name is 404 "No target x". Names are unique, and an id wins over a name
+that looks like one. A node is named by its hostname, its id, or `local`.
+
+Answers show `targetName`, `pinTargetName`, `avoidTargetName` and `projectSlug` beside the ids.
+`projectSlug` is null while qits-projects does not say it.
+
+`QITS_GOLDEN_UPDATE=true go test -run TestGoldenMasters ./internal/contracts` writes the answers in
+`golden-masters/`. A new state or operation goes into `index.json` by hand first.
+
 ## Lease requirements on target capabilities (qits-4171)
 
 A lease may name `requires` (today only `kvm`): the capabilities its target's runner must report

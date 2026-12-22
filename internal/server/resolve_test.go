@@ -1,0 +1,207 @@
+package server_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	rtLab     = "00000000-0000-4000-8000-0000000000a1"
+	rtUnknown = "00000000-0000-4000-8000-0000000000ff"
+)
+
+// aLab is a service with one target, lab, that no runner is connected for.
+func aLab(t *testing.T) *portEnv {
+	p := portStart(t)
+	p.sql(`insert into target (id, name, slots_total, client_id, created_at, quarantined_at, quarantine_reason)
+		values ($1, 'lab', 4, 'client-lab', now(), now(), 'new')`, rtLab)
+	return p
+}
+
+// Every route of a target takes its name where it takes its id, and answers the same.
+func TestATargetIsNamedByNameOrID(t *testing.T) {
+	p := aLab(t)
+	schedule := `{"days":["SAT"],"start":"9:00","end":"10:00","zone":"UTC"}`
+	image := `{"runnerImage":"registry.qits.wohlben.eu/qits/qits-system-runner:2026.1223.7"}`
+	for _, c := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{"GET", "", "", 200},
+		{"PATCH", "", `{"description":"the lab box"}`, 200},
+		{"POST", "/greenlight", "", 200},
+		{"GET", "/health", "", 200},
+		{"POST", "/healthcheck", "", 409},
+		{"POST", "/login-check", "", 409},
+		{"POST", "/node-mirror/reset", `{"mirror":"git"}`, 202},
+		{"POST", "/slots/recalculate", "", 200},
+		{"PUT", "/runner-image", image, 200},
+		{"DELETE", "/runner-image", "", 200},
+		{"POST", "/maintenance", `{"until":"2h"}`, 200},
+		{"DELETE", "/maintenance", "", 200},
+		{"POST", "/maintenance/schedules", schedule, 201},
+		{"GET", "/maintenance/schedules", "", 200},
+		{"DELETE", "/maintenance/schedules/" + rtUnknown, "", 404},
+		{"POST", "/sign-ins", `{"harness":"claude"}`, 409},
+		{"GET", "/sign-ins/none", "", 404},
+		{"GET", "/docker/containers", "", 409},
+		{"GET", "/docker/audit", "", 200},
+	} {
+		for _, target := range []string{"lab", rtLab, strings.ToUpper(rtLab)} {
+			status, _, text := p.raw(p.admin(), c.method, "/system/api/targets/"+target+c.path, c.body)
+			if status != c.status || strings.Contains(text, "No target") {
+				t.Errorf("%s %s of %s = %d, want %d; %s", c.method, c.path, target, status, c.status, text)
+			}
+		}
+		for _, target := range []string{"nowhere", rtUnknown} {
+			if c.path == "/sign-ins/none" || c.path == "/docker/audit" && target == rtUnknown {
+				continue
+			}
+			status, _, text := p.raw(p.admin(), c.method, "/system/api/targets/"+target+c.path, c.body)
+			if status != 404 || !strings.Contains(text, "No target "+target) {
+				t.Errorf("%s %s of %s = %d; %s", c.method, c.path, target, status, text)
+			}
+		}
+	}
+	p.want(204, p.admin(), "DELETE", "/system/api/targets/lab", "")
+	p.want(404, p.admin(), "GET", "/system/api/targets/"+rtLab, "")
+}
+
+// The roles are checked first, so the name neither passes where the id does not, nor tells a
+// caller without them whether the target is there.
+func TestATargetsNameGivesNoRight(t *testing.T) {
+	p := aLab(t)
+	for _, target := range []string{"lab", rtLab, "nowhere"} {
+		for path, c := range map[string][2]string{
+			"":                    {"DELETE", "qits:system"},
+			"/greenlight":         {"POST", "qits:agent"},
+			"/maintenance":        {"DELETE", "qits:agent"},
+			"/healthcheck":        {"POST", "qits:desk"},
+			"/docker/audit":       {"GET", "qits:agent"},
+			"/runner-image":       {"DELETE", "qits:system"},
+			"/registration-check": {"POST", "qits:target-runner-registration"},
+		} {
+			p.want(403, p.as("somebody", c[1]), c[0], "/system/api/targets/"+target+path, "")
+		}
+		p.want(401, "", "GET", "/system/api/targets/"+target, "")
+	}
+	// A registration token is held to the subject of the target that the name means.
+	for _, target := range []string{"lab", rtLab} {
+		if status, _, _ := p.raw(p.as("another-token", "qits:target-runner-registration"), "POST", "/system/api/targets/"+target+"/register", "{}"); status < 400 {
+			t.Errorf("another target's token registered %s: %d", target, status)
+		}
+	}
+}
+
+// An id wins over a name that looks like one.
+func TestAnIDWinsOverAName(t *testing.T) {
+	p := portStart(t)
+	id, other := "a0000000-0000-4000-8000-000000000001", "a0000000-0000-4000-8000-000000000002"
+	p.sql(`insert into target (id, name, slots_total, client_id, created_at) values ($1, 'lab', 4, 'c1', now()), ($2, $1::text, 4, 'c2', now()), ($3, 'b0000000-0000-4000-8000-000000000003', 4, 'c3', now())`,
+		id, other, rtLab)
+	if got := p.want(200, p.admin(), "GET", "/system/api/targets/"+id, ""); pstr(got, "name") != "lab" {
+		t.Errorf("the name won: %v", pstr(got, "name"))
+	}
+	if got := p.want(200, p.admin(), "GET", "/system/api/targets/b0000000-0000-4000-8000-000000000003", ""); pstr(got, "id") != rtLab {
+		t.Errorf("a name like an id is not found: %v", pstr(got, "id"))
+	}
+}
+
+func TestTheFiltersTakeATargetsName(t *testing.T) {
+	p := aLab(t)
+	p.sql(`insert into lease (id, slot_type, owner_app, owner_ref, state, spec, requested_at, target_id, pin_target_id) values
+		('00000000-0000-4000-8000-0000000000b1', 'WORKSPACE', 'qits-workspaces', '1', 'RUNNING', '{}', now(), $1, $1),
+		('00000000-0000-4000-8000-0000000000b2', 'WORKSPACE', 'qits-other', '2', 'QUEUED', '{}', now(), null, null)`, rtLab)
+	p.sql(`insert into work_volume (owner_app, work_key, target_id, volume_name, created_at) values ('qits-workspaces', 'ws-1', $1, 'v', now())`, rtLab)
+	for _, path := range []string{"/system/api/leases", "/system/api/work-volumes"} {
+		for _, target := range []string{"lab", rtLab} {
+			rows := p.want(200, p.admin(), "GET", path+"?targetId="+target, "")
+			if plen(rows, "") != 1 {
+				t.Fatalf("%s of %s: %v", path, target, rows)
+			}
+			checks(t, rows, map[string]any{"0.targetName": "lab", "0.targetId": rtLab})
+		}
+		if rows := p.want(200, p.admin(), "GET", path+"?targetId="+rtUnknown, ""); plen(rows, "") != 0 {
+			t.Errorf("%s of an unknown id: %v", path, rows)
+		}
+		if got := p.want(404, p.admin(), "GET", path+"?targetId=nowhere", ""); !strings.Contains(pstr(got, "message"), "No target nowhere") {
+			t.Errorf("%s of an unknown name: %v", path, got)
+		}
+		// A service still sees its own only.
+		if rows := p.want(200, p.as("dev-qits-other", "qits:system"), "GET", path+"?targetId=lab", ""); plen(rows, "") != 0 {
+			t.Errorf("%s shows another owner's: %v", path, rows)
+		}
+	}
+	checks(t, p.want(200, p.admin(), "GET", "/system/api/leases/00000000-0000-4000-8000-0000000000b1", ""),
+		map[string]any{"pinTargetName": "lab", "avoidTargetName": nil, "projectSlug": nil})
+}
+
+func TestALeaseIsPinnedByName(t *testing.T) {
+	p := aLab(t)
+	owner := p.as("dev-qits-workspaces", "qits:system")
+	lease := func(ref, more string) string {
+		return `{"slotType":"WORKSPACE","ownerRef":"` + ref + `","spec":{"image":"` + mtWorkspaceImage + `"},` + more + `}`
+	}
+	checks(t, p.want(201, owner, "POST", "/system/api/leases", lease("1", `"pinTargetId":"lab"`)),
+		map[string]any{"pinTargetId": rtLab, "pinTargetName": "lab"})
+	checks(t, p.want(201, owner, "POST", "/system/api/leases", lease("2", `"avoidTargetId":"lab"`)),
+		map[string]any{"avoidTargetId": rtLab, "avoidTargetName": "lab"})
+	p.want(404, owner, "POST", "/system/api/leases", lease("3", `"pinTargetId":"nowhere"`))
+	p.want(404, owner, "PUT", "/system/api/work-volumes/rel-rr-1?targetId=nowhere", "")
+	// lab offers no release memory: the refusal shows that its name was found.
+	if got := p.want(409, owner, "PUT", "/system/api/work-volumes/rel-rr-1?targetId=lab", ""); !strings.Contains(pstr(got, "message"), "lab") {
+		t.Error(got)
+	}
+}
+
+func TestANameThatIsAPathIsRefused(t *testing.T) {
+	p := portStart(t)
+	for _, name := range []string{"usage", "capacity", "warm-images"} {
+		p.want(400, p.admin(), "POST", "/system/api/targets", `{"name":"`+name+`"}`)
+	}
+}
+
+func TestAMaintenanceWindowTakesDurations(t *testing.T) {
+	p := aLab(t)
+	at := func(v any, path string) time.Time {
+		t.Helper()
+		got, err := time.Parse(time.RFC3339Nano, pstr(v, path))
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		return got
+	}
+	set := func(status int, body string) any {
+		t.Helper()
+		return p.want(status, p.admin(), "POST", "/system/api/targets/lab/maintenance", body)
+	}
+	for body, want := range map[string]time.Duration{`"2h"`: 2 * time.Hour, `"1h30m"`: 90 * time.Minute, `"1D"`: 24 * time.Hour, `"PT45M"`: 45 * time.Minute, `"90s"`: 90 * time.Second} {
+		v := set(200, `{"until":`+body+`}`)
+		if got := at(v, "maintenanceWindow.until").Sub(at(v, "maintenanceWindow.startsAt")); got != want {
+			t.Errorf("%s lasts %s", body, got)
+		}
+	}
+	// A duration in until counts from the start.
+	v := set(200, `{"startsAt":"2099-01-01T00:00:00Z","until":"4h","endLeases":true}`)
+	checks(t, v, map[string]any{"maintenanceWindow.until": "2099-01-01T04:00:00Z", "maintenanceWindow.leases": "END"})
+	v = set(200, `{"startsAt":"30m","until":"1h"}`)
+	if got := time.Until(at(v, "maintenanceWindow.startsAt")); got < 29*time.Minute || got > 30*time.Minute {
+		t.Errorf("it starts in %s", got)
+	}
+	checks(t, set(200, `{"endLeases":false}`), map[string]any{"maintenanceWindow.leases": "DRAIN"})
+	checks(t, set(200, `{"leases":"END","endLeases":true}`), map[string]any{"maintenanceWindow.leases": "END"})
+	set(400, `{"leases":"DRAIN","endLeases":true}`)
+	for _, bad := range []string{"0h", "PT0S", "-PT1H", "2 weeks", "soon", "h", "999999999d", "P999999D", "99999d99999d"} {
+		set(400, `{"until":"`+bad+`"}`)
+	}
+}
+
+func TestAReleaseQueueShowsOnEachTarget(t *testing.T) {
+	p := aLab(t)
+	p.sql(`update target set max_release_memory = 8000`)
+	p.sql(`insert into lease (id, slot_type, owner_app, owner_ref, state, spec, requested_at, release_memory) values
+		('00000000-0000-4000-8000-0000000000b1', 'RELEASE', 'qits-release', '1', 'QUEUED', '{}', now(), 100),
+		('00000000-0000-4000-8000-0000000000b2', 'WORKSPACE', 'qits-other', '2', 'QUEUED', '{}', now(), null)`)
+	checks(t, p.want(200, p.as("reader", "qits:agent"), "GET", "/system/api/targets", ""), map[string]any{"0.releaseMemory.queued": 1})
+}

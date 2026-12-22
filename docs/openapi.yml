@@ -10,8 +10,10 @@ components:
           type: array
           items:
             type: string
-          description: "The days a window starts on: MONDAY..SUNDAY (or MON..SUN),\
-            \ any case. Absent or empty is every day"
+            enum: [MON, TUE, WED, THU, FRI, SAT, SUN, MONDAY, TUESDAY, WEDNESDAY, THURSDAY,
+              FRIDAY, SATURDAY, SUNDAY]
+          description: "The days a window starts on, in any case. Absent or empty is\
+            \ every day"
         start:
           type: string
           description: "When each window starts, HH:mm local time in zone"
@@ -576,14 +578,26 @@ components:
           type: string
         projectId:
           $ref: "#/components/schemas/UUID"
+        projectSlug:
+          type: string
+          description: "The project's slug; null while qits-projects does not say it"
         workKey:
           type: string
         pinTargetId:
           $ref: "#/components/schemas/UUID"
+        pinTargetName:
+          type: string
+          description: The pinned target's name
         avoidTargetId:
           $ref: "#/components/schemas/UUID"
+        avoidTargetName:
+          type: string
+          description: The avoided target's name
         targetId:
           $ref: "#/components/schemas/UUID"
+        targetName:
+          type: string
+          description: The name of the target it is on
         priority:
           type: integer
           format: int32
@@ -1075,11 +1089,15 @@ components:
           $ref: "#/components/schemas/JsonNode"
     ResetTargetNodeMirrorRequest:
       type: object
+      required:
+      - mirror
       properties:
         mirror:
           type: string
-          description: "The node mirror option whose cache to reset: git (qits-3021),\
-            \ artifacts (qits-3004) or images (qits-3005)"
+          enum: [git, artifacts, images]
+          description: "The node mirror whose cache to reset: git (its clones, cloned afresh),\
+            \ artifacts (the next builds there fetch everything again) or images (the next\
+            \ builds there fetch every base layer again)"
     ResizeLeaseMemoryRequest:
       type: object
       required:
@@ -1218,14 +1236,13 @@ components:
       properties:
         startsAt:
           type: string
-          description: "When the window starts, an ISO-8601 instant; absent is now.\
-            \ It may lie in the future: the target is in maintenance from then"
-          format: date-time
+          description: "When the window starts: an ISO-8601 instant, or a duration from\
+            \ now such as 30m, 2h, 1d or PT2H. Absent is now"
         until:
           type: string
-          description: "When it ends by itself, an ISO-8601 instant after startsAt\
-            \ and after now; absent is until it is cleared by DELETE"
-          format: date-time
+          description: "When the window ends by itself: an ISO-8601 instant after its start\
+            \ and after now, or a duration such as 2h, which counts from its start. Absent:\
+            \ until somebody ends it"
         reason:
           type: string
           description: "Why, at most 1024 characters; shown to whoever reads the target"
@@ -1240,6 +1257,10 @@ components:
           enum:
           - DRAIN
           - END
+        endLeases:
+          type: boolean
+          description: "End the target's running leases when the window starts, rather\
+            \ than let them finish. true is leases END, false is DRAIN"
     SlotCounts:
       type: object
       properties:
@@ -1544,6 +1565,9 @@ components:
           type: string
         targetId:
           $ref: "#/components/schemas/UUID"
+        targetName:
+          type: string
+          description: The target's name; null when the target is gone
         leaseId:
           $ref: "#/components/schemas/UUID"
         operation:
@@ -1606,11 +1630,13 @@ components:
         keepStorageBytes:
           type: integer
           format: int64
+          minimum: 0
           description: "What the host's build cache is pruned down to, at least 0;\
             \ absent or null is the runner's default"
         builderKeepStorageBytes:
           type: integer
           format: int64
+          minimum: 0
           description: "What each builder's cache is pruned down to, at least 0;\
             \ absent or null is the runner's default"
     TargetCapacity:
@@ -2022,6 +2048,11 @@ components:
             \ leases hold: each the larger of its MB and its container's memory limit\
             \ (qits-3950), and the limit its runner last reported while that is still\
             \ larger, as after a shrink the runner has not applied (qits-4348)"
+        queued:
+          type: integer
+          format: int32
+          description: "The QUEUED RELEASE leases. They wait for release memory on any\
+            \ target, so each target shows the same number"
         free:
           type: integer
           format: int32
@@ -2387,6 +2418,9 @@ components:
           type: string
         targetId:
           $ref: "#/components/schemas/UUID"
+        targetName:
+          type: string
+          description: The name of the target it is on
         volumeName:
           type: string
         purgeRequestedAt:
@@ -2411,16 +2445,42 @@ paths:
       description: Every state but ENDED unless state=ENDED is asked for (qits-3035);
         an ENDED lease is collected once its retention has passed
       operationId: listLeases
+      x-qits-action:
+        version: 1
+        command: targets leases
+        summary: "Leases, oldest first: filter by target, slot type (workspace, desk or release)
+          or state. Each lease shows its work key and, for a release lease, the MB of release
+          memory it takes (a QUEUED one: the MB it waits for). show reads one lease; end ends
+          one."
+        notes:
+        - qits:system reads only its own leases.
+        examples:
+        - qits targets leases
+        - qits targets leases --target localhost
+        - qits targets leases --type workspace --state RUNNING
+        - qits targets leases --type release
+        - qits targets leases --type release --state QUEUED
+        args:
+          targetId: { option: "--target", completes: targets list }
+          slotType: { option: "--type" }
+          state: {}
+        output:
+          columns: [id, slotType, ownerApp, ownerRef, workKey, state, targetName, releaseMemory,
+            detail, resolvers, resolversStale, requestedAt]
       parameters:
       - name: slotType
+        description: Only the leases of this slot type.
         in: query
         schema:
-          type: string
+          $ref: "#/components/schemas/SlotType"
       - name: state
+        description: Only the leases in this state.
         in: query
         schema:
           type: string
+          enum: [QUEUED, GRANTED, RUNNING, EXITED, FAILED, ENDING, ENDED]
       - name: targetId
+        description: Only the leases on this target, by its name.
         in: query
         schema:
           type: string
@@ -2435,6 +2495,8 @@ paths:
                   $ref: "#/components/schemas/Lease"
         "400":
           description: An unknown state or slotType
+        "404":
+          description: No target of that name
         "401":
           description: Not Authorized
         "403":
@@ -3146,7 +3208,7 @@ paths:
           columns: [name, image, state, status, health, ports, id]
       parameters:
       - name: id
-        description: The node's id, or local for the node qits-system runs on, the only one that
+        description: The node's hostname, or local for the node qits-system runs on, the only one that
           can be read.
         in: path
         required: true
@@ -3253,7 +3315,7 @@ paths:
         schema:
           type: string
       - name: id
-        description: The node's id, or local for the node qits-system runs on, the only one that
+        description: The node's hostname, or local for the node qits-system runs on, the only one that
           can be read.
         in: path
         required: true
@@ -3312,7 +3374,7 @@ paths:
           columns: [repository, tag, size, createdSince, containers, id]
       parameters:
       - name: id
-        description: The node's id, or local for the node qits-system runs on, the only one that
+        description: The node's hostname, or local for the node qits-system runs on, the only one that
           can be read.
         in: path
         required: true
@@ -3361,7 +3423,7 @@ paths:
           columns: [name, driver, scope, internal, ipv6, createdAt, id]
       parameters:
       - name: id
-        description: The node's id, or local for the node qits-system runs on, the only one that
+        description: The node's hostname, or local for the node qits-system runs on, the only one that
           can be read.
         in: path
         required: true
@@ -3410,7 +3472,7 @@ paths:
           columns: [name, driver, scope, unused, mountpoint, createdAt]
       parameters:
       - name: id
-        description: The node's id, or local for the node qits-system runs on, the only one that
+        description: The node's hostname, or local for the node qits-system runs on, the only one that
           can be read.
         in: path
         required: true
@@ -3898,6 +3960,29 @@ paths:
     get:
       summary: "Every target, by name"
       operationId: listTargets
+      x-qits-action:
+        version: 1
+        command: targets list
+        summary: "Every target, by name: its connection, version, slots, release memory, login,
+          quarantine, maintenance and host cleanup scope."
+        notes:
+        - "CONNECTION STATE UPGRADING: its runner takes no new leases, finishes its running
+          ones, then restarts at the new version."
+        - "A reservation is a floor, not a limit: a type may use more while shared slots are
+          free."
+        - HOST CLEANUP is what its runner may clean on its node, OWN or NODE (`qits targets
+          docker gc`).
+        - "Release memory is the MB a target offers to release work, and what its release leases
+          take of it. RELEASE MEMORY QUEUED are the release leases that wait for it: they wait
+          for any target, so the number is the same on each."
+        examples:
+        - qits targets list
+        - qits targets list -o json
+        output:
+          columns: [name, connectionState, runnerVersion, used.workspace, reservations.workspace,
+            used.desk, reservations.desk, slotsTotal, releaseMemory.used, releaseMemory.total,
+            releaseMemory.queued, login.claude, login.kimi, quarantined, maintenance.active,
+            maintenance.until, hostCleanup]
       responses:
         "200":
           description: "Every target, by name"
@@ -4105,6 +4190,7 @@ paths:
       operationId: patchTarget
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4156,8 +4242,46 @@ paths:
     get:
       summary: One target
       operationId: getTarget
+      x-qits-action:
+        version: 1
+        command: targets show
+        summary: "Show one target in full: its connection, slots, logins, quarantine, health,
+          memory, release memory, node mirrors, host cleanup scope, maintenance and runner
+          image."
+        notes:
+        - The slots total is the smaller of the slots setting and what the memory holds, else
+          what the runner reported; slots.source says which.
+        - "loginCommand and kimiLoginCommand sign its credential volume in. They are empty until
+          a login state has arrived on its current connection: `qits targets sign-in` names
+          that."
+        - releaseMemory.queued are the release leases that wait for release memory on any
+          target, not on this one.
+        - "maintenanceSchedules is their number: `qits targets maintenance schedule list` lists
+          them."
+        examples:
+        - qits targets show --target localhost
+        - qits targets show --target localhost -o json
+        args:
+          id: { option: "--target", completes: targets list }
+        output:
+          columns: [id, name, description, connectionState, connectedSince, upgradingFrom, upgradingTo,
+            upgradingSince, runnerVersion, reservations.workspace, reservations.desk,
+            maximums.workspace, maximums.desk, used.workspace, used.desk, slotsTotal,
+            slots.source, slots.setting, slots.byMemory, slots.reported, credentialVolume,
+            login.claude, login.kimi, login.checkedAt, loginCommand, kimiLoginCommand,
+            quarantined, quarantineReason, registered, registeredAt, lastSeenAt,
+            lastHealthCheckAt, lastHealthCheckOk, memory.nodeOomKills, memory.kernelOomKills,
+            memory.memoryMaxBytes, memory.reportedAt, memory.nodeMemoryReserveBytes,
+            releaseMemory.total, releaseMemory.used, releaseMemory.free, releaseMemory.queued,
+            gitMirror, artifactsMirror, imageMirror, hostCleanup, maintenance.active,
+            maintenance.kind, maintenance.startedAt, maintenance.until, maintenance.startedBy,
+            maintenance.leases, maintenance.reason, maintenanceWindow.startsAt,
+            maintenanceWindow.until, maintenanceWindow.leases, maintenanceWindow.setBy,
+            maintenanceWindow.reason, maintenanceSchedules, runnerImage, runnerPin.version,
+            runnerPin.source, runnerPin.image, createdAt, capabilities]
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4187,8 +4311,20 @@ paths:
     delete:
       summary: "Decommission a target: retire its runner, give its credentials back"
       operationId: deleteTarget
+      x-qits-action:
+        version: 1
+        command: targets delete
+        summary: "Decommission a target: retire its runner and give its credentials back."
+        notes:
+        - "A target that still holds a lease that has not ended is refused: HTTP 409
+          TARGET_BUSY."
+        examples:
+        - qits targets delete --target localhost
+        args:
+          id: { option: "--target", completes: targets list }
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4228,13 +4364,13 @@ paths:
         - qits targets docker audit --target localhost
         - qits targets docker audit --target localhost --limit 20
         args:
-          id: { option: --target }
+          id: { option: --target, completes: targets list }
           limit: {}
         output:
           columns: [at, actor, operation, resource, outcome, detail]
       parameters:
       - name: id
-        description: The target's name or id.
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4286,12 +4422,12 @@ paths:
         - qits targets docker ps --target localhost
         - qits targets docker ps --target localhost -o json
         args:
-          id: { option: --target }
+          id: { option: --target, completes: targets list }
         output:
           columns: [Names, Image, Status]
       parameters:
       - name: id
-        description: The target's name or id.
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4335,13 +4471,13 @@ paths:
         - qits targets docker rm --target localhost
           qits-system-runner-work-ws-1-a1b2c3d4
         args:
-          id: { option: --target }
+          id: { option: --target, completes: targets list }
           name: { position: 1 }
         output:
           columns: [name, output]
       parameters:
       - name: id
-        description: The target's name or id.
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4389,11 +4525,11 @@ paths:
         - qits targets docker inspect --target localhost
           qits-system-runner-work-ws-1-a1b2c3d4
         args:
-          id: { option: --target }
+          id: { option: --target, completes: targets list }
           name: { position: 1 }
       parameters:
       - name: id
-        description: The target's name or id.
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4431,6 +4567,7 @@ paths:
       operationId: execInTargetContainer
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4472,6 +4609,7 @@ paths:
       operationId: targetContainerLogs
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4527,13 +4665,13 @@ paths:
         - qits targets docker stop --target localhost
           qits-system-runner-work-ws-1-a1b2c3d4
         args:
-          id: { option: --target }
+          id: { option: --target, completes: targets list }
           name: { position: 1 }
         output:
           columns: [name, output]
       parameters:
       - name: id
-        description: The target's name or id.
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4591,14 +4729,14 @@ paths:
         - qits targets docker df --target localhost
         - qits targets docker df --target localhost -o json
         args:
-          id: { option: --target }
+          id: { option: --target, completes: targets list }
         timeout: 150s
         output:
           rows: types
           columns: [Type, TotalCount, Active, Size, Reclaimable]
       parameters:
       - name: id
-        description: The target's name or id.
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4636,13 +4774,39 @@ paths:
     post:
       summary: "Prune the target's build cache (host cleanup, qits-4262)"
       operationId: gcTargetBuildCache
+      x-qits-action:
+        version: 1
+        command: targets docker gc build-cache
+        summary: Prune a target's build cache, the host's and each builder's, down to what
+          --keep-storage-bytes and --builder-keep-storage-bytes leave. It prunes on every host
+          cleanup scope.
+        notes:
+        - A DRY RUN unless given --no-dry-run. Every call is audited, refusals and timeouts
+          included; `qits targets docker audit` reads the rows back.
+        - Left out, each size is the runner's default. A dry run reports what it would prune
+          down to in the detail and reclaims 0 bytes.
+        - "HTTP 404: no such target. HTTP 409 TARGET_OFFLINE: the target is not connected; HTTP
+          409 RUNNER_TOO_OLD: its runner predates host cleanup. HTTP 400: a bad option. HTTP 502
+          DOCKER_FAILED: the runner failed. HTTP 504 DOCKER_TIMEOUT: no answer within 615 s."
+        examples:
+        - qits targets docker gc build-cache --target localhost
+        - qits targets docker gc build-cache --target localhost --no-dry-run
+          --keep-storage-bytes 10737418240
+        args:
+          id: { option: "--target", completes: targets list }
+          body.dryRun: { negate: true, default: true }
+          body.keepStorageBytes: {}
+          body.builderKeepStorageBytes: {}
+        timeout: "620s"
+        output:
+          columns: [scope, dryRun, host.reclaimedBytes, host.detail, host.error, builders]
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
           type: string
-        description: The target's id or name
       requestBody:
         content:
           application/json:
@@ -4684,13 +4848,42 @@ paths:
     post:
       summary: "Remove the target's unused images within its host cleanup scope (qits-4262)"
       operationId: gcTargetImages
+      x-qits-action:
+        version: 1
+        command: targets docker gc images
+        summary: Remove a target's unused images within its host cleanup scope. OWN removes only
+          dangling images; NODE also removes unused tagged images nothing pins. An image in use,
+          younger than --min-age, or named by --keep or --keep-prefix is always kept.
+        notes:
+        - A DRY RUN unless given --no-dry-run. Every call is audited, refusals and timeouts
+          included; `qits targets docker audit` reads the rows back.
+        - "Kept reasons: IN_USE, PROTECTED, PINNED, TOO_YOUNG, OUT_OF_SCOPE. Removed: DANGLING,
+          UNPINNED."
+        - "-o json prints the whole report."
+        - "HTTP 404: no such target. HTTP 409 TARGET_OFFLINE: the target is not connected; HTTP
+          409 RUNNER_TOO_OLD: its runner predates host cleanup. HTTP 400: a bad option. HTTP 502
+          DOCKER_FAILED: the runner failed. HTTP 504 DOCKER_TIMEOUT: no answer within 615 s."
+        examples:
+        - qits targets docker gc images --target localhost
+        - qits targets docker gc images --target localhost --min-age PT6H --keep-prefix
+          registry.qits.wohlben.eu/qits/workspace:2026
+        - qits targets docker gc images --target localhost --no-dry-run -o json
+        args:
+          id: { option: "--target", completes: targets list }
+          body.dryRun: { negate: true, default: true }
+          body.minAge: {}
+          body.keep: {}
+          body.keepPrefixes: { option: "--keep-prefix" }
+        timeout: "620s"
+        output:
+          columns: [scope, dryRun, examined, removed, kept, failed, bytesReclaimed, stopped]
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
           type: string
-        description: The target's id or name
       requestBody:
         content:
           application/json:
@@ -4732,13 +4925,37 @@ paths:
     post:
       summary: "Remove the target's anonymous unused volumes within its host cleanup scope (qits-4262)"
       operationId: gcTargetVolumes
+      x-qits-action:
+        version: 1
+        command: targets docker gc volumes
+        summary: "Remove a target's anonymous unused volumes, within its host cleanup scope:
+          only NODE removes any. A named volume, a volume in use or one younger than --min-age
+          is kept."
+        notes:
+        - A DRY RUN unless given --no-dry-run. Every call is audited, refusals and timeouts
+          included; `qits targets docker audit` reads the rows back.
+        - "Kept reasons: IN_USE, NAMED, TOO_YOUNG, OUT_OF_SCOPE. Removed: ANONYMOUS_UNUSED."
+        - "-o json prints the whole report."
+        - "HTTP 404: no such target. HTTP 409 TARGET_OFFLINE: the target is not connected; HTTP
+          409 RUNNER_TOO_OLD: its runner predates host cleanup. HTTP 400: a bad option. HTTP 502
+          DOCKER_FAILED: the runner failed. HTTP 504 DOCKER_TIMEOUT: no answer within 615 s."
+        examples:
+        - qits targets docker gc volumes --target localhost
+        - qits targets docker gc volumes --target localhost --no-dry-run --min-age PT1H
+        args:
+          id: { option: "--target", completes: targets list }
+          body.dryRun: { negate: true, default: true }
+          body.minAge: {}
+        timeout: "620s"
+        output:
+          columns: [scope, dryRun, examined, removedByReason, keptByReason, failed]
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
           type: string
-        description: The target's id or name
       requestBody:
         content:
           application/json:
@@ -4783,6 +5000,7 @@ paths:
       operationId: targetVolumeSizes
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4816,6 +5034,7 @@ paths:
       operationId: listTargetVolumes
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4860,11 +5079,11 @@ paths:
         - qits targets docker volume --target localhost
           qits-system-runner-work-ws-1-a1b2c3d4
         args:
-          id: { option: --target }
+          id: { option: --target, completes: targets list }
           name: { position: 1 }
       parameters:
       - name: id
-        description: The target's name or id.
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4900,8 +5119,20 @@ paths:
     post:
       summary: Lift a target's quarantine
       operationId: greenlightTarget
+      x-qits-action:
+        version: 1
+        command: targets greenlight
+        summary: Lift a target's quarantine. The service quarantines a target itself, after a
+          failed health check, or when it registers.
+        examples:
+        - qits targets greenlight --target localhost
+        args:
+          id: { option: "--target", completes: targets list }
+        output:
+          columns: [name, quarantined, quarantineReason]
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4932,6 +5163,7 @@ paths:
       operationId: getTargetHealth
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4963,8 +5195,22 @@ paths:
     post:
       summary: Ask a connected target for a health check
       operationId: requestTargetHealthCheck
+      x-qits-action:
+        version: 1
+        command: targets healthcheck
+        summary: Ask a connected target for a health check now. The result arrives with a later
+          `qits targets show`.
+        notes:
+        - "A disconnected target is refused: HTTP 409 TARGET_UNAVAILABLE."
+        examples:
+        - qits targets healthcheck --target localhost
+        args:
+          id: { option: "--target", completes: targets list }
+        output:
+          columns: [requestId]
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -4996,8 +5242,20 @@ paths:
     post:
       summary: Ask a connected target to probe its sign-in now
       operationId: requestTargetLoginCheck
+      x-qits-action:
+        version: 1
+        command: targets login-check
+        summary: Ask a connected target to probe its credential volume's sign-in again. The
+          result shows in a later `qits targets show` or `qits targets list`.
+        notes:
+        - "A disconnected target is refused: HTTP 409 TARGET_UNAVAILABLE."
+        examples:
+        - qits targets login-check --target localhost
+        args:
+          id: { option: "--target", completes: targets list }
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5026,8 +5284,37 @@ paths:
       summary: "Put a target in maintenance: set its ad hoc window, now or from startsAt,\
         \ until a time or until cleared; leases DRAIN (the default) or END"
       operationId: setTargetMaintenance
+      x-qits-action:
+        version: 1
+        command: targets maintenance start
+        summary: "Put a target in maintenance: set its ad hoc window, now or from --starts-at,
+          until --until or until `qits targets maintenance end`. While it holds, the target is
+          granted no new lease; its running leases finish (drain), or with --end-leases are
+          ended when the window starts. A target has one ad hoc window: starting another
+          replaces it."
+        notes:
+        - "--until and --starts-at take an instant (2026-12-17T18:00:00Z, or with an offset) or
+          a duration (2h, 90m, 1d, 1h30m, PT2H). A duration in --until counts from --starts-at
+          when given, else from now."
+        - "HTTP 400: a malformed time, an --until not after the start and now, or a reason over
+          1024 characters."
+        examples:
+        - qits targets maintenance start --target lab --until 2h --reason 'kernel upgrade'
+        - qits targets maintenance start --target lab --starts-at 2026-12-18T22:00:00Z --until
+          4h
+        - qits targets maintenance start --target lab --end-leases
+        args:
+          id: { option: "--target", completes: targets list }
+          body.until: {}
+          body.startsAt: {}
+          body.reason: {}
+          body.endLeases: {}
+        output:
+          columns: [name, maintenance.active, maintenance.until, maintenanceWindow.startsAt,
+            maintenanceWindow.until, maintenanceWindow.leases, maintenanceWindow.reason]
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5069,8 +5356,23 @@ paths:
       summary: "End a target's ad hoc maintenance window now, active or still to start;\
         \ its schedules stay"
       operationId: clearTargetMaintenance
+      x-qits-action:
+        version: 1
+        command: targets maintenance end
+        summary: "End a target's ad hoc maintenance window now, whether it is active or still to
+          start. Its schedules stay: `qits targets maintenance schedule remove` removes one."
+        notes:
+        - A target with no ad hoc window is answered the same, and nothing changes.
+        examples:
+        - qits targets maintenance end --target lab
+        args:
+          id: { option: "--target", completes: targets list }
+        output:
+          columns: [name, maintenance.active, maintenance.until, maintenanceWindow.startsAt,
+            maintenanceWindow.until, maintenanceWindow.leases, maintenanceWindow.reason]
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5103,8 +5405,21 @@ paths:
     get:
       summary: "A target's recurring maintenance windows, oldest first"
       operationId: listTargetMaintenanceSchedules
+      x-qits-action:
+        version: 1
+        command: targets maintenance schedule list
+        summary: "A target's recurring maintenance windows, oldest first: each one's id, days,
+          start, end, zone, next start, reason and who added it."
+        examples:
+        - qits targets maintenance schedule list --target lab
+        - qits targets maintenance schedule list --target lab -o json
+        args:
+          id: { option: "--target", completes: targets list }
+        output:
+          columns: [id, days, start, end, zone, nextStartsAt, reason, createdBy]
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5137,8 +5452,33 @@ paths:
       summary: "Add a recurring maintenance window: on the given days from start to\
         \ end, local time in zone. It always drains"
       operationId: addTargetMaintenanceSchedule
+      x-qits-action:
+        version: 1
+        command: targets maintenance schedule add
+        summary: "Add a recurring maintenance window to a target: on --days (every day when left
+          out), from --start to --end, local time in --zone. An --end at or before --start ends
+          the next day (22:00 to 06:00 runs over midnight); equal to --start is a whole day."
+        notes:
+        - "--days takes MON..SUN or the whole names, any case, comma-separated."
+        - "HTTP 400: an unknown zone, or a target that holds 32 schedules already."
+        - "-o json prints the schedule as the service answers it."
+        examples:
+        - qits targets maintenance schedule add --target lab --days SAT,SUN --start 22:00 --end
+          06:00 --zone Europe/Berlin --reason 'nightly backups'
+        - qits targets maintenance schedule add --target lab --start 03:00 --end 04:00 --zone
+          UTC
+        args:
+          id: { option: "--target", completes: targets list }
+          body.days: {}
+          body.start: {}
+          body.end: {}
+          body.zone: {}
+          body.reason: {}
+        output:
+          columns: [id, days, start, end, zone, nextStartsAt, reason, createdBy]
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5179,13 +5519,29 @@ paths:
     delete:
       summary: Remove a recurring maintenance window; one active now ends with it
       operationId: removeTargetMaintenanceSchedule
+      x-qits-action:
+        version: 1
+        command: targets maintenance schedule remove
+        summary: Remove one of a target's recurring maintenance windows. A window of it that
+          holds the target now ends with it.
+        notes:
+        - "`qits targets maintenance schedule list` shows each schedule's id. HTTP 404: no such
+          schedule on that target."
+        examples:
+        - qits targets maintenance schedule remove --target lab --schedule
+          3f2a9c1e-0000-4000-8000-000000000003
+        args:
+          id: { option: "--target", completes: targets list }
+          scheduleId: { option: "--schedule", completes: targets maintenance schedule list }
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
           type: string
       - name: scheduleId
+        description: "The schedule's id, as the list of the schedules shows it."
         in: path
         required: true
         schema:
@@ -5213,8 +5569,36 @@ paths:
       summary: "Reset a target's node mirror cache: its runner drops it, and clones\
         \ afresh while the option is on"
       operationId: resetTargetNodeMirror
+      x-qits-action:
+        version: 1
+        command: targets reset-mirror
+        summary: "Reset one of a target's node mirror caches: its runner drops the cache (the
+          git mirror's container and its state volume, or the node's artifacts or image cache)
+          and, while that option is on, starts it again empty, git from a fresh clone. It is
+          always available, whether the option is on or off and whether the target is connected
+          or not: the service records the reset and its runner applies it asynchronously, at
+          once when it is connected, else at its next ack. While the git mirror rebuilds, leases
+          read from githost. --mirror artifacts deletes the node's artifacts cache: the next
+          builds there fetch everything again from qits-artifacts and the upstream mirrors.
+          --mirror images deletes the node's image cache: the next builds there fetch every base
+          layer again from the registry and the platform's image mirror. Turning an option off
+          keeps its cache; this is how to drop it."
+        notes:
+        - "`qits targets show -o json` reads mirrorResets.<mirror>.generation, the reset asked
+          for; the runner's nodeMirror health check reports the one it applied."
+        examples:
+        - qits targets reset-mirror --target localhost --mirror git
+        - qits targets reset-mirror --target localhost --mirror artifacts
+        - qits targets reset-mirror --target localhost --mirror images
+        - qits targets reset-mirror --target localhost --mirror git -o json
+        args:
+          id: { option: "--target", completes: targets list }
+          body.mirror: {}
+        output:
+          columns: [name, mirrorResets, gitMirror, artifactsMirror, imageMirror]
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5256,6 +5640,7 @@ paths:
       operationId: registerTarget
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5306,6 +5691,7 @@ paths:
       operationId: checkTargetRegistration
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5348,6 +5734,7 @@ paths:
       operationId: rotateTargetRegistrationToken
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5397,8 +5784,26 @@ paths:
       summary: "Pin one target's runner to its own image instead of the service pin\
         \ (qits-4294)"
       operationId: setTargetRunnerImage
+      x-qits-action:
+        version: 1
+        command: targets runner-image set
+        summary: Pin a target's runner to an image of its own. Its runner is drained and told to
+          upgrade to it when it runs another version. Setting the image the target already has
+          changes nothing.
+        notes:
+        - "`qits targets runner-image clear` returns the target to the service pin."
+        examples:
+        - qits targets runner-image set --target lab --image
+          registry.example/qits/qits-system-runner:2026.1222.33227
+        args:
+          id: { option: "--target", completes: targets list }
+          body.runnerImage: { option: "--image" }
+        output:
+          columns: [name, id, runnerVersion, runnerImage, runnerPin.version, runnerPin.source,
+            runnerPin.image]
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5440,8 +5845,24 @@ paths:
       summary: "Clear one target's own runner image: it follows the service pin again\
         \ (qits-4294)"
       operationId: clearTargetRunnerImage
+      x-qits-action:
+        version: 1
+        command: targets runner-image clear
+        summary: "Clear a target's own runner image: it follows the service pin again. A
+          connected runner on another version than the service pin is drained and told to
+          upgrade to it. Clearing a target that has no image of its own changes nothing and
+          answers the same."
+        examples:
+        - qits targets runner-image clear --target lab
+        - qits targets runner-image clear --target lab -o json
+        args:
+          id: { option: "--target", completes: targets list }
+        output:
+          columns: [name, id, runnerVersion, runnerImage, runnerPin.version, runnerPin.source,
+            runnerPin.image]
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5481,6 +5902,7 @@ paths:
       operationId: startTargetSignIn
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5522,6 +5944,7 @@ paths:
       operationId: getTargetSignIn
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5556,6 +5979,7 @@ paths:
       operationId: cancelTargetSignIn
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5591,6 +6015,7 @@ paths:
       operationId: submitTargetSignInCode
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5637,8 +6062,42 @@ paths:
       summary: "Recalculate a target's slots total from its memory, its setting and\
         \ its runner's hello"
       operationId: recalculateTargetSlots
+      x-qits-action:
+        version: 1
+        command: targets recalculate
+        summary: Work a target's slots total out again now, from its memory, the operator's
+          slots setting and what its runner reported, and print the target as `qits targets
+          show` does. The service does this itself on the runner's hello, on a memory report
+          that moved, on an update and at every boot; this is for when a slot type's price (its
+          last charge there) has moved since. A total that moves is sent to the target's runner
+          and may grant leases that were waiting.
+        notes:
+        - The slots total is the smaller of the operator's setting (`qits targets update
+          --slots`) and what the target's memory holds, else what its runner reported.
+        examples:
+        - qits targets recalculate --target localhost
+        - qits targets recalculate --target localhost -o json
+        args:
+          id: { option: "--target", completes: targets list }
+        output:
+          columns: [id, name, description, connectionState, connectedSince, upgradingFrom, upgradingTo,
+            upgradingSince, runnerVersion, reservations.workspace, reservations.desk,
+            maximums.workspace, maximums.desk, used.workspace, used.desk, slotsTotal,
+            slots.source, slots.setting, slots.byMemory, slots.reported, credentialVolume,
+            login.claude, login.kimi, login.checkedAt, loginCommand, kimiLoginCommand,
+            quarantined, quarantineReason, registered, registeredAt, lastSeenAt,
+            lastHealthCheckAt, lastHealthCheckOk, memory.nodeOomKills, memory.kernelOomKills,
+            memory.memoryMaxBytes, memory.reportedAt, memory.nodeMemoryReserveBytes,
+            releaseMemory.total, releaseMemory.used, releaseMemory.free, releaseMemory.queued,
+            gitMirror, artifactsMirror, imageMirror, hostCleanup, maintenance.active,
+            maintenance.kind, maintenance.startedAt, maintenance.until, maintenance.startedBy,
+            maintenance.leases, maintenance.reason, maintenanceWindow.startsAt,
+            maintenanceWindow.until, maintenanceWindow.leases, maintenanceWindow.setBy,
+            maintenanceWindow.reason, maintenanceSchedules, runnerImage, runnerPin.version,
+            runnerPin.source, runnerPin.image, createdAt, capabilities]
       parameters:
       - name: id
+        description: The target's name.
         in: path
         required: true
         schema:
@@ -5794,13 +6253,27 @@ paths:
       summary: "Every work volume, ordered by owner then work key; an operator's read\
         \ (qits:admin, qits:admin-agent, qits:desk-admin)"
       operationId: listWorkVolumes
+      x-qits-action:
+        version: 1
+        command: targets work-volumes list
+        summary: "Every work volume, by owner then work key: its owner, work key, target (by
+          name), volume name, and since when a purge is pending, if one is."
+        examples:
+        - qits targets work-volumes list
+        - qits targets work-volumes list --owner qits-workspaces
+        - qits targets work-volumes list --target localhost -o json
+        args:
+          ownerApp: { option: "--owner" }
+          targetId: { option: "--target", completes: targets list }
+        output:
+          columns: [ownerApp, workKey, targetName, volumeName, purgeRequestedAt]
       parameters:
       - description: "Only this owner's volumes (qits-workspaces, qits-projects)"
         name: ownerApp
         in: query
         schema:
           type: string
-      - description: Only the volumes on this target (its UUID)
+      - description: "Only the volumes on this target, by its name"
         name: targetId
         in: query
         schema:
@@ -5814,8 +6287,8 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/WorkVolume"
-        "400":
-          description: targetId is not a UUID
+        "404":
+          description: No target of that name
         "401":
           description: Not Authorized
         "403":
@@ -6024,7 +6497,7 @@ x-qits-action-groups:
     summary: The execution targets qits-system-runner runs on, their leases, their docker
       resources and their maintenance windows.
     notes:
-    - A target is named by its name or its id (`qits targets list` shows both).
+    - A target is named by its name (`qits targets list`).
     - Reading is open to qits:agent, except for the docker commands and a sign-in.
     - Declaring, rotating a registration token, updating, recalculating, resetting a
       node mirror, lifting a quarantine, deleting, signing in, and setting or clearing a
@@ -6090,6 +6563,39 @@ x-qits-action-groups:
     summary: The docker networks of one node.
   swarm volumes:
     summary: The docker volumes of one node.
+  targets docker gc:
+    summary: "Free a target's disk: remove its unused images, its unused volumes or prune
+      its build cache, as far as the target's host cleanup scope allows (OWN: dangling
+      images and build cache only; NODE: also unused, unpinned tagged images and anonymous
+      unused volumes; `qits targets update --host-cleanup OWN|NODE`)."
+    notes:
+    - "Every command is a DRY RUN unless given --no-dry-run: it reports what would go and
+      removes nothing."
+  targets maintenance:
+    summary: A target's maintenance windows. While a window holds a target, it is granted no
+      new lease; its running leases finish (drain, the default) or are ended when the window
+      starts (--end-leases). `start` and `end` set and end the target's one ad hoc window,
+      now or from a time, until a time or until ended; `schedule add|list|remove` are its
+      recurring windows (days of the week, a start and an end in a time zone), which always
+      drain.
+    notes:
+    - "`qits targets show` says which window holds a target and until when; `qits targets
+      maintenance schedule list` says when its schedules next start."
+  targets maintenance schedule:
+    summary: "A target's recurring maintenance windows: on the given days of the week, from
+      a start to an end time in a time zone. A scheduled window always drains: running
+      leases finish, and nothing new is granted while it holds."
+  targets runner-image:
+    summary: "Pin one target's runner to an image of its own, instead of the version the
+      service pins for every target. `set` names the image; `clear` returns the target to
+      the service pin. A connected runner on another version is drained (no new leases) and
+      told to upgrade to the image before the command answers; a target with no runner
+      connected takes it at its runner's next hello. The effective pin is shown by `qits
+      targets show` as `runner pin`: its version, its image and its source, TARGET for the
+      target's own image and SERVICE for the service pin."
+    notes:
+    - The image must be a tag of the runner's repository at the service pin's registry,
+      <registry>/qits/qits-system-runner:<tag> or <registry>/qits/qits-system-runner-go:<tag>.
 x-qits-subtrees:
   /system/q/:
     get:

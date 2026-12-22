@@ -337,6 +337,7 @@ type ProjectsClient struct {
 	mu      sync.Mutex
 	slugs   map[string]string
 	fetched time.Time
+	unknown time.Time // when ShownSlugOf last got no slug
 }
 
 func NewProjectsClient(baseURL string, bearer BearerSource, httpClient *http.Client, log *slog.Logger) *ProjectsClient {
@@ -429,6 +430,29 @@ func (p *ProjectsClient) SlugOf(ctx context.Context, projectID string) string {
 		}
 	}
 	return ""
+}
+
+// ShownSlugOf is SlugOf for an answer, which is right without the slug too: it waits at most 2 s, and
+// after a slug it did not get, it asks qits-projects again only after 30 s.
+func (p *ProjectsClient) ShownSlugOf(ctx context.Context, projectID string) string {
+	if p == nil || projectID == "" {
+		return ""
+	}
+	p.mu.Lock()
+	slug := p.slugs[projectID]
+	wait := time.Since(p.unknown) < 30*time.Second
+	p.mu.Unlock()
+	if slug != "" || wait {
+		return slug
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if slug = p.SlugOf(ctx, projectID); slug == "" {
+		p.mu.Lock()
+		p.unknown = time.Now()
+		p.mu.Unlock()
+	}
+	return slug
 }
 
 // OpenIssue creates an ISSUE work item in qits-projects (POST /projects/api/work).

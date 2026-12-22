@@ -122,6 +122,17 @@
         }
       ]
     },
+    "targets delete": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
     "targets docker audit": {
       "args": [
         {
@@ -141,6 +152,96 @@
     },
     "targets docker df": {
       "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets docker gc build-cache": {
+      "args": [
+        {
+          "names": [
+            "--builder-keep-storage-bytes"
+          ],
+          "type": "integer"
+        },
+        {
+          "names": [
+            "--dry-run",
+            "--no-dry-run"
+          ],
+          "type": "boolean"
+        },
+        {
+          "names": [
+            "--keep-storage-bytes"
+          ],
+          "type": "integer"
+        },
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets docker gc images": {
+      "args": [
+        {
+          "names": [
+            "--dry-run",
+            "--no-dry-run"
+          ],
+          "type": "boolean"
+        },
+        {
+          "names": [
+            "--keep"
+          ],
+          "type": "array"
+        },
+        {
+          "names": [
+            "--keep-prefix"
+          ],
+          "type": "array"
+        },
+        {
+          "names": [
+            "--min-age"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets docker gc volumes": {
+      "args": [
+        {
+          "names": [
+            "--dry-run",
+            "--no-dry-run"
+          ],
+          "type": "boolean"
+        },
+        {
+          "names": [
+            "--min-age"
+          ],
+          "type": "string"
+        },
         {
           "names": [
             "--target"
@@ -233,6 +334,50 @@
         }
       ]
     },
+    "targets greenlight": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets healthcheck": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets leases": {
+      "args": [
+        {
+          "names": [
+            "--state"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--type"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "targets leases end": {
       "args": [
         {
@@ -261,8 +406,224 @@
         }
       ]
     },
+    "targets list": {},
+    "targets login-check": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets maintenance end": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets maintenance schedule add": {
+      "args": [
+        {
+          "names": [
+            "--days"
+          ],
+          "type": "array"
+        },
+        {
+          "names": [
+            "--end"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--reason"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--start"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--zone"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets maintenance schedule list": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets maintenance schedule remove": {
+      "args": [
+        {
+          "names": [
+            "--schedule"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets maintenance start": {
+      "args": [
+        {
+          "names": [
+            "--end-leases"
+          ],
+          "type": "boolean"
+        },
+        {
+          "names": [
+            "--reason"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--starts-at"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--until"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "targets recalculate": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets reset-mirror": {
+      "args": [
+        {
+          "names": [
+            "--mirror"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets runner-image clear": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets runner-image set": {
+      "args": [
+        {
+          "names": [
+            "--image"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets show": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
     "targets swarm-services": {},
     "targets usage": {},
+    "targets work-volumes list": {
+      "args": [
+        {
+          "names": [
+            "--owner"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "targets work-volumes purge": {
       "args": [
         {

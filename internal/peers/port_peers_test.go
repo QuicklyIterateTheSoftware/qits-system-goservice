@@ -546,3 +546,32 @@ func TestConstructorsDefaultTimeouts(t *testing.T) {
 		t.Fatal("explicit client ignored")
 	}
 }
+
+// An answer shows the slug when it can: a slug that is not known is asked for once in a while only.
+func TestShownSlugOf(t *testing.T) {
+	var n atomic.Int32
+	status := atomic.Int32{}
+	status.Store(500)
+	p := newPeer(t, func(w http.ResponseWriter, r *http.Request) {
+		n.Add(1)
+		answer(int(status.Load()), `{"entries":[{"project":{"id":"p1","slug":"qits"}}]}`)(w, r)
+	})
+	pc := NewProjectsClient(p.URL+"/projects/api", bearer(""), nil, nil)
+	ctx := context.Background()
+	for range 3 {
+		if got := pc.ShownSlugOf(ctx, "p1"); got != "" || n.Load() != 1 {
+			t.Fatalf("down: %q after %d calls", got, n.Load())
+		}
+	}
+	status.Store(200)
+	pc.unknown = time.Time{}
+	for range 2 {
+		if got := pc.ShownSlugOf(ctx, "p1"); got != "qits" || n.Load() != 2 {
+			t.Fatalf("up: %q after %d calls", got, n.Load())
+		}
+	}
+	var none *ProjectsClient
+	if none.ShownSlugOf(ctx, "p1") != "" || pc.ShownSlugOf(ctx, "") != "" {
+		t.Fatal("nil or empty")
+	}
+}

@@ -494,6 +494,19 @@ func TestRequireLocalWithoutASwarm(t *testing.T) {
 	refusal(t, r.RequireLocal(ctx, ""), 409, syserr.NodeRemote)
 }
 
+func TestTheLocalNodeIsNamedByItsHostname(t *testing.T) {
+	ctx := context.Background()
+	r := scripted(t, `echo '{"Name":"ws-proof","Swarm":{"NodeID":"abc"}}'`, 0)
+	for _, node := range []string{"ws-proof", "WS-Proof", "abc", "local"} {
+		if err := r.RequireLocal(ctx, node); err != nil {
+			t.Errorf("%s: %v", node, err)
+		}
+	}
+	for _, node := range []string{"", "ABC", "workstation"} {
+		refusal(t, r.RequireLocal(ctx, node), 409, syserr.NodeRemote)
+	}
+}
+
 // TerminalRefusalIT: an exec terminal needs a canonical, running container.
 func TestRequireRunningContainer(t *testing.T) {
 	r, _ := fake(t)

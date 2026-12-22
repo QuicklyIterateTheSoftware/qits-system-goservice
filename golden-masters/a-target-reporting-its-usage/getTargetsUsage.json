@@ -24,7 +24,8 @@
         "free": 4000,
         "requestsAtOnce": 2,
         "provisioned": 1,
-        "requestsFree": 1
+        "requestsFree": 1,
+        "queued": 1
       },
       "leases": {
         "running": 1,
