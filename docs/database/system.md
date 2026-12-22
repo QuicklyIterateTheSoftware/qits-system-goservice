@@ -171,6 +171,7 @@ erDiagram
     text registration_token_subject
     integer reserved_desk "not null"
     integer reserved_workspace "not null"
+    text runner_image
     text runner_version
     integer slots_by_memory
     integer slots_reported

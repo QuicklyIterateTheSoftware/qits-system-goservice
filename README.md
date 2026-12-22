@@ -132,3 +132,24 @@ with nothing to warn beforehand and no history to read afterwards. Now:
   It is published at most every `QITS_SYSTEM_TARGETS_USAGE_PUBLISH_INTERVAL` (5 s) when a figure
   moved, and now also at least every `QITS_SYSTEM_TARGETS_USAGE_HEARTBEAT_INTERVAL` (5 min, `0`
   turns it off) when none did, so a quiet target leaves no gap longer than that either.
+
+## A runner image per target (qits-4294)
+
+The runner image is pinned for the whole service by `SYSTEM_RUNNER` in `internal/config/Dockerfile.pins`
+(which qits-maintenance bumps; `QITS_SYSTEM_TARGETS_RUNNER_PIN` overrides it). A target may carry its
+own runner image instead, so a runner build can be trialled on one target while the others stay on
+the service pin:
+
+- `PUT /system/api/targets/{id}/runner-image` `{"runnerImage": "registry.qits.<domain>/qits/qits-system-runner:<tag>"}`
+  sets it; `DELETE` on the same path clears it, and the target follows the service pin again. Only
+  a tag of the service pin's own repository is taken (no digest, registry or repository of its
+  own): anything else answers 400. Roles: `qits:admin`, `qits:admin-agent`, `qits:desk-admin`. Each
+  set and clear is a target audit row (`RUNNER_IMAGE_SET`, `RUNNER_IMAGE_CLEAR`) with who.
+- The target's **effective pin** is its own image when set, else the service pin. It is what the
+  runner's Hello is held to (a runner on another version is Acked with 0 slots, which drains it, and
+  told to `Upgrade` to the pin's image), what `install.sh` installs when fetched with the target's
+  pending registration token, and what the Target resource shows: `runnerImage` (null when none)
+  and `runnerPin` `{version, image, source: TARGET|SERVICE}`.
+- A change reaches a connected runner at once: one on another version is drained and told to
+  upgrade; a draining runner whose pin moved back to the version it runs serves again. A target
+  without a connected runner takes it at its next Hello.

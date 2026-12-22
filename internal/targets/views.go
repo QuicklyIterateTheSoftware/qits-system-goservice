@@ -101,6 +101,8 @@ type TargetView struct {
 	QuarantineReason  *string                          `json:"quarantineReason"`
 	QuarantinedAt     *time.Time                       `json:"quarantinedAt"`
 	RunnerVersion     *string                          `json:"runnerVersion"`
+	RunnerImage       *string                          `json:"runnerImage"` // the target's own runner image (qits-4294); nil: it follows the service pin
+	RunnerPin         runner.Pin                       `json:"runnerPin"`   // what its runner is held to: RunnerImage's (TARGET) or the service pin (SERVICE)
 	Hostname          *string                          `json:"hostname"`
 	EngineID          *string                          `json:"engineId"`
 	Capabilities      map[string]any                   `json:"capabilities,omitempty"` // the runner's hello's (qits-4171); absent before one
@@ -705,6 +707,8 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 		QuarantineReason:  t.QuarantineReason,
 		QuarantinedAt:     t.QuarantinedAt,
 		RunnerVersion:     t.RunnerVersion,
+		RunnerImage:       t.RunnerImage,
+		RunnerPin:         s.RunnerPin(t),
 		Hostname:          capabilityText(t.Capabilities, "hostname"),
 		EngineID:          capabilityText(t.Capabilities, "engineId"),
 		Capabilities:      CapabilitiesOf(t.Capabilities),

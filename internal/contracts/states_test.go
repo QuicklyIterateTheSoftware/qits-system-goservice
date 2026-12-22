@@ -144,6 +144,7 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"a target without an image mirror":    p.aDeclaredTarget,
 		"a target cleaning its whole node":    p.aTargetCleaningItsWholeNode,
 		"a target cleaning only its own resources": p.aDeclaredTarget,
+		"a target pinned to its own runner image":  p.aTargetPinnedToItsOwnRunnerImage,
 
 		"an unregistered runner": p.anUnregisteredRunner,
 		"a registered runner":    p.aRegisteredRunner,
@@ -331,6 +332,14 @@ func (p *providerStates) aTargetKeepingArtifactsMirror() map[string]string {
 func (p *providerStates) aTargetCleaningItsWholeNode() map[string]string {
 	p.aDeclaredTarget()
 	p.execSQL(`update target set host_cleanup='NODE' where id=$1`, gmTargetID)
+	return map[string]string{"targetId": gmTargetID}
+}
+
+// aTargetPinnedToItsOwnRunnerImage is "a declared target" pinned to its own runner image
+// (qits-4294), the tag its runner reported, rather than the service pin.
+func (p *providerStates) aTargetPinnedToItsOwnRunnerImage() map[string]string {
+	p.aDeclaredTarget()
+	p.execSQL(`update target set runner_image='registry.qits.wohlben.eu/qits/qits-system-runner:2026.1023.1' where id=$1`, gmTargetID)
 	return map[string]string{"targetId": gmTargetID}
 }
 

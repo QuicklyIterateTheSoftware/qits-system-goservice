@@ -1248,6 +1248,16 @@ components:
             \ each is written to /dev/shm/qits-exec.<execId>/<KEY> (0400) and the\
             \ command gets <KEY>_FILE naming it. Only a runner that reports releaseIsolation\
             \ is sent one. Absent or false: every variable in the environment"
+    SetTargetRunnerImageRequest:
+      type: object
+      required:
+      - runnerImage
+      properties:
+        runnerImage:
+          type: string
+          description: "A full image reference of the service pin's repository, <registry>/qits/qits-system-runner:<tag>,\
+            \ e.g. registry.qits.<domain>/qits/qits-system-runner:2026.1222.33227. A\
+            \ digest, another registry or another repository is refused"
     StartTargetSignInRequest:
       type: object
       required:
@@ -1364,6 +1374,17 @@ components:
           $ref: "#/components/schemas/Instant"
         runnerVersion:
           type: string
+        runnerImage:
+          type: string
+          description: "The target's own runner image (qits-4294), a tag of the service\
+            \ pin's repository, <registry>/qits/qits-system-runner:<tag>; null when it\
+            \ has none and follows the service pin. Set by PUT and cleared by DELETE\
+            \ /system/api/targets/{id}/runner-image"
+        runnerPin:
+          $ref: "#/components/schemas/TargetRunnerPin"
+          description: "What the target's runner is held to: a runner on another version\
+            \ is drained and told to upgrade to it"
+          type: object
         hostname:
           type: string
           description: "The runner's hostname, from its hello; null before one"
@@ -1870,6 +1891,23 @@ components:
           $ref: "#/components/schemas/Instant"
           description: When the latest reset was asked; null while never
           type: string
+    TargetRunnerPin:
+      type: object
+      properties:
+        version:
+          type: string
+          description: The runner version (the image's tag) the target's runner is
+            held to
+        image:
+          type: string
+          description: "The full runner image reference, as sent in the Upgrade frame"
+        source:
+          type: string
+          description: "TARGET when it is the target's own runnerImage, SERVICE when\
+            \ it is the service pin (Dockerfile.pins' SYSTEM_RUNNER, or QITS_SYSTEM_TARGETS_RUNNER_PIN)"
+          enum:
+          - SERVICE
+          - TARGET
     TargetRegistered:
       type: object
       properties:
@@ -3625,7 +3663,9 @@ paths:
       operationId: getTargetInstallScript
       responses:
         "200":
-          description: "A POSIX sh script, carrying no secret"
+          description: "A POSIX sh script, carrying no secret. Fetched with a target's\
+            \ pending registration token it installs that target's runnerPin (qits-4294),\
+            \ otherwise the service pin"
           content:
             text/plain:
               schema:
@@ -4841,6 +4881,83 @@ paths:
         - qits:desk-admin
         - qits:desk
         - qits:system
+  /system/api/targets/{id}/runner-image:
+    put:
+      summary: "Pin one target's runner to its own image instead of the service pin\
+        \ (qits-4294)"
+      operationId: setTargetRunnerImage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetTargetRunnerImageRequest"
+        required: true
+      responses:
+        "200":
+          description: "The target as it now is. A connected runner on another version\
+            \ has been drained (Ack with 0 slots) and told to Upgrade to the image before\
+            \ this answers; a target without one takes it at its runner's next hello.\
+            \ Audited as RUNNER_IMAGE_SET"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Target"
+        "400":
+          description: "No runnerImage, or one that is not a tag of the service pin's\
+            \ repository, <registry>/qits/qits-system-runner:<tag>"
+        "404":
+          description: No such target
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Target Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+    delete:
+      summary: "Clear one target's own runner image: it follows the service pin again\
+        \ (qits-4294)"
+      operationId: clearTargetRunnerImage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: "The target as it now is. A connected runner on another version\
+            \ than the service pin has been drained and told to Upgrade to it; a draining\
+            \ runner already at the service pin serves again. Clearing a target without\
+            \ an image of its own changes nothing and answers the same. Audited as\
+            \ RUNNER_IMAGE_CLEAR"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Target"
+        "404":
+          description: No such target
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Target Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
   /system/api/targets/{id}/sign-ins:
     post:
       summary: "Sign a connected target in to a harness: its runner runs the harness's\

@@ -154,6 +154,9 @@ func (s *Server) registerRoutesOn(m Mux) {
 	m.HandleFunc("POST /system/api/targets/{id}/login-check", s.withRoles(rolesOperatorSystem, s.handleLoginCheck))
 	m.HandleFunc("POST /system/api/targets/{id}/node-mirror/reset", s.withRoles(rolesOperator, s.handleResetNodeMirror))
 	m.HandleFunc("POST /system/api/targets/{id}/slots/recalculate", s.withRoles(rolesOperator, s.handleRecalculateSlots))
+	// The target's own runner image, its per-target runner pin (qits-4294).
+	m.HandleFunc("PUT /system/api/targets/{id}/runner-image", s.withRoles(rolesOperator, s.handleSetTargetRunnerImage))
+	m.HandleFunc("DELETE /system/api/targets/{id}/runner-image", s.withRoles(rolesOperator, s.handleClearTargetRunnerImage))
 
 	// Target maintenance windows (qits-3705)
 	m.HandleFunc("POST /system/api/targets/{id}/maintenance", s.withRoles(rolesMaintenance, s.handleSetTargetMaintenance))

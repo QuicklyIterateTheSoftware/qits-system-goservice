@@ -32,11 +32,10 @@ func (s *Service) FindTargetIDByClientID(ctx context.Context, clientID string) (
 }
 
 func (s *Service) OnHello(ctx context.Context, targetID, connID string, hello protocol.Hello) {
-	pin := s.pins.Version()
+	// The runner is held to its target's effective pin (qits-4294): the target's own runner image
+	// when it has one, else the service pin. Read under the target's row lock below.
+	var pin runner.Pin
 	upgradingTo := ""
-	if pin != "" && hello.RunnerVersion != "" && hello.RunnerVersion != pin {
-		upgradingTo = pin
-	}
 
 	globalReserve := s.globalNodeMemoryReserve()
 	now := time.Now().UTC()
@@ -46,6 +45,8 @@ func (s *Service) OnHello(ctx context.Context, targetID, connID string, hello pr
 		if gerr != nil {
 			return gerr
 		}
+		pin = s.RunnerPin(t)
+		upgradingTo = pin.UpgradeFrom(hello.RunnerVersion)
 		repSlots := int32(maxInt(0, hello.Slots))
 		t.SlotsReported = &repSlots
 		_, _ = s.recalculateInTx(ctx, q, &t, globalReserve)
@@ -88,7 +89,7 @@ func (s *Service) OnHello(ctx context.Context, targetID, connID string, hello pr
 
 	// If upgrading, send Upgrade frame right after Ack.
 	if upgradingTo != "" {
-		_ = sess.Sender.Send(protocol.BuildUpgrade(upgradingTo, s.pins.Image(), ""))
+		_ = sess.Sender.Send(protocol.BuildUpgrade(upgradingTo, pin.Image, ""))
 	}
 
 	// Retire superseded connections on smooth handover.

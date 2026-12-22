@@ -31,7 +31,9 @@
               "$.createdAt"
             ],
             "strings": [
-              "$.runnerVersion"
+              "$.runnerVersion",
+              "$.runnerPin.version",
+              "$.runnerPin.image"
             ],
             "listFilteredTo": null
           }
@@ -91,7 +93,9 @@
               "$.maintenanceWindow.setAt"
             ],
             "strings": [
-              "$.runnerVersion"
+              "$.runnerVersion",
+              "$.runnerPin.version",
+              "$.runnerPin.image"
             ],
             "listFilteredTo": null
           },
@@ -530,7 +534,9 @@
               "$[*].createdAt"
             ],
             "strings": [
-              "$[*].runnerVersion"
+              "$[*].runnerVersion",
+              "$[*].runnerPin.version",
+              "$[*].runnerPin.image"
             ],
             "listFilteredTo": null
           }
@@ -578,7 +584,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -614,7 +623,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -635,7 +647,10 @@
               "$[*].lastHealthCheckAt",
               "$[*].createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$[*].runnerPin.version",
+              "$[*].runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -662,7 +677,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -851,7 +869,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -873,7 +894,10 @@
               "$[*].lastHealthCheckAt",
               "$[*].createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$[*].runnerPin.version",
+              "$[*].runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         }
@@ -1400,7 +1424,9 @@
               "$.target.createdAt"
             ],
             "strings": [
-              "$.installLine"
+              "$.installLine",
+              "$.target.runnerPin.version",
+              "$.target.runnerPin.image"
             ],
             "listFilteredTo": null
           }
@@ -2941,7 +2967,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -2965,7 +2994,89 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a target pinned to its own runner image",
+      "slug": "a-target-pinned-to-its-own-runner-image",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getTarget",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}",
+          "status": 200,
+          "file": "a-target-pinned-to-its-own-runner-image/getTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
             "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "setTargetRunnerImage",
+          "method": "PUT",
+          "path": "/system/api/targets/{targetId}/runner-image",
+          "body": {
+            "runnerImage": "registry.qits.wohlben.eu/qits/qits-system-runner:2026.1223.7"
+          },
+          "status": 200,
+          "file": "a-target-pinned-to-its-own-runner-image/setTargetRunnerImage.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "clearTargetRunnerImage",
+          "method": "DELETE",
+          "path": "/system/api/targets/{targetId}/runner-image",
+          "status": 200,
+          "file": "a-target-pinned-to-its-own-runner-image/clearTargetRunnerImage.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         }
@@ -2999,7 +3110,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         }
@@ -3058,7 +3172,9 @@
               "$.createdAt"
             ],
             "strings": [
-              "$.runnerVersion"
+              "$.runnerVersion",
+              "$.runnerPin.version",
+              "$.runnerPin.image"
             ],
             "listFilteredTo": null
           },
@@ -3086,7 +3202,9 @@
               "$.maintenanceWindow.setAt"
             ],
             "strings": [
-              "$.runnerVersion"
+              "$.runnerVersion",
+              "$.runnerPin.version",
+              "$.runnerPin.image"
             ],
             "listFilteredTo": null
           }
@@ -3149,7 +3267,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -3173,7 +3294,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -3198,7 +3322,10 @@
               "$.createdAt",
               "$.mirrorResets.git.requestedAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         }
@@ -3229,7 +3356,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -3253,7 +3383,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -3278,7 +3411,10 @@
               "$.createdAt",
               "$.mirrorResets.artifacts.requestedAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         }
@@ -3309,7 +3445,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -3333,7 +3472,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -3358,7 +3500,10 @@
               "$.createdAt",
               "$.mirrorResets.images.requestedAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         }
@@ -3412,7 +3557,9 @@
               "$.createdAt"
             ],
             "strings": [
-              "$.runnerVersion"
+              "$.runnerVersion",
+              "$.runnerPin.version",
+              "$.runnerPin.image"
             ],
             "listFilteredTo": null
           }
@@ -3471,7 +3618,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -3495,7 +3645,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -3516,7 +3669,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         }
@@ -3554,7 +3710,9 @@
               "$.maintenanceSchedules[*].nextStartsAt"
             ],
             "strings": [
-              "$.runnerVersion"
+              "$.runnerVersion",
+              "$.runnerPin.version",
+              "$.runnerPin.image"
             ],
             "listFilteredTo": null
           }
@@ -3600,7 +3758,9 @@
               "$[*].maintenanceSchedules[*].nextStartsAt"
             ],
             "strings": [
-              "$[*].runnerVersion"
+              "$[*].runnerVersion",
+              "$[*].runnerPin.version",
+              "$[*].runnerPin.image"
             ],
             "listFilteredTo": null
           }
@@ -3645,7 +3805,9 @@
               "$.createdAt"
             ],
             "strings": [
-              "$.runnerVersion"
+              "$.runnerVersion",
+              "$.runnerPin.version",
+              "$.runnerPin.image"
             ],
             "listFilteredTo": null
           }
@@ -3707,7 +3869,9 @@
               "$[*].createdAt"
             ],
             "strings": [
-              "$[*].runnerVersion"
+              "$[*].runnerVersion",
+              "$[*].runnerPin.version",
+              "$[*].runnerPin.image"
             ],
             "listFilteredTo": null
           }
@@ -3732,7 +3896,9 @@
               "$.createdAt"
             ],
             "strings": [
-              "$.runnerVersion"
+              "$.runnerVersion",
+              "$.runnerPin.version",
+              "$.runnerPin.image"
             ],
             "listFilteredTo": null
           }
@@ -3767,7 +3933,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         }
@@ -3798,7 +3967,10 @@
               "$[*].lastHealthCheckAt",
               "$[*].createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$[*].runnerPin.version",
+              "$[*].runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -3822,7 +3994,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         }
@@ -3882,7 +4057,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -3907,7 +4085,10 @@
               "$.createdAt",
               "$.mirrorResets.git.requestedAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         }
@@ -3941,7 +4122,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -3966,7 +4150,10 @@
               "$.createdAt",
               "$.mirrorResets.artifacts.requestedAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         }
@@ -4000,7 +4187,10 @@
               "$.lastHealthCheckAt",
               "$.createdAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         },
@@ -4025,7 +4215,10 @@
               "$.createdAt",
               "$.mirrorResets.images.requestedAt"
             ],
-            "strings": [],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image"
+            ],
             "listFilteredTo": null
           }
         }
@@ -4228,7 +4421,9 @@
               "$.target.createdAt"
             ],
             "strings": [
-              "$.installLine"
+              "$.installLine",
+              "$.target.runnerPin.version",
+              "$.target.runnerPin.image"
             ],
             "listFilteredTo": null
           }
@@ -4450,7 +4645,9 @@
               "$.target.createdAt"
             ],
             "strings": [
-              "$.installLine"
+              "$.installLine",
+              "$.target.runnerPin.version",
+              "$.target.runnerPin.image"
             ],
             "listFilteredTo": null
           }

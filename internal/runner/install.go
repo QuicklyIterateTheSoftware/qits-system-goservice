@@ -174,10 +174,84 @@ func (p *Pins) Image() string {
 	if p.version == "" {
 		return ""
 	}
+	return p.Repository() + ":" + p.version
+}
+
+// Repository is the runner image's repository without a tag, <registry>/qits/qits-system-runner: the
+// one every runner image, the service pin's and each target's own, is a tag of.
+func (p *Pins) Repository() string {
 	if p.registryHost == "" {
-		return p.imageRepo + ":" + p.version
+		return p.imageRepo
 	}
-	return p.registryHost + "/" + p.imageRepo + ":" + p.version
+	return p.registryHost + "/" + p.imageRepo
+}
+
+// Where a target's effective runner pin comes from (qits-4294).
+const (
+	// PinSourceService is the service pin: SYSTEM_RUNNER in Dockerfile.pins, or
+	// QITS_SYSTEM_TARGETS_RUNNER_PIN.
+	PinSourceService = "SERVICE"
+	// PinSourceTarget is the target's own runner image (target.runner_image).
+	PinSourceTarget = "TARGET"
+)
+
+// Pin is the runner version and image one target's runner is held to (qits-4294): the target's own
+// runner image when it has one, else the service pin. Every per-target read of the pin goes through
+// Pins.ForTarget: the Hello's Upgrade and drain decision, the Ack, the install script and the
+// target's view.
+type Pin struct {
+	Version string `json:"version"`
+	Image   string `json:"image"`
+	Source  string `json:"source"`
+}
+
+// UpgradeFrom answers the version a runner reporting runnerVersion is to upgrade to, or "" when it
+// runs this pin already, when nothing is pinned, or when it reported no version.
+func (p Pin) UpgradeFrom(runnerVersion string) string {
+	if p.Version == "" || runnerVersion == "" || runnerVersion == p.Version {
+		return ""
+	}
+	return p.Version
+}
+
+// ForTarget is the effective pin of a target whose own runner image is override (nil or blank: it
+// has none, and takes the service pin). An override that no longer parses, which the door never
+// stores, also falls back to the service pin rather than pinning a runner to an unusable image.
+func (p *Pins) ForTarget(override *string) Pin {
+	if override != nil && strings.TrimSpace(*override) != "" {
+		if ver, err := p.ParseImage(*override); err == nil {
+			return Pin{Version: ver, Image: strings.TrimSpace(*override), Source: PinSourceTarget}
+		}
+	}
+	return Pin{Version: p.version, Image: p.Image(), Source: PinSourceService}
+}
+
+// ParseImage checks that ref is a runner image a target may be pinned to and answers its tag: a
+// tag of the service pin's own repository, <registry>/qits/qits-system-runner:<tag>, so that the
+// install script, which renders the image from the registry and the tag, and the runner's
+// self-rollover pull the same image. A digest, another registry or another repository is refused.
+func (p *Pins) ParseImage(ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	repo := p.Repository()
+	want := fmt.Sprintf("A target's runnerImage is %s:<tag>", repo)
+	if ref == "" {
+		return "", syserr.BadRequest(want + ", not an empty value")
+	}
+	if strings.Contains(ref, "@") {
+		return "", syserr.BadRequest(fmt.Sprintf("%s, not the digest reference '%s'", want, ref))
+	}
+	i := strings.LastIndex(ref, ":")
+	if i < 0 || i < strings.LastIndex(ref, "/") {
+		return "", syserr.BadRequest(fmt.Sprintf("%s, not '%s', which names no tag", want, ref))
+	}
+	if ref[:i] != repo {
+		return "", syserr.BadRequest(fmt.Sprintf("%s, not '%s'", want, ref))
+	}
+	tag := ref[i+1:]
+	if !reVersion.MatchString(tag) {
+		return "", syserr.BadRequest(fmt.Sprintf("%s, not '%s', whose tag is not a version", want, ref))
+	}
+	return tag, nil
 }
 
 // InstallScript renders install.sh and per-target install lines matching InstallScript.java.
@@ -201,8 +275,14 @@ func (s *InstallScript) RequireRenderable() error {
 	return err
 }
 
+// Script renders install.sh with the service pin.
 func (s *InstallScript) Script() (string, error) {
-	ver := s.pins.Version()
+	return s.ScriptFor(s.pins.Version())
+}
+
+// ScriptFor renders install.sh installing runner version ver: a target's effective pin's version
+// (qits-4294), which is a tag of the same repository as the service pin.
+func (s *InstallScript) ScriptFor(ver string) (string, error) {
 	if ver == "" {
 		return "", syserr.ServiceUnavailable("", "No qits-system-runner version is pinned, so there is no runner image to install")
 	}

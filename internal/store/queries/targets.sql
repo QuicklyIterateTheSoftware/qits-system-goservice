@@ -172,3 +172,12 @@ delete from target where id = $1;
 update target set
     onboarding_token_id = $2
 where id = $1;
+
+-- name: UpdateTargetRunnerImage :one
+update target set
+    runner_image = $2
+where id = $1
+returning *;
+
+-- name: GetTargetByRegistrationSubject :one
+select * from target where registration_token_subject = $1;

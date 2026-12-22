@@ -187,7 +187,8 @@ func (s *Server) handleDeleteTarget(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleInstallScript(w http.ResponseWriter, r *http.Request) {
-	script, err := s.deps.Targets.InstallScript().Script()
+	// A runner's own registration token gets its target's effective pin (qits-4294).
+	script, err := s.deps.Targets.InstallScriptFor(r.Context(), callerSubject(r))
 	if err != nil {
 		syserr.WriteError(w, err)
 		return
@@ -405,4 +406,39 @@ func (s *Server) handleCancelSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	syserr.WriteJSON(w, http.StatusAccepted, v)
+}
+
+// --- Target runner image (qits-4294) ---
+
+type setTargetRunnerImageRequest struct {
+	RunnerImage *string `json:"runnerImage"`
+}
+
+// handleSetTargetRunnerImage pins one target's runner to its own image: PUT {"runnerImage": "<ref>"}.
+func (s *Server) handleSetTargetRunnerImage(w http.ResponseWriter, r *http.Request) {
+	var req setTargetRunnerImageRequest
+	if err := decodeJSON(r, &req); err != nil {
+		syserr.WriteError(w, err)
+		return
+	}
+	if req.RunnerImage == nil {
+		syserr.WriteError(w, syserr.BadRequest("A runner image is set with {\"runnerImage\": \"<registry>/qits/qits-system-runner:<tag>\"}; DELETE clears it"))
+		return
+	}
+	v, err := s.deps.Targets.SetRunnerImage(r.Context(), r.PathValue("id"), *req.RunnerImage, callerOperator(r))
+	if err != nil {
+		syserr.WriteError(w, err)
+		return
+	}
+	syserr.WriteJSON(w, http.StatusOK, v)
+}
+
+// handleClearTargetRunnerImage drops one target's own runner image: it follows the service pin again.
+func (s *Server) handleClearTargetRunnerImage(w http.ResponseWriter, r *http.Request) {
+	v, err := s.deps.Targets.ClearRunnerImage(r.Context(), r.PathValue("id"), callerOperator(r))
+	if err != nil {
+		syserr.WriteError(w, err)
+		return
+	}
+	syserr.WriteJSON(w, http.StatusOK, v)
 }

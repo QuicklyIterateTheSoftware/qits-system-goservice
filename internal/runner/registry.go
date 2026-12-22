@@ -196,6 +196,29 @@ func (r *Registry) MarkDraining(connID, upgradingTo string) {
 	}
 }
 
+// MarkServing takes a draining session back into serving (qits-4294): its target's runner pin moved
+// back to the version it runs, so it is no longer upgrading. It is a no-op, answering false, for an
+// unknown session, one that is not draining, or while another session of its target serves.
+func (r *Registry) MarkServing(connID string) bool {
+	var notify func()
+	r.mu.Lock()
+	s, ok := r.byConnID[connID]
+	if !ok || !s.Draining || r.servingLocked(s.TargetID) != nil {
+		r.mu.Unlock()
+		return false
+	}
+	s.Draining = false
+	s.UpgradingTo = ""
+	s.DrainingAt = time.Time{}
+	ver := s.RunnerVersion
+	notify = r.prepareAnnounceLocked(s.TargetID, &ver)
+	r.mu.Unlock()
+	if notify != nil {
+		notify()
+	}
+	return true
+}
+
 // Touch updates the last-heard timestamp for a live connection.
 func (r *Registry) Touch(connID string) {
 	r.mu.Lock()
