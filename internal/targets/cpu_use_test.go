@@ -2,6 +2,7 @@ package targets
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
+	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 )
 
 func cpuWithUse(cores int, load, use float64) CPUState {
@@ -132,6 +135,51 @@ func TestCPUGaugesPutLoadAndUseSideBySide(t *testing.T) {
 	for i := 3; i >= 0; i-- {
 		svc.recordCPUUse("983a0438", &use, now.Add(-time.Duration(i)*5*time.Second))
 	}
+	got := cpuGauges(t, svc, now)
+	if len(got) != 3 || got[MetricCPULoad+" ws-proof"] != 23.7 || got[MetricCPUCount+" ws-proof"] != 12 || got[MetricCPUUseRatio+" ws-proof"] != 0.17 {
+		t.Fatalf("gauges = %v", got)
+	}
+}
+
+func TestPressureGaugesExportOnlyWhatTheLastInventoryReported(t *testing.T) {
+	now := time.Date(2026, 12, 22, 9, 15, 15, 0, time.UTC)
+	cpu, io, zero := 12.5, 75.0, 0.0
+	svc := &Service{usages: map[string]UsageSample{
+		"both":    {SampledAt: now},
+		"zero":    {SampledAt: now},
+		"io-only": {SampledAt: now},
+		"older":   {SampledAt: now},
+		"offline": {SampledAt: now.Add(-StorageSampleMaxAge - time.Second)},
+	}, usageNames: map[string]string{}}
+	svc.recordPressure("both", &protocol.NodeFacts{CPUPressureSomeAvg10: &cpu, IOPressureFullAvg60: &io})
+	svc.recordPressure("zero", &protocol.NodeFacts{CPUPressureSomeAvg10: &zero, IOPressureFullAvg60: &zero})
+	svc.recordPressure("io-only", &protocol.NodeFacts{IOPressureFullAvg60: &io})
+	svc.recordPressure("older", &protocol.NodeFacts{})
+	svc.recordPressure("offline", &protocol.NodeFacts{CPUPressureSomeAvg10: &cpu, IOPressureFullAvg60: &io})
+	want := map[string]float64{
+		MetricCPUPressureSomeRatio + " both":   0.125,
+		MetricIOPressureFullRatio + " both":    0.75,
+		MetricCPUPressureSomeRatio + " zero":   0,
+		MetricIOPressureFullRatio + " zero":    0,
+		MetricIOPressureFullRatio + " io-only": 0.75,
+	}
+	if got := cpuGauges(t, svc, now); !maps.Equal(got, want) {
+		t.Fatalf("gauges = %v, want %v", got, want)
+	}
+
+	// The next inventory leaves one out, and one without node facts leaves out both.
+	svc.recordPressure("both", &protocol.NodeFacts{CPUPressureSomeAvg10: &cpu})
+	svc.recordPressure("zero", nil)
+	svc.recordPressure("io-only", &protocol.NodeFacts{})
+	want = map[string]float64{MetricCPUPressureSomeRatio + " both": 0.125}
+	if got := cpuGauges(t, svc, now); !maps.Equal(got, want) {
+		t.Fatalf("after the next inventory: gauges = %v, want %v", got, want)
+	}
+}
+
+// cpuGauges is one collection of svc's CPU gauges at now, by metric and target name.
+func cpuGauges(t *testing.T, svc *Service, now time.Time) map[string]float64 {
+	t.Helper()
 	reader := sdkmetric.NewManualReader()
 	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	defer provider.Shutdown(context.Background())
@@ -161,7 +209,5 @@ func TestCPUGaugesPutLoadAndUseSideBySide(t *testing.T) {
 			}
 		}
 	}
-	if len(got) != 3 || got[MetricCPULoad+" ws-proof"] != 23.7 || got[MetricCPUCount+" ws-proof"] != 12 || got[MetricCPUUseRatio+" ws-proof"] != 0.17 {
-		t.Fatalf("gauges = %v", got)
-	}
+	return got
 }

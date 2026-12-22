@@ -101,6 +101,7 @@ func TestDecodeInventoryEveryField(t *testing.T) {
 			"builderMemoryBytes": 5, "builderConcurrentBuilds": 6, "memoryAvailableBytes": 7,
 			"swapTotalBytes": 8, "swapFreeBytes": 9, "memoryPressureFullAvg300": 0.5,
 			"cpuCount": 16, "cpuLoad1": 1.25,
+			"cpuPressureSomeAvg10": 12.5, "ioPressureFullAvg60": 0,
 		},
 	})
 	inv, err := DecodeInventory(env.Raw)
@@ -125,8 +126,16 @@ func TestDecodeInventoryEveryField(t *testing.T) {
 	if n == nil || *n.NodeOomKills != 1 || *n.KernelOomKills != 2 || *n.MemoryMaxBytes != 3 || *n.MemoryTotalBytes != 4 ||
 		*n.BuilderMemoryBytes != 5 || *n.BuilderConcurrentBuilds != 6 || *n.MemoryAvailableBytes != 7 ||
 		*n.SwapTotalBytes != 8 || *n.SwapFreeBytes != 9 || *n.MemoryPressureFullAvg300 != 0.5 ||
-		*n.CPUCount != 16 || *n.CPULoad1 != 1.25 {
+		*n.CPUCount != 16 || *n.CPULoad1 != 1.25 ||
+		n.CPUPressureSomeAvg10 == nil || *n.CPUPressureSomeAvg10 != 12.5 ||
+		n.IOPressureFullAvg60 == nil || *n.IOPressureFullAvg60 != 0 {
 		t.Fatalf("node = %+v", n)
+	}
+
+	// An older runner leaves the pressures out, which is "not reported", not zero (qits-4386).
+	older, err := DecodeInventory(map[string]any{"leases": []any{}, "node": map[string]any{"cpuLoad1": 1.25}})
+	if err != nil || older.Node == nil || older.Node.CPUPressureSomeAvg10 != nil || older.Node.IOPressureFullAvg60 != nil {
+		t.Fatalf("older runner's node = %+v, %v", older.Node, err)
 	}
 
 	empty, err := DecodeInventory(map[string]any{"leases": []any{}})

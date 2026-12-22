@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
+	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
 
 // report is what lab's runner says of its CPUs (qits-4386): the load in its inventory, and its CPU
@@ -74,5 +75,31 @@ func TestANodeWithoutCPUUseIsJudgedByItsLoad(t *testing.T) {
 	f.pass()
 	if got, why := f.granted(step), f.detail(step); got != 0 || !strings.Contains(why, "CPUs are busy (load 23.7 on 12 cores)") {
 		t.Fatalf("holds %d MB: %q", got, why)
+	}
+}
+
+// The pressures reach the gauges from an inventory that says nothing else of the CPUs, and leave
+// them with the next inventory that has none.
+func TestAnInventorysPressuresAreReadUntilTheNextOne(t *testing.T) {
+	f := newOfflineFleet(t)
+	reading := func() targets.CPUReading {
+		t.Helper()
+		for _, r := range f.svc.CPUReadings(time.Now()) {
+			if r.TargetID == f.lab {
+				return r
+			}
+		}
+		t.Fatal("no reading of lab")
+		return targets.CPUReading{}
+	}
+	cpu, io := 3.5, 41.0
+	f.svc.OnUsage(f.ctx, f.lab, protocol.NodeUsage{})
+	f.svc.OnInventory(f.ctx, f.lab, protocol.Inventory{Node: &protocol.NodeFacts{CPUPressureSomeAvg10: &cpu, IOPressureFullAvg60: &io}})
+	if r := reading(); r.CPUPressurePercent == nil || *r.CPUPressurePercent != cpu || r.IOPressurePercent == nil || *r.IOPressurePercent != io {
+		t.Fatalf("reading = %+v", r)
+	}
+	f.svc.OnInventory(f.ctx, f.lab, protocol.Inventory{Node: &protocol.NodeFacts{}})
+	if r := reading(); r.CPUPressurePercent != nil || r.IOPressurePercent != nil {
+		t.Fatalf("after an inventory without pressures: %+v", r)
 	}
 }

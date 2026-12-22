@@ -9,6 +9,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
 
@@ -38,6 +39,10 @@ type cpuReport struct {
 	samples []cpuSample
 	cores   *int
 	load    *float64
+	// cpuPressure and ioPressure are in percent, of the last inventory; nil when it had none. Only
+	// the gauges read them, not the placement.
+	cpuPressure *float64
+	ioPressure  *float64
 }
 
 // use is the mean CPU use in percent at now; nil with too few samples, or when the newest is older
@@ -98,6 +103,19 @@ func (s *Service) recordCPULoad(targetID string, cores *int, load *float64) {
 	r.cores, r.load = cores, load
 }
 
+// recordPressure keeps the pressures of an inventory's node, nil when the inventory has no node
+// facts. A pressure it leaves out is unknown from then on.
+func (s *Service) recordPressure(targetID string, node *protocol.NodeFacts) {
+	var cpu, io *float64
+	if node != nil {
+		cpu, io = node.CPUPressureSomeAvg10, node.IOPressureFullAvg60
+	}
+	s.cpuMu.Lock()
+	defer s.cpuMu.Unlock()
+	r := s.cpuReportLocked(targetID)
+	r.cpuPressure, r.ioPressure = cpu, io
+}
+
 // cpuUse is targetID's mean CPU use now, nil when unknown.
 func (s *Service) cpuUse(targetID string, now time.Time) *float64 {
 	s.cpuMu.Lock()
@@ -120,15 +138,20 @@ func (s *Service) cpuOf(t store.Target) CPUState {
 
 // CPU gauges (qits-4386), per target with target.name and target.id, side by side: a load far
 // above the cores with little use is work that waits for a disk. Only a target whose usage frames
-// arrive counts, as for the storage gauges.
+// arrive counts, as for the storage gauges. The pressures are the kernel's own (PSI), as the last
+// inventory reported them; a target whose runner or node reports none has no such series.
 //
-//	qits.target.cpu.load       load average of one minute, as last reported (it moves in steps of 0.5)
-//	qits.target.cpu.count      online CPUs
-//	qits.target.cpu.use.ratio  share of CPU time in use, 0..1: the mean the placement rule reads
+//	qits.target.cpu.load                 load average of one minute, as last reported (it moves in steps of 0.5)
+//	qits.target.cpu.count                online CPUs
+//	qits.target.cpu.use.ratio            share of CPU time in use, 0..1: the mean the placement rule reads
+//	qits.target.cpu.pressure.some.ratio  share of the last 10 s in which some process waited for a CPU, 0..1
+//	qits.target.io.pressure.full.ratio   share of the last 60 s in which all processes waited for a disk, 0..1
 const (
-	MetricCPULoad     = "qits.target.cpu.load"
-	MetricCPUCount    = "qits.target.cpu.count"
-	MetricCPUUseRatio = "qits.target.cpu.use.ratio"
+	MetricCPULoad              = "qits.target.cpu.load"
+	MetricCPUCount             = "qits.target.cpu.count"
+	MetricCPUUseRatio          = "qits.target.cpu.use.ratio"
+	MetricCPUPressureSomeRatio = "qits.target.cpu.pressure.some.ratio"
+	MetricIOPressureFullRatio  = "qits.target.io.pressure.full.ratio"
 )
 
 // CPUReading is one target's CPUs as its runner last reported them; a figure it does not report is nil.
@@ -138,6 +161,9 @@ type CPUReading struct {
 	Cores      *int
 	Load       *float64
 	UsePercent *float64
+	// CPUPressurePercent and IOPressurePercent are the pressures of the last inventory.
+	CPUPressurePercent *float64
+	IOPressurePercent  *float64
 }
 
 // CPUReadings: every target with a usage sample younger than StorageSampleMaxAge at now, by name.
@@ -160,6 +186,7 @@ func (s *Service) CPUReadings(now time.Time) []CPUReading {
 	for i := range out {
 		if r := s.cpus[out[i].TargetID]; r != nil {
 			out[i].Load, out[i].UsePercent = r.load, r.use(now)
+			out[i].CPUPressurePercent, out[i].IOPressurePercent = r.cpuPressure, r.ioPressure
 			if out[i].Cores == nil {
 				out[i].Cores = r.cores
 			}
@@ -196,6 +223,16 @@ func (s *Service) RegisterCPUGauges(meter metric.Meter, now func() time.Time) (m
 	if err != nil {
 		return nil, err
 	}
+	cpuPressure, err := meter.Float64ObservableGauge(MetricCPUPressureSomeRatio, metric.WithUnit("1"),
+		metric.WithDescription("Share of time in which at least one process waited for a CPU, average of 10 seconds, per target"))
+	if err != nil {
+		return nil, err
+	}
+	ioPressure, err := meter.Float64ObservableGauge(MetricIOPressureFullRatio, metric.WithUnit("1"),
+		metric.WithDescription("Share of time in which all processes with work to do waited for a disk, average of 60 seconds, per target"))
+	if err != nil {
+		return nil, err
+	}
 	return meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
 		for _, r := range s.CPUReadings(now()) {
 			attrs := metric.WithAttributes(
@@ -210,7 +247,13 @@ func (s *Service) RegisterCPUGauges(meter metric.Meter, now func() time.Time) (m
 			if r.UsePercent != nil {
 				o.ObserveFloat64(use, *r.UsePercent/100, attrs)
 			}
+			if r.CPUPressurePercent != nil {
+				o.ObserveFloat64(cpuPressure, *r.CPUPressurePercent/100, attrs)
+			}
+			if r.IOPressurePercent != nil {
+				o.ObserveFloat64(ioPressure, *r.IOPressurePercent/100, attrs)
+			}
 		}
 		return nil
-	}, load, count, use)
+	}, load, count, use, cpuPressure, ioPressure)
 }

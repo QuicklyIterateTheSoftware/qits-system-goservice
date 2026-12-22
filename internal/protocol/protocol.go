@@ -139,6 +139,11 @@ type NodeFacts struct {
 	MemoryPressureFullAvg300 *float64
 	CPUCount                 *int
 	CPULoad1                 *float64
+	// CPUPressureSomeAvg10 and IOPressureFullAvg60 are shares of time, 0 to 100, in which some
+	// process waited for a CPU, and in which all of them waited for a disk (qits-4386); nil from a
+	// runner or a node that reports none.
+	CPUPressureSomeAvg10 *float64
+	IOPressureFullAvg60  *float64
 }
 
 type Inventory struct {
@@ -199,6 +204,8 @@ func DecodeInventory(m map[string]any) (Inventory, error) {
 			MemoryPressureFullAvg300: float64Ptr(nm, "memoryPressureFullAvg300"),
 			CPUCount:                 intPtr(nm, "cpuCount"),
 			CPULoad1:                 float64Ptr(nm, "cpuLoad1"),
+			CPUPressureSomeAvg10:     float64Ptr(nm, "cpuPressureSomeAvg10"),
+			IOPressureFullAvg60:      float64Ptr(nm, "ioPressureFullAvg60"),
 		}
 	}
 	return Inventory{

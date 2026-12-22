@@ -269,6 +269,7 @@ func (s *Service) PushEstate(ctx context.Context, targetID string) {
 func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol.Inventory) {
 	now := time.Now().UTC()
 	_ = s.q.UpdateTargetSeen(ctx, store.UpdateTargetSeenParams{ID: targetID, LastSeenAt: &now})
+	s.recordPressure(targetID, inv.Node)
 
 	// 1. Apply lease reports
 	reported := make(map[string]protocol.LeaseReport, len(inv.Leases))
