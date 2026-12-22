@@ -755,7 +755,7 @@ func (o *OnboardingClient) RevokeToken(ctx context.Context, id string) error {
 // ArtifactsClient asks qits-artifacts which tags of an image the registry holds, with qits-system's
 // own client token (qits:system): GET /artifacts/api/repositories/{repo}/images/{image}/tags.
 type ArtifactsClient struct {
-	baseURL    string // e.g. https://artifacts.qits.<domain>/artifacts
+	baseURL    string // e.g. https://registry.qits.<domain>/artifacts
 	bearer     BearerSource
 	httpClient *http.Client
 	log        *slog.Logger

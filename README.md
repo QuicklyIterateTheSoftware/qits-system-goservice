@@ -207,7 +207,7 @@ the service pin:
   with this service's own token). A tag it does not hold answers 422 `RUNNER_IMAGE_NOT_IN_REGISTRY`;
   qits-artifacts unreachable or answering anything but 200 is 503 `REGISTRY_UNAVAILABLE`. Either
   way nothing is stored and no runner is told. A clear asks nothing. Configuration:
-  `QITS_ARTIFACTS_URL` (default `https://artifacts.qits.<QITS_DOMAIN>/artifacts`).
+  `QITS_ARTIFACTS_URL` (default `https://registry.qits.<QITS_DOMAIN>/artifacts`).
 - **A runner that pulls before it drains** (Hello capability `pullsBeforeDrain`) is not drained at a
   pin move: it is told to `Upgrade` and keeps serving (CONNECTED, slots as before) until it answers
   `{"type":"upgradeReady","version":"<v>"}` for the version it was told; only then is it drained

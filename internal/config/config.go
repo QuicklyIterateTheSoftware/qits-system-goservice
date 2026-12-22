@@ -213,7 +213,7 @@ type TargetsConfig struct {
 	OnboardingURL          string
 	OnboardingPublicBase   string
 	// ArtifactsURL is qits-artifacts' private base (QITS_ARTIFACTS_URL, default
-	// https://artifacts.qits.<domain>/artifacts): a target's runner image is pinned only to a tag
+	// https://registry.qits.<domain>/artifacts): a target's runner image is pinned only to a tag
 	// it holds (qits-4786).
 	ArtifactsURL           string
 	LoginIssuesEnabled     bool
@@ -262,7 +262,7 @@ func FromEnv() Config {
 	}
 	artifactsURL := strings.TrimSpace(os.Getenv("QITS_ARTIFACTS_URL"))
 	if artifactsURL == "" && domain != "" {
-		artifactsURL = fmt.Sprintf("https://artifacts.qits.%s/artifacts", domain)
+		artifactsURL = fmt.Sprintf("https://registry.qits.%s/artifacts", domain)
 	}
 	onboardingPublicBase := strings.TrimRight(strings.TrimSpace(os.Getenv("QITS_ONBOARDING_PUBLIC_BASE")), "/")
 	if onboardingPublicBase == "" && domain != "" {
