@@ -4,13 +4,13 @@ insert into lease (
     pin_target_id, avoid_target_id, target_id, priority, state,
     spec, spec_hash, adopt, detail,
     requested_at, causation_id,
-    release_memory, role, repository, image_build
+    release_memory, role, repository, image_build, holder
 ) values (
     $1, $2, $3, $4, $5, $6,
     $7, $8, $9, $10, $11,
     $12, $13, $14, $15,
     $16, $17,
-    $18, $19, $20, $21
+    $18, $19, $20, $21, $22
 ) returning *;
 
 -- name: GetLease :one
@@ -31,8 +31,9 @@ where (
 order by requested_at, id;
 
 -- name: ListQueuedLeases :many
+-- The leases that wait for a target. An ADHOC lease waits for its holder instead (qits-4754).
 select * from lease
-where state = 'QUEUED'
+where state = 'QUEUED' and slot_type <> 'ADHOC'
 order by priority desc, requested_at, id;
 
 -- name: ListGrowingLeases :many
@@ -51,8 +52,9 @@ where target_id = $1 and state in ('GRANTED', 'RUNNING', 'ENDING')
 order by requested_at, id;
 
 -- name: ListEndingLeases :many
+-- The leases a runner ends. The holder ends an ADHOC lease: ListAdhocLeasesUnreportedSince (qits-4754).
 select * from lease
-where state = 'ENDING'
+where state = 'ENDING' and slot_type <> 'ADHOC'
 order by ending_since, id;
 
 -- name: ListGrantedWithoutWorkKey :many
@@ -86,8 +88,9 @@ where role = 'PREPARER' and state <> 'ENDED'
 order by requested_at, id;
 
 -- name: ListLiveLeasesByOwnerAndWorkKey :many
+-- The live leases of a work volume. An ADHOC lease mounts none: its work is on its holder's machine.
 select * from lease
-where owner_app = $1 and work_key = $2 and state <> 'ENDED'
+where owner_app = $1 and work_key = $2 and state <> 'ENDED' and slot_type <> 'ADHOC'
 order by requested_at, id;
 
 -- name: ListReleaseLeasesOnTargetNonPreparer :many
@@ -108,7 +111,7 @@ where target_id = $1 and state <> 'ENDED';
 
 -- name: CountInUseWorkVolumeLeases :one
 select count(*)::bigint from lease
-where owner_app = $1 and work_key = $2
+where owner_app = $1 and work_key = $2 and slot_type <> 'ADHOC'
   and state in ('GRANTED', 'RUNNING', 'EXITED', 'FAILED', 'ENDING');
 
 -- name: NewestImageBySlotType :one
@@ -128,7 +131,7 @@ order by target_id, slot_type, granted_at desc, id desc;
 select distinct on (slot_type)
     slot_type, spec
 from lease
-where granted_at is not null
+where granted_at is not null and slot_type <> 'ADHOC'
 order by slot_type, granted_at desc, id desc;
 
 -- name: UsedCountsByTargetAndSlotType :many
@@ -177,6 +180,30 @@ update lease set
     memory_limit_generation = $27
 where id = $1
 returning *;
+
+-- name: ClaimAdhocLease :one
+-- The holder's CLI takes the lease (qits-4754). A repeated claim keeps claimed_at and the state.
+update lease set
+    state = case when state = 'QUEUED' then 'GRANTED' else state end,
+    claimant = sqlc.arg('claimant')::text,
+    host = sqlc.arg('host')::text,
+    claimed_at = coalesce(claimed_at, sqlc.arg('at')::timestamptz),
+    granted_at = coalesce(granted_at, sqlc.arg('at')::timestamptz),
+    last_report_at = sqlc.arg('at')::timestamptz
+where id = sqlc.arg('id') and slot_type = 'ADHOC'
+returning *;
+
+-- name: TouchAdhocLease :exec
+-- The holder's CLI reported on the lease (qits-4754).
+update lease set last_report_at = sqlc.arg('at')::timestamptz
+where id = sqlc.arg('id') and claimant is not null;
+
+-- name: ListAdhocLeasesUnreportedSince :many
+-- The claimed ADHOC leases whose CLI did not report since the given time (qits-4754).
+select * from lease
+where slot_type = 'ADHOC' and state in ('GRANTED', 'RUNNING', 'ENDING')
+  and last_report_at <= sqlc.arg('since')::timestamptz
+order by last_report_at, id;
 
 -- name: MarkLeaseEndingNudged :execrows
 update lease

@@ -209,6 +209,10 @@ func (s *Server) handleTargetsCapacity(w http.ResponseWriter, r *http.Request) {
 		syserr.WriteError(w, syserr.BadRequest("unknown slotType: "+rawType))
 		return
 	}
+	if !st.OnTarget() {
+		syserr.WriteError(w, syserr.BadRequest("an "+string(st)+" lease runs on its holder's machine; no target has capacity for it"))
+		return
+	}
 	capView, err := s.deps.Targets.Capacity(r.Context(), st)
 	if err != nil {
 		syserr.WriteError(w, err)

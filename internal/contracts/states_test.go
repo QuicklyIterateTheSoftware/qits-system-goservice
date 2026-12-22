@@ -157,6 +157,13 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"a queued workspace lease":  func() map[string]string { return p.tenantLease(tenantWorkspaces, "QUEUED") },
 		"a running workspace lease": func() map[string]string { return p.tenantLease(tenantWorkspaces, "RUNNING") },
 		"an unused workspace work volume": func() map[string]string { return p.tenantLease(tenantWorkspaces, "ENDED") },
+		"a queued adhoc lease": func() map[string]string { return p.adhocLease("QUEUED", "", false) },
+		"a running adhoc lease": func() map[string]string { return p.adhocLease("RUNNING", gmClaimant, false) },
+		"an unclaimed adhoc lease of the caller": func() map[string]string { return p.adhocLease("QUEUED", "", true) },
+		"a claimed adhoc lease of the caller": func() map[string]string { return p.adhocLease("GRANTED", gmClaimant, true) },
+		"an adhoc lease of the caller claimed elsewhere": func() map[string]string { return p.adhocLease("RUNNING", "another-installation", true) },
+		"an ending adhoc lease of the caller": func() map[string]string { return p.adhocLease("ENDING", gmClaimant, true) },
+		"an ended adhoc lease of the caller": func() map[string]string { return p.adhocLease("ENDED", gmClaimant, true) },
 		"a queued desk lease":       func() map[string]string { return p.tenantLease(tenantProjects, "QUEUED") },
 		"a running desk lease":      func() map[string]string { return p.tenantLease(tenantProjects, "RUNNING") },
 		"an unused desk work volume": func() map[string]string { return p.tenantLease(tenantProjects, "ENDED") },
@@ -451,6 +458,44 @@ func (p *providerStates) tenantLease(ten gmTenant, state string) map[string]stri
 	if placed {
 		out["targetId"] = gmTargetID
 	}
+	return out
+}
+
+const (
+	gmHolder       = "contract-holder"
+	gmHolderBearer = "Bearer qits_tok_contract-holder"
+	gmClaimant     = "contract-cli"
+	gmHost         = "laptop"
+)
+
+// adhocLease is a person's ADHOC lease of qits-workspaces (qits-4754), claimed by claimant unless
+// that is empty. The caller of the state is its holder, or else its owner app.
+func (p *providerStates) adhocLease(state, claimant string, byHolder bool) map[string]string {
+	p.execSQL(`
+		insert into lease (id, slot_type, owner_app, owner_ref, work_key, state, spec, spec_hash, requested_at, holder)
+		values ($1, 'ADHOC', $2, '17', 'ws-17', $3, $4::jsonb, 'spec-hash-1', $5, $6)
+	`, gmLeaseID, tenantWorkspaces.app, state,
+		fmt.Sprintf(`{"env":{"QITS_TOKEN":"qits_tok_lease"},"image":"%s","limits":{"memory":"4g"},"user":"1000"}`, gmWorkspaceImage),
+		gmT0, gmHolder)
+	if claimant != "" {
+		p.execSQL(`update lease set claimant=$2, host=$3, claimed_at=$4, granted_at=$4, last_report_at=$4 where id=$1`,
+			gmLeaseID, claimant, gmHost, gmT0)
+	}
+	switch state {
+	case "RUNNING":
+		p.execSQL(`update lease set started_at=$2 where id=$1`, gmLeaseID, gmT0)
+	case "ENDING":
+		p.execSQL(`update lease set ending_since=$2 where id=$1`, gmLeaseID, gmT0)
+	case "ENDED":
+		p.execSQL(`update lease set ended_at=$2, detail='the workspace was deleted' where id=$1`, gmLeaseID, gmT0)
+	}
+	out := map[string]string{"authorization": gmHolderBearer, "leaseId": gmLeaseID}
+	if byHolder {
+		p.env.Idp.GrantPerson(gmHolderBearer, gmHolder, "qits:admin")
+		return out
+	}
+	p.env.Idp.GrantBearer(tenantWorkspaces.bearer, tenantWorkspaces.client, "qits:system")
+	out["authorization"] = tenantWorkspaces.bearer
 	return out
 }
 

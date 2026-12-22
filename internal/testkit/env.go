@@ -57,6 +57,7 @@ type Idp struct {
 type grantedBearer struct {
 	Subject string
 	Roles   []string
+	Claims  map[string]any
 }
 
 // NewIdp starts a fake qits-idp for the duration of t.
@@ -112,7 +113,7 @@ func NewIdp(t testing.TB) *Idp {
 			http.Error(w, `{"message":"unknown token"}`, http.StatusUnauthorized)
 			return
 		}
-		jwtStr, err := idp.signJWT(granted.Subject, granted.Roles...)
+		jwtStr, err := idp.signClaims(granted.Subject, granted.Claims, granted.Roles...)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -280,6 +281,15 @@ func (i *Idp) GrantBearer(bearer, subject string, roles ...string) {
 	i.opaqueBearers[tok] = grantedBearer{Subject: subject, Roles: append([]string(nil), roles...)}
 }
 
+// GrantPerson is GrantBearer for a person who signed in: credential_type cli.
+func (i *Idp) GrantPerson(bearer, subject string, roles ...string) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.opaqueBearers[strings.TrimPrefix(bearer, "Bearer ")] = grantedBearer{
+		Subject: subject, Roles: append([]string(nil), roles...), Claims: map[string]any{"credential_type": "cli"},
+	}
+}
+
 // Validator returns an auth.Validator trusting this fake IDP.
 func (i *Idp) Validator() *auth.Validator { return &auth.Validator{IdpURL: i.URL} }
 
@@ -299,7 +309,27 @@ func (i *Idp) MintSub(t testing.TB, sub string, roles ...string) string {
 	return s
 }
 
+// MintPerson signs a JWT as qits-idp does for a person who signed in: credential_type cli.
+func (i *Idp) MintPerson(t testing.TB, sub string, roles ...string) string {
+	t.Helper()
+	return i.MintWith(t, sub, map[string]any{"credential_type": "cli"}, roles...)
+}
+
+// MintWith signs a JWT for sub holding roles, with more claims.
+func (i *Idp) MintWith(t testing.TB, sub string, more map[string]any, roles ...string) string {
+	t.Helper()
+	s, err := i.signClaims(sub, more, roles...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
 func (i *Idp) signJWT(sub string, roles ...string) (string, error) {
+	return i.signClaims(sub, nil, roles...)
+}
+
+func (i *Idp) signClaims(sub string, more map[string]any, roles ...string) (string, error) {
 	c := jwt.MapClaims{
 		"iss":    i.URL,
 		"aud":    auth.Audience,
@@ -307,6 +337,9 @@ func (i *Idp) signJWT(sub string, roles ...string) (string, error) {
 		"exp":    time.Now().Add(time.Hour).Unix(),
 		"iat":    time.Now().Unix(),
 		"groups": roles,
+	}
+	for k, v := range more {
+		c[k] = v
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, c)
 	tok.Header["kid"] = "k1"

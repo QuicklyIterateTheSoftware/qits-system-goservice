@@ -46,7 +46,9 @@
     "role": null,
     "repository": null,
     "imageBuild": null,
-    "digest": null
+    "digest": null,
+    "holder": null,
+    "host": null
   },
   {
     "id": "00000000-0000-4000-8000-000000000005",
@@ -95,6 +97,8 @@
     "role": null,
     "repository": null,
     "imageBuild": null,
-    "digest": null
+    "digest": null,
+    "holder": null,
+    "host": null
   }
 ]

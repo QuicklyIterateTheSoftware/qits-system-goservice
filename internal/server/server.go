@@ -39,6 +39,9 @@ var (
 	rolesReadAll         = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem, roleAgent}
 	rolesLeaseOwnerOrOp  = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem}
 	rolesTargetRegister  = []string{roleTargetReg, roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem}
+	// rolesHolder are the roles a person may hold (qits-4754). A claim or a report also needs the
+	// lease's holder as its subject, so no role alone opens one. qits:system is no person's.
+	rolesHolder = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleDesk, roleAgent}
 	// rolesMaintenance are who may change a target's maintenance windows (qits-3705): whoever may
 	// change its settings in qits-system-service's PATCH /targets/{id}.
 	rolesMaintenance = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleDesk, roleSystem}
@@ -199,6 +202,8 @@ func (s *Server) registerRoutesOn(m Mux) {
 	m.HandleFunc("PUT /system/api/leases/{id}/memory", s.withRoles(rolesLeaseOwnerOrOp, s.handleResizeLease))
 	m.HandleFunc("PUT /system/api/leases/{id}/priority", s.withRoles(rolesLeaseOwnerOrOp, s.handleReprioritizeLease))
 	m.HandleFunc("POST /system/api/leases/{id}/refresh", s.withRoles(rolesLeaseOwnerOrOp, s.handleRefreshLease))
+	m.HandleFunc("POST /system/api/leases/{id}/claim", s.withRoles(rolesHolder, s.handleClaimLease))
+	m.HandleFunc("POST /system/api/leases/{id}/report", s.withRoles(rolesHolder, s.handleReportLease))
 	m.HandleFunc("GET /system/api/leases/{id}/logs", s.withRoles(rolesOperator, s.handleLeaseLogs))
 	m.HandleFunc("GET /system/api/leases/{id}/log-page", s.withRoles(rolesLeaseOwnerOrOp, s.handleLeaseLogPage))
 

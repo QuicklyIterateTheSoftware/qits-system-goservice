@@ -19,6 +19,7 @@ import (
 )
 
 // SlotType matches SlotType.java in exact priority order (WORKSPACE, DESK, RELEASE, IMAGE_BUILD).
+// ADHOC (qits-4754) is no target's: a person's CLI claims the lease and runs it on their machine.
 // The CI type is removed (qits-4010): qits-ci is retired.
 // The AGENT type is removed (qits-4213): qits-agents is retired.
 type SlotType string
@@ -28,9 +29,10 @@ const (
 	SlotDesk       SlotType = "DESK"
 	SlotRelease    SlotType = "RELEASE"
 	SlotImageBuild SlotType = "IMAGE_BUILD"
+	SlotAdhoc      SlotType = "ADHOC"
 )
 
-// AllSlotTypes is ordered in reservation priority order.
+// AllSlotTypes are the types a target runs, in reservation priority order. ADHOC is not one.
 var AllSlotTypes = []SlotType{
 	SlotWorkspace,
 	SlotDesk,
@@ -48,6 +50,8 @@ func ParseSlotType(s string) (SlotType, bool) {
 		return SlotRelease, true
 	case SlotImageBuild:
 		return SlotImageBuild, true
+	case SlotAdhoc:
+		return SlotAdhoc, true
 	default:
 		return "", false
 	}
@@ -57,9 +61,14 @@ func (s SlotType) UsesReleaseMemory() bool {
 	return s == SlotRelease || s == SlotImageBuild
 }
 
+// CountsSlots says whether a lease of this type takes one of a target's slots. Release work takes
+// release memory instead, and an ADHOC lease takes nothing of a target.
 func (s SlotType) CountsSlots() bool {
-	return !s.UsesReleaseMemory()
+	return s == SlotWorkspace || s == SlotDesk
 }
+
+// OnTarget says whether a target runs leases of this type.
+func (s SlotType) OnTarget() bool { return s != SlotAdhoc }
 
 func (s SlotType) NeedsSignIn() bool {
 	return s == SlotWorkspace || s == SlotDesk

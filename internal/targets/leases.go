@@ -41,6 +41,8 @@ type CreateLeaseInput struct {
 	// Requires are the capabilities the lease's target must report true (qits-4171), each one
 	// of KnownCapabilities; stored in the lease's spec as spec.requires.
 	Requires []string `json:"requires"`
+	// Holder is the person an ADHOC lease is for (qits-4754): the subject of their token.
+	Holder *string `json:"holder"`
 }
 
 type LeaseFilter struct {
@@ -93,13 +95,17 @@ func (s *Service) GetLeaseView(ctx context.Context, id string) (LeaseView, error
 func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLeaseInput) (LeaseView, error) {
 	st, ok := ParseSlotType(in.SlotType)
 	if !ok {
-		return LeaseView{}, syserr.BadRequest("A lease needs a slotType: WORKSPACE, DESK, RELEASE or IMAGE_BUILD")
+		return LeaseView{}, syserr.BadRequest("A lease needs a slotType: WORKSPACE, DESK, RELEASE, IMAGE_BUILD or ADHOC")
 	}
 	if strings.TrimSpace(in.OwnerRef) == "" || len(in.OwnerRef) > OwnerRefMax {
 		return LeaseView{}, syserr.BadRequest(fmt.Sprintf("A lease needs an ownerRef of at most %d characters", OwnerRefMax))
 	}
 	if in.WorkKey != nil && !reWorkKey.MatchString(*in.WorkKey) {
 		return LeaseView{}, syserr.BadRequest("A work key is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'")
+	}
+
+	if err := validateAdhoc(st, in); err != nil {
+		return LeaseView{}, err
 	}
 
 	// Release memory validation
@@ -192,6 +198,11 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 	if err != nil {
 		return LeaseView{}, err
 	}
+	if st == SlotAdhoc {
+		if specMap, err = adhocSpec(specMap, s.addresses.RegistryHost(), s.cfg.Targets.SlotImages); err != nil {
+			return LeaseView{}, err
+		}
+	}
 	specMap = s.applyReleaseLimit(withRequires(specMap, requires), st, releaseMem)
 	canonSpec, err := CanonicalJSON(specMap)
 	if err != nil {
@@ -199,8 +210,10 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 	}
 	hash := SpecHash(canonSpec)
 
-	if err := s.requireIsolationWhereKnown(ctx, canonSpec, ownerApp, in.WorkKey, in.PinTargetID, nil); err != nil {
-		return LeaseView{}, err
+	if st.OnTarget() {
+		if err := s.requireIsolationWhereKnown(ctx, canonSpec, ownerApp, in.WorkKey, in.PinTargetID, nil); err != nil {
+			return LeaseView{}, err
+		}
 	}
 	if err := s.requireCapabilitiesWhereKnown(ctx, requires, in.PinTargetID); err != nil {
 		return LeaseView{}, err
@@ -214,7 +227,7 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 		defer s.releaseAdmitMu.Unlock()
 	}
 	err = s.withTx(ctx, func(q *store.Queries) error {
-		if in.WorkKey != nil {
+		if in.WorkKey != nil && st.OnTarget() {
 			if vol, verr := q.GetWorkVolume(ctx, store.GetWorkVolumeParams{OwnerApp: ownerApp, WorkKey: *in.WorkKey}); verr == nil {
 				if vol.LostAt != nil {
 					return syserr.Conflict(syserr.WorkVolumeLost,
@@ -255,6 +268,7 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 			ReleaseMemory: releaseMem,
 			Repository:    repoName,
 			ImageBuild:    imageBuildBytes,
+			Holder:        in.Holder,
 		})
 		return cerr
 	})
@@ -265,7 +279,9 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 		return LeaseView{}, err
 	}
 	s.events.LeaseChanged(ctx, created, nil)
-	s.RequestPass()
+	if st.OnTarget() {
+		s.RequestPass()
+	}
 	return s.leaseView(ctx, created), nil
 }
 
@@ -465,6 +481,11 @@ func (s *Service) ReplaceLeaseSpec(ctx context.Context, id, ownerApp string, giv
 	if err != nil {
 		return LeaseView{}, err
 	}
+	if st == SlotAdhoc {
+		if specMap, err = adhocSpec(specMap, s.addresses.RegistryHost(), s.cfg.Targets.SlotImages); err != nil {
+			return LeaseView{}, err
+		}
+	}
 	// qits-4171: requires is the lease's, not its spec's; a new spec keeps it.
 	specMap = s.applyReleaseLimit(withRequires(specMap, RequiresOf(current.Spec)), st, current.ReleaseMemory)
 	canon, err := CanonicalJSON(specMap)
@@ -472,8 +493,10 @@ func (s *Service) ReplaceLeaseSpec(ctx context.Context, id, ownerApp string, giv
 		return LeaseView{}, syserr.BadRequest("spec could not be encoded")
 	}
 	hash := SpecHash(canon)
-	if err := s.requireIsolationWhereKnown(ctx, canon, ownerApp, current.WorkKey, current.PinTargetID, current.TargetID); err != nil {
-		return LeaseView{}, err
+	if st.OnTarget() {
+		if err := s.requireIsolationWhereKnown(ctx, canon, ownerApp, current.WorkKey, current.PinTargetID, current.TargetID); err != nil {
+			return LeaseView{}, err
+		}
 	}
 
 	var rolled store.Lease
@@ -487,6 +510,10 @@ func (s *Service) ReplaceLeaseSpec(ctx context.Context, id, ownerApp string, giv
 		}
 		if l.State == string(LeaseEnding) || l.State == string(LeaseEnded) {
 			return syserr.Conflict(syserr.LeaseEnding, fmt.Sprintf("Lease %s is %s; it takes no spec", id, l.State))
+		}
+		if isAdhoc(l) && l.Claimant != nil {
+			// qits-4754: nothing tells the holder's CLI of a new spec, and a repeated claim must answer the same.
+			return syserr.Conflict(syserr.LeaseClaimed, fmt.Sprintf("Lease %s is claimed; its holder runs the spec it got. End it and create a new lease", id))
 		}
 		l.Spec = canon
 		l.SpecHash = &hash
@@ -576,7 +603,8 @@ func (s *Service) endOneLease(ctx context.Context, id string, byOperator bool, d
 			ended = l
 			return nil
 		}
-		targetAbsent := l.TargetID == nil || s.registry.AbsentSince(ctx, *l.TargetID) != nil
+		// The holder ends a claimed ADHOC lease (qits-4754): it learns of the end from its next report.
+		targetAbsent := !isAdhoc(l) && (l.TargetID == nil || s.registry.AbsentSince(ctx, *l.TargetID) != nil)
 		if before == LeaseEnding || before == LeaseQueued || before == LeaseExited || before == LeaseFailed || targetAbsent {
 			l.State = string(LeaseEnded)
 			l.EndedAt = &now
@@ -650,6 +678,9 @@ func (s *Service) refreshOneLease(ctx context.Context, id string) (store.Lease, 
 				return syserr.LeaseNotFound(id)
 			}
 			return gerr
+		}
+		if err := refuseAdhoc(l, "its container is not refreshed"); err != nil {
+			return err
 		}
 		if l.State != string(LeaseRunning) {
 			return syserr.Conflict(syserr.LeaseNotRunning, fmt.Sprintf("Lease %s is %s; only a RUNNING lease is refreshed", id, l.State))
@@ -1266,6 +1297,9 @@ func (s *Service) ListLeaseExecs(ctx context.Context, leaseID string, startKey *
 	if err != nil {
 		return nil, err
 	}
+	if err := refuseAdhoc(l, "it has no commands"); err != nil {
+		return nil, err
+	}
 	s.refreshRunningExecs(ctx, l)
 	var rows []store.LeaseExec
 	if startKey != nil && strings.TrimSpace(*startKey) != "" {
@@ -1296,6 +1330,11 @@ func (s *Service) GetLeaseExecView(ctx context.Context, leaseID, execID string) 
 		return LeaseExecView{}, err
 	}
 	if err != nil || row.LeaseID != leaseID {
+		if l, lerr := s.GetLease(ctx, leaseID); lerr == nil {
+			if aerr := refuseAdhoc(l, "it has no commands"); aerr != nil {
+				return LeaseExecView{}, aerr
+			}
+		}
 		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
 	}
 	if row.State == "RUNNING" {
@@ -1316,6 +1355,9 @@ func (s *Service) StartLeaseExec(ctx context.Context, leaseID, ownerApp string, 
 	}
 	if !isOperator && l.OwnerApp != ownerApp {
 		return LeaseExecView{}, false, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", leaseID, l.OwnerApp))
+	}
+	if err := refuseAdhoc(l, "no command runs in it from here"); err != nil {
+		return LeaseExecView{}, false, err
 	}
 	if l.State != string(LeaseRunning) || l.TargetID == nil {
 		return LeaseExecView{}, false, syserr.Conflict(syserr.LeaseNotRunning, fmt.Sprintf("Lease %s is %s; commands run only in a RUNNING lease", leaseID, l.State))
@@ -1436,6 +1478,9 @@ func (s *Service) ReadLeaseExecLog(ctx context.Context, leaseID, execID, ownerAp
 	if !isOperator && l.OwnerApp != ownerApp {
 		return LeaseExecLogPageView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", leaseID, l.OwnerApp))
 	}
+	if err := refuseAdhoc(l, "it has no commands"); err != nil {
+		return LeaseExecLogPageView{}, err
+	}
 	// A command this service does not know is the only 404 (NO_SUCH_EXEC), as in Java's
 	// LeaseCommands.page.
 	if _, err := uuid.Parse(execID); err != nil {
@@ -1535,6 +1580,9 @@ func (s *Service) CancelLeaseExec(ctx context.Context, leaseID, execID, ownerApp
 	}
 	if !isOperator && l.OwnerApp != ownerApp {
 		return LeaseExecView{}, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is %s's", leaseID, l.OwnerApp))
+	}
+	if err := refuseAdhoc(l, "it has no commands"); err != nil {
+		return LeaseExecView{}, err
 	}
 	if _, err := uuid.Parse(execID); err != nil {
 		return LeaseExecView{}, syserr.NotFound("No exec " + execID)

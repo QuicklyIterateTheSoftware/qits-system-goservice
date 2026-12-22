@@ -72,6 +72,28 @@ capable targets: while no connected target is, the lease stays `QUEUED` with the
 connects. A release work volume held with `?requires=kvm` goes only to a capable target. A
 target's view shows what its runner reported under `capabilities`.
 
+## ADHOC leases (qits-4754)
+
+An `ADHOC` lease runs on a person's own machine, under their own Docker. No target gets it, and no
+slot, maximum, capacity or waiting number counts it.
+
+- The owner app creates it with `holder`, the `sub` of that person's token. It waits QUEUED without
+  a limit.
+- The holder's CLI claims it: `POST /system/api/leases/{id}/claim` with its installation's id
+  (`claimant`) and the machine's name (`host`). The answer has the lease and its spec. That spec has
+  secrets, so no other answer, event or log shows it. Only the token the holder got by signing in
+  opens a claim (`credential_type: cli`); one of an agent, a desk, a service or an exchange does not.
+- No runner's slot policy checks what a person's Docker starts, so the spec takes only `image`, `env`,
+  `user` and `limits`, and the image must be a slot image in this platform's own registry. The CLI
+  gives `env` to the container only, and adds no mount, privilege or network because of the spec.
+- The CLI reports: `POST /system/api/leases/{id}/report` with RUNNING, again and again, then EXITED,
+  FAILED or ENDED. The lease's states and `TargetLeaseChanged` events are those of any lease.
+- Without a report for `QITS_SYSTEM_LEASES_ADHOC_REPORT_GRACE` (default `10m`) a claimed lease ends. The time starts again when this service starts.
+  The CLI's next report then answers `410 LEASE_ENDED`.
+- When the owner ends a claimed lease, it is ENDING. The CLI sees that in the answer to its next
+  report, stops the container and reports ENDED.
+- What needs a runner (refresh, commands, logs) answers `409 LEASE_IS_ADHOC`.
+
 ## Host cleanup and its scope (qits-4262)
 
 Each target's host cleanup runs on its runner, relayed over the control socket like the other
