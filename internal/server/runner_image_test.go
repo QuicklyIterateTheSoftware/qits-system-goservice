@@ -45,6 +45,9 @@ func TestRunnerImageDoors(t *testing.T) {
 			`{"runnerImage":"registry.qits.wohlben.eu/qits/workspace:2026.1"}`,
 			`{"runnerImage":"ghcr.io/someone/qits-system-runner:2026.1"}`,
 			`{"runnerImage":"registry.qits.wohlben.eu/qits/qits-system-runner"}`,
+			`{"runnerImage":"registry.qits.wohlben.eu/qits/qits-system-runner-gox:2026.1"}`,
+			`{"runnerImage":"registry.qits.wohlben.eu/qits/other:2026.1"}`,
+			`{"runnerImage":"registry.qits.wohlben.eu/qits/qits-system-runner-go"}`,
 		} {
 			if st, obj, _ := s.call(s.alice, "PUT", path, body); st != 400 {
 				t.Errorf("%s = %d %v, want 400", body, st, obj)
@@ -86,6 +89,17 @@ func TestRunnerImageDoors(t *testing.T) {
 		}
 		if ops["RUNNER_IMAGE_SET"] != "alice SET" || ops["RUNNER_IMAGE_CLEAR"] != "alice CLEARED" {
 			t.Errorf("audit = %v", ops)
+		}
+	})
+
+	t.Run("a target may be pinned to the Go runner's own repository", func(t *testing.T) {
+		goImage := "registry.qits.wohlben.eu/qits/qits-system-runner-go:2026.1224.1"
+		status, body, _ := s.call(s.alice, "PUT", path, `{"runnerImage":"`+goImage+`"}`)
+		s.expect(status, 200, body)
+		checks(t, body, map[string]any{"runnerImage": goImage, "runnerPin.source": "TARGET", "runnerPin.image": goImage,
+			"runnerPin.version": "2026.1224.1"})
+		if status, _, _ := s.call(s.alice, "DELETE", path, ""); status != 200 {
+			t.Errorf("clear = %d", status)
 		}
 	})
 }

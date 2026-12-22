@@ -15,6 +15,8 @@ import (
 const (
 	ownPin   = "2026.1223.7"
 	ownImage = "registry.qits.wohlben.eu/qits/qits-system-runner:" + ownPin
+	goPin    = "2026.1224.9"
+	goImage  = "registry.qits.wohlben.eu/qits/qits-system-runner-go:" + goPin
 	svcImage = "registry.qits.wohlben.eu/qits/qits-system-runner:" + leasePin
 )
 
@@ -179,6 +181,8 @@ func TestRunnerPinRefusesAnotherRepositoryAndAnUnknownTarget(t *testing.T) {
 		"registry.qits.wohlben.eu/qits/workspace:2026.1",
 		"docker.io/library/alpine:3",
 		"registry.qits.wohlben.eu/qits/qits-system-runner",
+		"registry.qits.wohlben.eu/qits/qits-system-runner-gox:2026.1",
+		"registry.qits.wohlben.eu/qits/other:2026.1",
 		"registry.qits.wohlben.eu/qits/qits-system-runner@sha256:" + strings.Repeat("a", 64),
 	} {
 		_, err := r.svc.SetRunnerImage(r.ctx, lab, bad, pinOp)
@@ -214,5 +218,37 @@ func TestRunnerPinTheInstallScriptOfATargetInstallsItsOwnImage(t *testing.T) {
 	}
 	if !strings.Contains(script, svcImage) || strings.Contains(script, ownImage) {
 		t.Fatal("an operator's install script does not install the service pin")
+	}
+}
+
+// A target pinned to the Go runner's image: a runner on another version is upgraded to that image,
+// and install.sh installs it, not the Java repository at the Go tag.
+func TestRunnerPinAGoImageUpgradesAndInstalls(t *testing.T) {
+	r := leaseNewRig(t, nil, nil)
+	lab := r.target("lab", 0)
+	r.exec("update target set registration_token_subject='reg-lab' where id=$1", lab)
+	v, err := r.svc.SetRunnerImage(r.ctx, lab, goImage, pinOp)
+	if err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	if want := (runner.Pin{Version: goPin, Image: goImage, Source: runner.PinSourceTarget}); v.RunnerPin != want {
+		t.Fatalf("pin = %+v", v.RunnerPin)
+	}
+	s := r.connectWith(lab, helloAt(leasePin))
+	up := s.last(protocol.TypeUpgrade)
+	if up == nil || up["version"] != goPin || up["image"] != goImage {
+		t.Fatalf("upgrade = %v", up)
+	}
+	script, err := r.svc.InstallScriptFor(r.ctx, "reg-lab")
+	if err != nil {
+		t.Fatalf("script: %v", err)
+	}
+	if !strings.Contains(script, "image='"+goImage+"'") || strings.Contains(script, "qits-system-runner:"+goPin) {
+		t.Fatal("the install script does not install the Go image")
+	}
+	// A runner already at the Go version is served, not upgraded.
+	s2 := r.connectWith(lab, helloAt(goPin))
+	if s2.last(protocol.TypeUpgrade) != nil {
+		t.Fatal("a runner at the pin's version was told to upgrade")
 	}
 }

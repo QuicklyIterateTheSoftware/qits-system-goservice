@@ -142,8 +142,10 @@ the service pin:
 
 - `PUT /system/api/targets/{id}/runner-image` `{"runnerImage": "registry.qits.<domain>/qits/qits-system-runner:<tag>"}`
   sets it; `DELETE` on the same path clears it, and the target follows the service pin again. Only
-  a tag of the service pin's own repository is taken (no digest, registry or repository of its
-  own): anything else answers 400. Roles: `qits:admin`, `qits:admin-agent`, `qits:desk-admin`. Each
+  a tag of the Java runner's repository (`qits/qits-system-runner`) or the Go runner's
+  (`qits/qits-system-runner-go`, published apart so the service pin is not bumped onto it) on the
+  service pin's registry is taken (no digest, other registry or repository): anything else answers
+  400. `install.sh` for such a target installs its full image. Roles: `qits:admin`, `qits:admin-agent`, `qits:desk-admin`. Each
   set and clear is a target audit row (`RUNNER_IMAGE_SET`, `RUNNER_IMAGE_CLEAR`) with who.
 - The target's **effective pin** is its own image when set, else the service pin. It is what the
   runner's Hello is held to (a runner on another version is Acked with 0 slots, which drains it, and

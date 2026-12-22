@@ -65,8 +65,20 @@ func TestParseImageTakesOnlyATagOfTheServicePinsRepository(t *testing.T) {
 	if tag, err := p.ParseImage(" registry.qits.example.org/qits/qits-system-runner:2026.1223.1 "); err != nil || tag != "2026.1223.1" {
 		t.Fatalf("ParseImage = %q, %v", tag, err)
 	}
+	goRef := "registry.qits.example.org/qits/qits-system-runner-go:2026.1224.1"
+	if tag, err := p.ParseImage(goRef); err != nil || tag != "2026.1224.1" {
+		t.Fatalf("ParseImage(go) = %q, %v", tag, err)
+	}
+	if got := p.ForTarget(&goRef); got != (Pin{Version: "2026.1224.1", Image: goRef, Source: PinSourceTarget}) {
+		t.Fatalf("ForTarget(go) = %+v", got)
+	}
 	for _, bad := range []string{
 		"",
+		"registry.qits.example.org/qits/qits-system-runner-gox:2026.1",
+		"registry.qits.example.org/qits/other:2026.1",
+		"registry.qits.example.org/qits/qits-system-runner-go",
+		"registry.qits.example.org/qits/qits-system-runner-go@sha256:abcd",
+		"docker.io/qits/qits-system-runner-go:2026.1",
 		"registry.qits.example.org/qits/qits-system-runner",
 		"registry.qits.example.org/qits/qits-system-runner:",
 		"registry.qits.example.org/qits/qits-system-runner@sha256:abcd",
@@ -78,7 +90,7 @@ func TestParseImageTakesOnlyATagOfTheServicePinsRepository(t *testing.T) {
 		"registry.qits.example.org/qits/qits-system-runner:bad tag",
 		"registry.qits.example.org/qits/qits-system-runner:2026.1;rm -rf /",
 	} {
-		if _, err := p.ParseImage(bad); err == nil || !strings.Contains(err.Error(), "registry.qits.example.org/qits/qits-system-runner:<tag>") {
+		if _, err := p.ParseImage(bad); err == nil || !strings.Contains(err.Error(), "registry.qits.example.org/qits/qits-system-runner:<tag> or registry.qits.example.org/qits/qits-system-runner-go:<tag>") {
 			t.Errorf("ParseImage(%q) = %v, want a 400 naming the repository", bad, err)
 		}
 	}
@@ -119,5 +131,29 @@ func TestRegistryMarkServingTakesADrainingSessionBack(t *testing.T) {
 	}
 	if r.MarkServing("c1") || r.MarkServing("no-such") {
 		t.Fatal("MarkServing of a serving or unknown session answers true")
+	}
+}
+
+func TestScriptForImageRendersTheGivenImage(t *testing.T) {
+	cfg := config.Config{Domain: "example.org"}
+	cfg.Targets.RunnerPin = "1.2.3"
+	cfg.Targets.RunnerRegistry = "registry.example.org"
+	cfg.Targets.RunnerImage = "qits/qits-system-runner"
+	s := NewInstallScript(NewAddresses(cfg), NewPins(cfg))
+	img := "registry.example.org/qits/qits-system-runner-go:2026.1224.1"
+	out, err := s.ScriptForImage(img)
+	if err != nil {
+		t.Fatalf("ScriptForImage: %v", err)
+	}
+	if !strings.Contains(out, "image='"+img+"'") {
+		t.Fatalf("ScriptForImage rendered another image")
+	}
+	for _, bad := range []string{
+		"", "registry.example.org/qits/qits-system-runner-gox:1", "registry.example.org/qits/other:1",
+		"other.example.org/qits/qits-system-runner-go:1", "registry.example.org/qits/qits-system-runner-go:1'; rm -rf /",
+	} {
+		if _, err := s.ScriptForImage(bad); err == nil {
+			t.Errorf("ScriptForImage(%q) rendered a script", bad)
+		}
 	}
 }

@@ -177,8 +177,8 @@ func (p *Pins) Image() string {
 	return p.Repository() + ":" + p.version
 }
 
-// Repository is the runner image's repository without a tag, <registry>/qits/qits-system-runner: the
-// one every runner image, the service pin's and each target's own, is a tag of.
+// Repository is the service pin's repository without a tag, <registry>/qits/qits-system-runner (the
+// Java runner's). A target's own image may also be a tag of the Go runner's, GoImageRepository.
 func (p *Pins) Repository() string {
 	if p.registryHost == "" {
 		return p.imageRepo
@@ -207,6 +207,11 @@ type Pin struct {
 
 // UpgradeFrom answers the version a runner reporting runnerVersion is to upgrade to, or "" when it
 // runs this pin already, when nothing is pinned, or when it reported no version.
+//
+// The Hello carries only the runner's version, not its image repository, so versions alone are
+// compared: a Java and a Go runner on the same version are not told apart. That cannot happen in
+// practice, since every release tags a fresh calver timestamp and the two repositories never share
+// a version.
 func (p Pin) UpgradeFrom(runnerVersion string) string {
 	if p.Version == "" || runnerVersion == "" || runnerVersion == p.Version {
 		return ""
@@ -226,14 +231,34 @@ func (p *Pins) ForTarget(override *string) Pin {
 	return Pin{Version: p.version, Image: p.Image(), Source: PinSourceService}
 }
 
+// GoImageRepository is the Go runner's image repository, qits/qits-system-runner-go. It is separate
+// from protocol.ImageRepository (the Java runner's, which is the service pin's) for the Go runner's
+// staged rollout: qits-maintenance bumps the service pin to the newest version of an image name, so
+// a Go build published under the Java name would roll every target to Go at once. Published under
+// its own name it reaches only the targets pinned to it. At the retire step the service pin moves
+// to this repository and the Java one goes.
+const GoImageRepository = "qits/qits-system-runner-go"
+
+// runnerRepositories are the repositories, without registry, a target's runner image may be a tag of.
+var runnerRepositories = []string{protocol.ImageRepository, GoImageRepository}
+
+// repository is repo on the pin's registry host; the bare repo with no registry host.
+func (p *Pins) repository(repo string) string {
+	if p.registryHost == "" {
+		return repo
+	}
+	return p.registryHost + "/" + repo
+}
+
 // ParseImage checks that ref is a runner image a target may be pinned to and answers its tag: a
-// tag of the service pin's own repository, <registry>/qits/qits-system-runner:<tag>, so that the
-// install script, which renders the image from the registry and the tag, and the runner's
-// self-rollover pull the same image. A digest, another registry or another repository is refused.
+// tag of the Java runner's repository, <registry>/qits/qits-system-runner:<tag>, or of the Go
+// runner's, <registry>/qits/qits-system-runner-go:<tag>, on the service pin's registry. The install
+// script renders the target's full image and the runner's self-rollover pulls the same one. A
+// digest, another registry or another repository is refused.
 func (p *Pins) ParseImage(ref string) (string, error) {
 	ref = strings.TrimSpace(ref)
-	repo := p.Repository()
-	want := fmt.Sprintf("A target's runnerImage is %s:<tag>", repo)
+	want := fmt.Sprintf("A target's runnerImage is %s:<tag> or %s:<tag>",
+		p.repository(protocol.ImageRepository), p.repository(GoImageRepository))
 	if ref == "" {
 		return "", syserr.BadRequest(want + ", not an empty value")
 	}
@@ -244,7 +269,14 @@ func (p *Pins) ParseImage(ref string) (string, error) {
 	if i < 0 || i < strings.LastIndex(ref, "/") {
 		return "", syserr.BadRequest(fmt.Sprintf("%s, not '%s', which names no tag", want, ref))
 	}
-	if ref[:i] != repo {
+	known := false
+	for _, repo := range runnerRepositories {
+		if ref[:i] == p.repository(repo) {
+			known = true
+			break
+		}
+	}
+	if !known {
 		return "", syserr.BadRequest(fmt.Sprintf("%s, not '%s'", want, ref))
 	}
 	tag := ref[i+1:]
@@ -280,14 +312,30 @@ func (s *InstallScript) Script() (string, error) {
 	return s.ScriptFor(s.pins.Version())
 }
 
-// ScriptFor renders install.sh installing runner version ver: a target's effective pin's version
-// (qits-4294), which is a tag of the same repository as the service pin.
+// ScriptFor renders install.sh installing runner version ver of the service pin's repository.
 func (s *InstallScript) ScriptFor(ver string) (string, error) {
 	if ver == "" {
 		return "", syserr.ServiceUnavailable("", "No qits-system-runner version is pinned, so there is no runner image to install")
 	}
+	return s.render(s.addresses.RegistryHost()+"/"+protocol.ImageRepository+":"+ver, ver)
+}
+
+// ScriptForImage renders install.sh installing image, a target's own runner image (qits-4294): a
+// tag of either runner repository (Pins.ParseImage), which it must be.
+func (s *InstallScript) ScriptForImage(image string) (string, error) {
+	ver, err := s.pins.ParseImage(image)
+	if err != nil {
+		return "", syserr.ServiceUnavailable("", "A runner install script cannot carry the runner image: "+err.Error())
+	}
+	return s.render(strings.TrimSpace(image), ver)
+}
+
+func (s *InstallScript) render(image, ver string) (string, error) {
+	if ver == "" {
+		return "", syserr.ServiceUnavailable("", "No qits-system-runner version is pinned, so there is no runner image to install")
+	}
 	reg := s.addresses.RegistryHost()
-	if !reRegistry.MatchString(reg) {
+	if !reRegistry.MatchString(reg) || !strings.HasPrefix(image, reg+"/") {
 		return "", syserr.ServiceUnavailable("", fmt.Sprintf("A runner install script cannot carry the registry host '%s'", reg))
 	}
 	if !reVersion.MatchString(ver) {
@@ -307,7 +355,7 @@ func (s *InstallScript) ScriptFor(ver string) (string, error) {
 	}
 	out := installScriptTemplate
 	repls := map[string]string{
-		"IMAGE":              reg + "/" + protocol.ImageRepository + ":" + ver,
+		"IMAGE":              image,
 		"ENV_PREFIX":         protocol.EnvPrefix,
 		"NAME_PREFIX":        protocol.NamePrefix,
 		"LABEL_ROOT":         protocol.LabelRoot,
