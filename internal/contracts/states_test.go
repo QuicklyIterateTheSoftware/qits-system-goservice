@@ -152,6 +152,8 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"target 00000000-0000-4000-8000-000000000001 has registration subject contract-registration-subject": p.aTargetWithLiveRegSubject,
 
 		"an unused work volume":     p.anUnusedWorkVolume,
+		"no such lease":             func() map[string]string { return p.nothingHeld("leaseId", gmLeaseID) },
+		"no such work volume":       func() map[string]string { return p.nothingHeld("workKey", tenantWorkspaces.workKey) },
 		"a queued workspace lease":  func() map[string]string { return p.tenantLease(tenantWorkspaces, "QUEUED") },
 		"a running workspace lease": func() map[string]string { return p.tenantLease(tenantWorkspaces, "RUNNING") },
 		"an unused workspace work volume": func() map[string]string { return p.tenantLease(tenantWorkspaces, "ENDED") },
@@ -448,6 +450,12 @@ func (p *providerStates) tenantLease(ten gmTenant, state string) map[string]stri
 		out["targetId"] = gmTargetID
 	}
 	return out
+}
+
+// nothingHeld is a signed-in tenant with no lease and no work volume.
+func (p *providerStates) nothingHeld(param, value string) map[string]string {
+	p.env.Idp.GrantBearer(tenantWorkspaces.bearer, tenantWorkspaces.client, "qits:system")
+	return map[string]string{"authorization": tenantWorkspaces.bearer, param: value}
 }
 
 func (p *providerStates) aTargetOfferingReleaseMemory(held bool) map[string]string {

@@ -74,12 +74,12 @@ func (s *Service) ListLeases(ctx context.Context, f LeaseFilter) ([]LeaseView, e
 
 func (s *Service) GetLease(ctx context.Context, id string) (store.Lease, error) {
 	if _, err := uuid.Parse(id); err != nil {
-		return store.Lease{}, syserr.NotFound("No lease " + id)
+		return store.Lease{}, syserr.LeaseNotFound(id)
 	}
 	l, err := s.q.GetLease(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return store.Lease{}, syserr.NotFound("No lease " + id)
+			return store.Lease{}, syserr.LeaseNotFound(id)
 		}
 		return store.Lease{}, err
 	}
@@ -384,7 +384,7 @@ func (s *Service) ResizeLease(ctx context.Context, id, ownerApp string, memoryMB
 		l, gerr := q.GetLeaseForUpdate(ctx, id)
 		if gerr != nil {
 			if errors.Is(gerr, pgx.ErrNoRows) {
-				return syserr.NotFound("No lease " + id)
+				return syserr.LeaseNotFound(id)
 			}
 			return gerr
 		}
@@ -485,7 +485,7 @@ func (s *Service) ReplaceLeaseSpec(ctx context.Context, id, ownerApp string, giv
 		l, gerr := q.GetLeaseForUpdate(ctx, id)
 		if gerr != nil {
 			if errors.Is(gerr, pgx.ErrNoRows) {
-				return syserr.NotFound("No lease " + id)
+				return syserr.LeaseNotFound(id)
 			}
 			return gerr
 		}
@@ -538,17 +538,17 @@ func (s *Service) EndLeaseByOperator(ctx context.Context, id string, op Operator
 	}
 	ended, before, err := s.endOneLease(ctx, id, true, &detail)
 	if err != nil {
-		outcome := "ERROR"
+		outcome, said := "ERROR", err.Error()
 		var se *syserr.Error
 		if errors.As(err, &se) {
 			if se.Status == 404 {
-				outcome = "NOT_FOUND"
+				outcome, said = "NOT_FOUND", se.Message
 			} else if se.Code != "" {
 				outcome = se.Code
 			}
 		}
 		lid := id
-		s.RecordAudit(ctx, op.Actor, op.Roles, nil, &lid, "LEASE_END", nil, args, outcome, err.Error())
+		s.RecordAudit(ctx, op.Actor, op.Roles, nil, &lid, "LEASE_END", nil, args, outcome, said)
 		return LeaseView{}, err
 	}
 	moved := ended.State != string(before)
@@ -571,7 +571,7 @@ func (s *Service) endOneLease(ctx context.Context, id string, byOperator bool, d
 		l, gerr := q.GetLeaseForUpdate(ctx, id)
 		if gerr != nil {
 			if errors.Is(gerr, pgx.ErrNoRows) {
-				return syserr.NotFound("No lease " + id)
+				return syserr.LeaseNotFound(id)
 			}
 			return gerr
 		}
@@ -627,17 +627,17 @@ func (s *Service) RefreshLeaseByOwner(ctx context.Context, id, ownerApp string) 
 func (s *Service) RefreshLeaseByOperator(ctx context.Context, id string, op Operator) (LeaseView, error) {
 	refreshed, err := s.refreshOneLease(ctx, id)
 	if err != nil {
-		outcome := "ERROR"
+		outcome, said := "ERROR", err.Error()
 		var se *syserr.Error
 		if errors.As(err, &se) {
 			if se.Status == 404 {
-				outcome = "NOT_FOUND"
+				outcome, said = "NOT_FOUND", se.Message
 			} else if se.Code != "" {
 				outcome = se.Code
 			}
 		}
 		lid := id
-		s.RecordAudit(ctx, op.Actor, op.Roles, nil, &lid, "LEASE_REFRESH", nil, nil, outcome, err.Error())
+		s.RecordAudit(ctx, op.Actor, op.Roles, nil, &lid, "LEASE_REFRESH", nil, nil, outcome, said)
 		return LeaseView{}, err
 	}
 	lid := refreshed.ID
@@ -651,7 +651,7 @@ func (s *Service) refreshOneLease(ctx context.Context, id string) (store.Lease, 
 		l, gerr := q.GetLeaseForUpdate(ctx, id)
 		if gerr != nil {
 			if errors.Is(gerr, pgx.ErrNoRows) {
-				return syserr.NotFound("No lease " + id)
+				return syserr.LeaseNotFound(id)
 			}
 			return gerr
 		}
@@ -912,7 +912,7 @@ func (s *Service) PurgeWorkVolume(ctx context.Context, ownerApp, workKey string,
 		})
 		if gerr != nil {
 			if errors.Is(gerr, pgx.ErrNoRows) {
-				return syserr.NotFound("No work volume " + workKey)
+				return syserr.WorkVolumeNotFound(workKey)
 			}
 			return gerr
 		}

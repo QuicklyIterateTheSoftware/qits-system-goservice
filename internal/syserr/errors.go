@@ -49,6 +49,8 @@ const (
 	ExecLogGone                 = "EXEC_LOG_GONE"
 	ExecRefused                 = "EXEC_REFUSED"
 	NoSuchExec                  = "NO_SUCH_EXEC"
+	NoSuchLease                 = "NO_SUCH_LEASE"
+	NoSuchWorkVolume            = "NO_SUCH_WORK_VOLUME"
 	TargetUnavailable           = "TARGET_UNAVAILABLE"
 	DockerUnavailable           = "DOCKER_UNAVAILABLE"
 	DockerFailed                = "DOCKER_FAILED"
@@ -106,6 +108,26 @@ func Forbidden(code, message string) *Error {
 
 func NotFound(message string) *Error {
 	return &Error{Status: http.StatusNotFound, Message: message}
+}
+
+// LeaseNotFound is the 404 that says the lease is not there (or not the caller's). Callers end what
+// they hold on its code, so a 404 for any other reason must not carry it (qits-4385).
+func LeaseNotFound(id string) *Error {
+	return New(http.StatusNotFound, NoSuchLease, "No lease "+id)
+}
+
+// WorkVolumeNotFound is the 404 that says the owner has no such work volume.
+func WorkVolumeNotFound(workKey string) *Error {
+	return New(http.StatusNotFound, NoSuchWorkVolume, "No work volume "+workKey)
+}
+
+// MessageOf is an error's message without its code.
+func MessageOf(err error) string {
+	var se *Error
+	if errors.As(err, &se) {
+		return se.Message
+	}
+	return err.Error()
 }
 
 func Conflict(code, message string) *Error {

@@ -4533,6 +4533,53 @@
       ]
     },
     {
+      "name": "no such lease",
+      "slug": "no-such-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-workspaces",
+        "leaseId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 404,
+          "file": "no-such-lease/endLease.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [
+              "$.message"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 404,
+          "file": "no-such-lease/getLease.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [
+              "$.message"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "no such swarm config",
       "slug": "no-such-swarm-config",
       "params": {
@@ -4609,6 +4656,35 @@
             "ids": [],
             "instants": [],
             "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "no such work volume",
+      "slug": "no-such-work-volume",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-workspaces",
+        "workKey": "ws-17"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "purgeWorkVolume",
+          "method": "DELETE",
+          "path": "/system/api/work-volumes/{workKey}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 404,
+          "file": "no-such-work-volume/purgeWorkVolume.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [
+              "$.message"
+            ],
             "listFilteredTo": null
           }
         }

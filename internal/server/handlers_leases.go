@@ -72,7 +72,7 @@ func (s *Server) handleGetLease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !isOperator(r) && !s.hasAnyRole(r, []string{roleAgent}) && v.OwnerApp != s.ownerApp(r) {
-		syserr.WriteError(w, syserr.NotFound("No lease "+r.PathValue("id")))
+		syserr.WriteError(w, syserr.LeaseNotFound(r.PathValue("id")))
 		return
 	}
 	syserr.WriteJSON(w, http.StatusOK, v)
@@ -383,7 +383,7 @@ func (s *Server) handleLeaseLogs(w http.ResponseWriter, r *http.Request) {
 
 	l, err := s.deps.Targets.GetLease(r.Context(), leaseID)
 	if err != nil {
-		s.deps.Targets.RecordAudit(r.Context(), op.Actor, op.Roles, nil, &leaseID, "DOCKER_LOGS", nil, nil, "NOT_FOUND", err.Error())
+		s.deps.Targets.RecordAudit(r.Context(), op.Actor, op.Roles, nil, &leaseID, "DOCKER_LOGS", nil, nil, "NOT_FOUND", syserr.MessageOf(err))
 		syserr.WriteError(w, err)
 		return
 	}
@@ -410,11 +410,11 @@ func (s *Server) handleLeaseLogPage(w http.ResponseWriter, r *http.Request) {
 	leaseID := r.PathValue("id")
 	l, err := s.deps.Targets.GetLease(r.Context(), leaseID)
 	if err != nil {
-		syserr.WriteError(w, syserr.New(http.StatusNotFound, "NO_SUCH_LEASE", "No lease "+leaseID))
+		syserr.WriteError(w, syserr.LeaseNotFound(leaseID))
 		return
 	}
 	if !isOperator(r) && l.OwnerApp != s.ownerApp(r) {
-		syserr.WriteError(w, syserr.New(http.StatusNotFound, "NO_SUCH_LEASE", "No lease "+leaseID))
+		syserr.WriteError(w, syserr.LeaseNotFound(leaseID))
 		return
 	}
 	st, _ := targets.ParseSlotType(l.SlotType)

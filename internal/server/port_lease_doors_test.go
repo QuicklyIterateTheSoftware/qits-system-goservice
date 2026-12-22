@@ -3,9 +3,12 @@ package server_test
 import (
 	"fmt"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
@@ -189,6 +192,46 @@ func TestPortLeaseDoorsTenantLifecycle(t *testing.T) {
 			t.Errorf("operator end of no lease = %d, want 404", st)
 		}
 	})
+}
+
+// A 404 that says the lease or the work volume is not there has a code beside its message (qits-4385):
+// any other 404, such as a proxy's or a wrong path's, has none.
+func TestAMissingLeaseOrWorkVolumeIsNamedByItsCode(t *testing.T) {
+	s := connectedLab(t)
+	rel := "Bearer " + s.env.Idp.MintSub(t, "dev-qits-release", "qits:system")
+	desk := "Bearer " + s.env.Idp.MintSub(t, "dev-qits-projects-goservice", "qits:system")
+	workspaceLease := s.runningOnLab("run-named")
+	id := ids.New().String()
+
+	for name, tc := range map[string]struct{ bearer, method, path, code, message string }{
+		"read":                   {rel, "GET", "leases/" + id, "NO_SUCH_LEASE", "No lease " + id},
+		"read, no id":            {rel, "GET", "leases/nonsense", "NO_SUCH_LEASE", "No lease nonsense"},
+		"read, another owner's":  {desk, "GET", "leases/" + workspaceLease, "NO_SUCH_LEASE", "No lease " + workspaceLease},
+		"end by an owner":        {rel, "DELETE", "leases/" + id, "NO_SUCH_LEASE", "No lease " + id},
+		"end by an operator":     {s.alice, "DELETE", "leases/" + id, "NO_SUCH_LEASE", "No lease " + id},
+		"refresh by an operator": {s.alice, "POST", "leases/" + id + "/refresh", "NO_SUCH_LEASE", "No lease " + id},
+		"purge by an owner":      {rel, "DELETE", "work-volumes/rel-none", "NO_SUCH_WORK_VOLUME", "No work volume rel-none"},
+		"purge by an operator":   {s.alice, "DELETE", "work-volumes/qits-release/rel-none", "NO_SUCH_WORK_VOLUME", "No work volume rel-none"},
+	} {
+		st, obj, _ := s.call(tc.bearer, tc.method, "/system/api/"+tc.path, "")
+		if want := map[string]any{"code": tc.code, "message": tc.message}; st != 404 || !reflect.DeepEqual(obj, want) {
+			t.Errorf("%s = %d %v, want 404 %v", name, st, obj, want)
+		}
+	}
+
+	// The audit's detail stays the sentence alone.
+	if st, _, _ := s.call(s.alice, "GET", "/system/api/leases/"+id+"/logs", ""); st != 404 {
+		t.Errorf("logs of no lease = %d, want 404", st)
+	}
+	var details []string
+	rows, err := s.env.Pool.Query(t.Context(), `select operation || ' ' || outcome || ' ' || detail from target_audit where lease_id = $1 order by operation`, id)
+	if err == nil {
+		details, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	}
+	want := []string{"DOCKER_LOGS NOT_FOUND No lease " + id, "LEASE_END NOT_FOUND No lease " + id, "LEASE_REFRESH NOT_FOUND No lease " + id}
+	if err != nil || !reflect.DeepEqual(details, want) {
+		t.Errorf("audit = %q (%v), want %q", details, err, want)
+	}
 }
 
 func TestPortLeaseExecDoors(t *testing.T) {
