@@ -114,7 +114,11 @@ func TestLeaseAStartTheRunnerRefusesLeavesAFailedCommandAndGivesItsKeyUp(t *test
 		return &protocol.ExecResult{Status: "REFUSED", Detail: leasePtr("no such user")}
 	})
 	_, _, err = r.svc.StartLeaseExec(r.ctx, f.lease, leaseRelease, false, targets.StartExecInput{Argv: []string{"true"}})
-	leaseWant(t, err, 502, syserr.ExecFailed)
+	// The openapi's 409 with the runner's own words, by which qits-release waits (qits-4386).
+	leaseWant(t, err, 409, syserr.ExecRefused)
+	if !strings.Contains(err.Error(), "no such user") {
+		t.Fatalf("the refusal does not say why: %v", err)
+	}
 	f.s.answer(func(map[string]any) *protocol.ExecResult { return &protocol.ExecResult{Status: "FAILED"} })
 	_, _, err = r.svc.StartLeaseExec(r.ctx, f.lease, leaseRelease, false, targets.StartExecInput{Argv: []string{"true"}})
 	leaseWant(t, err, 502, syserr.ExecFailed)

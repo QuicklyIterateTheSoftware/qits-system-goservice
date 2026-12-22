@@ -1401,6 +1401,11 @@ func (s *Service) StartLeaseExec(ctx context.Context, leaseID, ownerApp string, 
 		if rerr != nil {
 			return LeaseExecView{}, false, rerr
 		}
+		if res.Status == "REFUSED" {
+			// The runner will not start it now and says why, for example that its node mirror is not
+			// routed yet: the caller waits and asks again (qits-4386). Any other answer is a failure.
+			return LeaseExecView{}, false, syserr.Conflict(syserr.ExecRefused, det)
+		}
 		return LeaseExecView{}, false, syserr.BadGateway(syserr.ExecFailed, det)
 	}
 	startedAt := time.Now().UTC()
