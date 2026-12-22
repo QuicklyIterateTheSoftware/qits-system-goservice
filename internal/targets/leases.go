@@ -710,8 +710,7 @@ func (s *Service) ReprioritizeLease(ctx context.Context, id, ownerApp string, pr
 			}
 			moved = true
 		} else if int(l.Priority) != *priority {
-			l.Priority = int32(*priority)
-			if _, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr != nil {
+			if uerr := q.SetLeasePriority(ctx, store.SetLeasePriorityParams{ID: l.ID, Priority: int32(*priority)}); uerr != nil {
 				return uerr
 			}
 			moved = true

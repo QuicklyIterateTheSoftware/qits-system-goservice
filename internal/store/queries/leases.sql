@@ -145,35 +145,36 @@ where target_id is not null
   and (role is null or role <> 'PREPARER')
 group by target_id;
 
+-- UpdateLease leaves the priority alone: callers write a row they read earlier, and would
+-- undo a new priority that came in between (qits-4740).
 -- name: UpdateLease :one
 update lease set
     target_id = $2,
     avoid_target_id = $3,
-    priority = $4,
-    state = $5,
-    spec = $6,
-    spec_hash = $7,
-    exit_code = $8,
-    detail = $9,
-    granted_at = $10,
-    started_at = $11,
-    ended_at = $12,
-    ending_since = $13,
-    ending_nudged_at = $14,
-    oom_kills = $15,
-    oom_events = $16,
-    memory_peak_bytes = $17,
-    oom_killed = $18,
-    resolvers = $19,
-    resolvers_stale = $20,
-    generation = $21,
-    release_memory = $22,
-    release_memory_requested = $23,
-    release_memory_requested_at = $24,
-    memory_limit_bytes = $25,
-    digest = $26,
-    memory_generation = greatest(memory_generation, $27),
-    memory_limit_generation = $28
+    state = $4,
+    spec = $5,
+    spec_hash = $6,
+    exit_code = $7,
+    detail = $8,
+    granted_at = $9,
+    started_at = $10,
+    ended_at = $11,
+    ending_since = $12,
+    ending_nudged_at = $13,
+    oom_kills = $14,
+    oom_events = $15,
+    memory_peak_bytes = $16,
+    oom_killed = $17,
+    resolvers = $18,
+    resolvers_stale = $19,
+    generation = $20,
+    release_memory = $21,
+    release_memory_requested = $22,
+    release_memory_requested_at = $23,
+    memory_limit_bytes = $24,
+    digest = $25,
+    memory_generation = greatest(memory_generation, $26),
+    memory_limit_generation = $27
 where id = $1
 returning *;
 
@@ -186,6 +187,9 @@ where id = $1
       ($2::timestamptz is null and ending_nudged_at is null)
       or ($2::timestamptz is not null and ending_nudged_at = $2)
   );
+
+-- name: SetLeasePriority :exec
+update lease set priority = $2 where id = $1;
 
 -- name: UpdateRequestLeasesPriority :exec
 update lease

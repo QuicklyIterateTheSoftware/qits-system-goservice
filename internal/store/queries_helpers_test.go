@@ -181,7 +181,7 @@ func mkLease(t *testing.T, ctx context.Context, q *store.Queries, o leaseOpts) s
 // updateParams copies a lease into the full UpdateLease parameter set.
 func updateParams(l store.Lease) store.UpdateLeaseParams {
 	return store.UpdateLeaseParams{
-		ID: l.ID, TargetID: l.TargetID, AvoidTargetID: l.AvoidTargetID, Priority: l.Priority,
+		ID: l.ID, TargetID: l.TargetID, AvoidTargetID: l.AvoidTargetID,
 		State: l.State, Spec: l.Spec, SpecHash: l.SpecHash, ExitCode: l.ExitCode, Detail: l.Detail,
 		GrantedAt: l.GrantedAt, StartedAt: l.StartedAt, EndedAt: l.EndedAt, EndingSince: l.EndingSince,
 		EndingNudgedAt: l.EndingNudgedAt, OomKills: l.OomKills, OomEvents: l.OomEvents,

@@ -56,7 +56,6 @@ func TestQueriesLeaseCreateGetUpdate(t *testing.T) {
 
 	upd := update(t, ctx, q, l, func(p *store.UpdateLeaseParams) {
 		p.TargetID, p.AvoidTargetID = nil, nil
-		p.Priority = 9
 		p.State = "FAILED"
 		p.Spec = []byte(`{"image":"y"}`)
 		p.SpecHash = ptr("h2")
@@ -80,7 +79,7 @@ func TestQueriesLeaseCreateGetUpdate(t *testing.T) {
 	isNil(t, "target cleared", upd.TargetID)
 	isNil(t, "avoid cleared", upd.AvoidTargetID)
 	eq(t, "state", upd.State, "FAILED")
-	eq(t, "priority", upd.Priority, int32(9))
+	eq(t, "priority", upd.Priority, int32(7))
 	jsonEq(t, upd.Spec, `{"image":"y"}`)
 	ptrEq(t, "exit", upd.ExitCode, 2)
 	ptrEq(t, "detail", upd.Detail, "boom")
@@ -117,7 +116,7 @@ func TestQueriesLeaseTransaction(t *testing.T) {
 	l := mkLease(t, ctx, q, leaseOpts{})
 	bump := func(l store.Lease) store.UpdateLeaseParams {
 		p := updateParams(l)
-		p.Priority = 42
+		p.Generation = 42
 		return p
 	}
 
@@ -131,11 +130,11 @@ func TestQueriesLeaseTransaction(t *testing.T) {
 	must(t, err)
 	outside, err := q.GetLease(ctx, l.ID)
 	must(t, err)
-	eq(t, "invisible before commit", outside.Priority, int32(0))
+	eq(t, "invisible before commit", outside.Generation, l.Generation)
 	must(t, tx.Rollback(ctx))
 	outside, err = q.GetLease(ctx, l.ID)
 	must(t, err)
-	eq(t, "rolled back", outside.Priority, int32(0))
+	eq(t, "rolled back", outside.Generation, l.Generation)
 
 	tx, err = pool.Begin(ctx)
 	must(t, err)
@@ -144,7 +143,7 @@ func TestQueriesLeaseTransaction(t *testing.T) {
 	must(t, tx.Commit(ctx))
 	outside, err = q.GetLease(ctx, l.ID)
 	must(t, err)
-	eq(t, "committed", outside.Priority, int32(42))
+	eq(t, "committed", outside.Generation, 42)
 
 	_, err = q.GetLeaseForUpdate(ctx, newID())
 	mustNoRows(t, err)
@@ -348,6 +347,15 @@ func TestQueriesLeaseMutations(t *testing.T) {
 		other, err := q.GetLease(ctx, f.preparer.ID)
 		must(t, err)
 		eq(t, "others untouched", other.Priority, int32(0))
+
+		// qits-4740: a caller that read the row before the new priority does not undo it.
+		stale := f.running
+		eq(t, "read before", stale.Priority, int32(0))
+		eq(t, "kept", update(t, ctx, q, stale, func(*store.UpdateLeaseParams) {}).Priority, int32(77))
+		must(t, q.SetLeasePriority(ctx, store.SetLeasePriorityParams{ID: stale.ID, Priority: 5}))
+		got, err = q.GetLease(ctx, stale.ID)
+		must(t, err)
+		eq(t, "one lease", got.Priority, int32(5))
 	})
 
 	t.Run("delete ended batch", func(t *testing.T) {

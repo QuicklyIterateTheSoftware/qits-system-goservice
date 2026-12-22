@@ -1270,7 +1270,6 @@ func leaseToUpdateParams(l store.Lease) store.UpdateLeaseParams {
 		ID:                       l.ID,
 		TargetID:                 l.TargetID,
 		AvoidTargetID:            l.AvoidTargetID,
-		Priority:                 l.Priority,
 		State:                    l.State,
 		Spec:                     l.Spec,
 		SpecHash:                 l.SpecHash,

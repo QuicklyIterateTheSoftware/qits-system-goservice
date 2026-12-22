@@ -29,6 +29,8 @@ func (s *maintenanceSuite) releaseOnLab(workKey string) string {
 
 func TestPortLeaseDoorsTenantLifecycle(t *testing.T) {
 	s := connectedLab(t)
+	// The lab takes no desk and no workspace lease, so the asked ones stay QUEUED (qits-4740).
+	s.sql(`update target set max_desk = 0, max_workspace = 0 where id = $1`, s.lab)
 	ws := mtWorkspaceBearer
 	desk := "Bearer " + s.env.Idp.MintSub(t, "dev-qits-projects-goservice", "qits:system")
 	agent := "Bearer " + s.env.Idp.MintSub(t, "dyn-agent", "qits:agent")

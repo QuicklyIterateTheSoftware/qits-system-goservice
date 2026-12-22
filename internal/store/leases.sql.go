@@ -1393,35 +1393,48 @@ func (q *Queries) RunningLeaseCountsExcludingPreparer(ctx context.Context) ([]Ru
 	return items, nil
 }
 
+const setLeasePriority = `-- name: SetLeasePriority :exec
+update lease set priority = $2 where id = $1
+`
+
+type SetLeasePriorityParams struct {
+	ID       string
+	Priority int32
+}
+
+func (q *Queries) SetLeasePriority(ctx context.Context, arg SetLeasePriorityParams) error {
+	_, err := q.db.Exec(ctx, setLeasePriority, arg.ID, arg.Priority)
+	return err
+}
+
 const updateLease = `-- name: UpdateLease :one
 update lease set
     target_id = $2,
     avoid_target_id = $3,
-    priority = $4,
-    state = $5,
-    spec = $6,
-    spec_hash = $7,
-    exit_code = $8,
-    detail = $9,
-    granted_at = $10,
-    started_at = $11,
-    ended_at = $12,
-    ending_since = $13,
-    ending_nudged_at = $14,
-    oom_kills = $15,
-    oom_events = $16,
-    memory_peak_bytes = $17,
-    oom_killed = $18,
-    resolvers = $19,
-    resolvers_stale = $20,
-    generation = $21,
-    release_memory = $22,
-    release_memory_requested = $23,
-    release_memory_requested_at = $24,
-    memory_limit_bytes = $25,
-    digest = $26,
-    memory_generation = greatest(memory_generation, $27),
-    memory_limit_generation = $28
+    state = $4,
+    spec = $5,
+    spec_hash = $6,
+    exit_code = $7,
+    detail = $8,
+    granted_at = $9,
+    started_at = $10,
+    ended_at = $11,
+    ending_since = $12,
+    ending_nudged_at = $13,
+    oom_kills = $14,
+    oom_events = $15,
+    memory_peak_bytes = $16,
+    oom_killed = $17,
+    resolvers = $18,
+    resolvers_stale = $19,
+    generation = $20,
+    release_memory = $21,
+    release_memory_requested = $22,
+    release_memory_requested_at = $23,
+    memory_limit_bytes = $24,
+    digest = $25,
+    memory_generation = greatest(memory_generation, $26),
+    memory_limit_generation = $27
 where id = $1
 returning id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest, memory_generation, memory_limit_generation
 `
@@ -1430,7 +1443,6 @@ type UpdateLeaseParams struct {
 	ID                       string
 	TargetID                 *string
 	AvoidTargetID            *string
-	Priority                 int32
 	State                    string
 	Spec                     []byte
 	SpecHash                 *string
@@ -1457,12 +1469,13 @@ type UpdateLeaseParams struct {
 	MemoryLimitGeneration    *int64
 }
 
+// UpdateLease leaves the priority alone: callers write a row they read earlier, and would
+// undo a new priority that came in between (qits-4740).
 func (q *Queries) UpdateLease(ctx context.Context, arg UpdateLeaseParams) (Lease, error) {
 	row := q.db.QueryRow(ctx, updateLease,
 		arg.ID,
 		arg.TargetID,
 		arg.AvoidTargetID,
-		arg.Priority,
 		arg.State,
 		arg.Spec,
 		arg.SpecHash,
