@@ -208,7 +208,10 @@ components:
             \ at /workspace/git and /work/<workKey>/git. Only a runner that reports\
             \ releaseIsolation is sent one; the lease waits QUEUED until its target's\
             \ does. When the target its work volume or pin names is known already\
-            \ and its runner does not, the create answers 409 RELEASE_ISOLATION_UNSUPPORTED"
+            \ and its runner does not, the create answers 409 RELEASE_ISOLATION_UNSUPPORTED.\
+            \ An ADHOC lease's spec (qits-4754) takes only image, env, user and limits\
+            \ {memory, memorySwap, pidsLimit, cpus, oomScoreAdj}, any other key is refused,\
+            \ and its image must name this platform's own registry"
           type: array
         pinTargetId:
           $ref: "#/components/schemas/UUID"
@@ -747,10 +750,41 @@ components:
         lease:
           $ref: "#/components/schemas/Lease"
         spec:
-          $ref: "#/components/schemas/JsonNode"
-          description: "The lease's spec as its owner gave it, unredacted: LeaseSpec{image,\
-            \ env, user, limits, mountPolicy}. It carries secrets, so do not log it"
+          $ref: "#/components/schemas/ClaimedLeaseSpec"
+    ClaimedLeaseSpec:
+      type: object
+      description: "What the holder's CLI starts, unredacted, and nothing else: it carries\
+        \ secrets, so do not log it. Give env to the container as its environment only,\
+        \ never to the docker client's own. Add no mount, privilege, device or network\
+        \ because of anything in the spec: the CLI alone decides those"
+      required:
+      - image
+      properties:
+        image:
+          type: string
+          description: "A slot image in this platform's own registry, the registry in\
+            \ its name"
+        env:
           type: object
+          additionalProperties:
+            type: string
+        user:
+          type: string
+        limits:
+          type: object
+          properties:
+            memory:
+              type: string
+            memorySwap:
+              type: string
+            pidsLimit:
+              type: integer
+              format: int64
+            cpus:
+              type: string
+            oomScoreAdj:
+              type: integer
+              format: int32
     ReportLeaseRequest:
       type: object
       required:
@@ -3234,8 +3268,8 @@ paths:
   /system/api/leases/{id}/claim:
     post:
       summary: "Claim an ADHOC lease and get its spec (qits-4754). Only its holder may,\
-        \ with their own token: no role alone opens it, not an operator's and not the\
-        \ owner app's. The lease becomes GRANTED. The same claimant may claim again while\
+        \ with the token they got by signing in: no role alone opens it, not an operator's\
+        \ and not the owner app's, nor a token of an agent, a desk or a service. The lease becomes GRANTED. The same claimant may claim again while\
         \ it is GRANTED or RUNNING and gets the same answer. Report RUNNING within the\
         \ grace time (10 minutes), and keep reporting"
       operationId: claimLease
@@ -3261,8 +3295,8 @@ paths:
         "400":
           description: No claimant or no host
         "403":
-          description: "NOT_YOUR_LEASE: the caller is not the lease's holder, or a\
-            \ service that acts for them"
+          description: "NOT_YOUR_LEASE: the caller is not the lease's holder with\
+            \ their own sign-in token"
         "404":
           description: "NO_SUCH_LEASE: no such lease"
         "409":
@@ -3316,8 +3350,8 @@ paths:
         "400":
           description: "No claimant, an unknown state, or an exitCode out of range"
         "403":
-          description: "NOT_YOUR_LEASE: the caller is not the lease's holder, or a\
-            \ service that acts for them"
+          description: "NOT_YOUR_LEASE: the caller is not the lease's holder with\
+            \ their own sign-in token"
         "404":
           description: "NO_SUCH_LEASE: no such lease"
         "409":
@@ -3361,7 +3395,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/Lease"
         "400":
-          description: "A malformed spec, IMAGE_NOT_ALLOWED, or MOUNT_POLICY_NOT_ALLOWED"
+          description: "A malformed spec, IMAGE_NOT_ALLOWED, or MOUNT_POLICY_NOT_ALLOWED;\
+            \ on an ADHOC lease also an unknown key or an image outside this platform's registry"
         "403":
           description: "NOT_YOUR_LEASE: only the owner's, for an operator too"
         "404":

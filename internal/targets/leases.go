@@ -198,6 +198,11 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 	if err != nil {
 		return LeaseView{}, err
 	}
+	if st == SlotAdhoc {
+		if specMap, err = adhocSpec(specMap, s.addresses.RegistryHost(), s.cfg.Targets.SlotImages); err != nil {
+			return LeaseView{}, err
+		}
+	}
 	specMap = s.applyReleaseLimit(withRequires(specMap, requires), st, releaseMem)
 	canonSpec, err := CanonicalJSON(specMap)
 	if err != nil {
@@ -475,6 +480,11 @@ func (s *Service) ReplaceLeaseSpec(ctx context.Context, id, ownerApp string, giv
 	specMap, _, _, err := ValidateSpec(given, st, s.cfg.Targets.SlotImages)
 	if err != nil {
 		return LeaseView{}, err
+	}
+	if st == SlotAdhoc {
+		if specMap, err = adhocSpec(specMap, s.addresses.RegistryHost(), s.cfg.Targets.SlotImages); err != nil {
+			return LeaseView{}, err
+		}
 	}
 	// qits-4171: requires is the lease's, not its spec's; a new spec keeps it.
 	specMap = s.applyReleaseLimit(withRequires(specMap, RequiresOf(current.Spec)), st, current.ReleaseMemory)

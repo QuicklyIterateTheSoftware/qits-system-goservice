@@ -189,12 +189,8 @@ func TestAdhocClaim(t *testing.T) {
 	if first.Lease.State != "GRANTED" || first.Lease.GrantedAt == nil || *first.Lease.Host != "laptop" || first.Lease.Spec != nil {
 		t.Fatalf("claimed = %+v", first.Lease)
 	}
-	var spec struct {
-		Image string
-		Env   map[string]string
-	}
-	if err := json.Unmarshal(first.Spec, &spec); err != nil || spec.Image != adhocImage || spec.Env["QITS_TOKEN"] != adhocToken {
-		t.Fatalf("spec = %s (%v)", first.Spec, err)
+	if first.Spec.Image != adhocImage || first.Spec.Env["QITS_TOKEN"] != adhocToken {
+		t.Fatalf("spec = %+v", first.Spec)
 	}
 	again := r.claim(id)
 	a, _ := json.Marshal(first)
@@ -416,7 +412,7 @@ func TestAdhocRefusesWhatNeedsARunner(t *testing.T) {
 	if _, err := r.svc.ReplaceLeaseSpec(r.ctx, id, adhocOwner, spec); err != nil {
 		t.Fatalf("a new spec before the claim: %v", err)
 	}
-	if got := r.claim(id); !strings.Contains(string(got.Spec), "renewed") {
+	if got := r.claim(id); got.Spec.Env["QITS_TOKEN"] != "renewed" {
 		t.Errorf("the claim answers the old spec")
 	}
 	r.report(id, "RUNNING")

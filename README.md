@@ -81,7 +81,11 @@ slot, maximum, capacity or waiting number counts it.
   a limit.
 - The holder's CLI claims it: `POST /system/api/leases/{id}/claim` with its installation's id
   (`claimant`) and the machine's name (`host`). The answer has the lease and its spec. That spec has
-  secrets, so no other answer, event or log shows it. Only the holder's own token opens a claim.
+  secrets, so no other answer, event or log shows it. Only the token the holder got by signing in
+  opens a claim (`credential_type: cli`); one of an agent, a desk, a service or an exchange does not.
+- No runner's slot policy checks what a person's Docker starts, so the spec takes only `image`, `env`,
+  `user` and `limits`, and the image must be a slot image in this platform's own registry. The CLI
+  gives `env` to the container only, and adds no mount, privilege or network because of the spec.
 - The CLI reports: `POST /system/api/leases/{id}/report` with RUNNING, again and again, then EXITED,
   FAILED or ENDED. The lease's states and `TargetLeaseChanged` events are those of any lease.
 - Without a report for `QITS_SYSTEM_LEASES_ADHOC_REPORT_GRACE` (default `10m`) a claimed lease ends.

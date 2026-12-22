@@ -175,19 +175,20 @@ func (s *Server) handleRefreshLease(w http.ResponseWriter, r *http.Request) {
 
 // --- ADHOC leases (qits-4754) ---
 
-// holderSubject is the person who calls: the subject of their own token. It is empty for a service,
-// whatever it says of itself, and for a token that someone else got by exchange to act for the
-// person: the answer to a claim is for the person alone.
+// personCredential is the credential_type qits-idp puts in the token of a person who signed in, from
+// the CLI, a browser or the app. Nobody can ask for that claim: agents, desks and services get tokens
+// without it. A person's git credential has "workstation".
+const personCredential = "cli"
+
+// holderSubject is the person who calls: the subject of the token they got by signing in. It is empty
+// for every other caller, whatever subject their token names: an agent or a desk (context_kind), a
+// token exchanged to act for the person (act), a service, or a caller without a token.
 func holderSubject(r *http.Request) string {
-	for _, role := range callerRoles(r) {
-		if role == roleSystem {
-			return ""
-		}
-	}
-	if claims := auth.ClaimsFrom(r.Context()); claims != nil && len(claims.Act) > 0 {
+	c := auth.ClaimsFrom(r.Context())
+	if c == nil || c.CredentialType != personCredential || c.ContextKind != "" || len(c.Act) > 0 || c.HasRole(roleSystem) {
 		return ""
 	}
-	return callerSubject(r)
+	return strings.TrimSpace(c.Subject)
 }
 
 func (s *Server) handleClaimLease(w http.ResponseWriter, r *http.Request) {

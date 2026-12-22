@@ -11,11 +11,11 @@ import (
 func TestAdhocLeaseOverHTTP(t *testing.T) {
 	s := connectedLab(t)
 	const leases = "/system/api/leases"
-	holder := "Bearer " + s.env.Idp.MintSub(t, "bob-id", "qits:admin")
+	holder := "Bearer " + s.env.Idp.MintPerson(t, "bob-id", "qits:admin")
 	body := `{"slotType":"ADHOC","ownerRef":"17","workKey":"ws-17","holder":"bob-id",
 		"spec":{"image":"` + mtWorkspaceImage + `","env":{"QITS_TOKEN":"qits_tok_x"}}}`
 
-	if st, _, _ := s.call("Bearer "+s.env.Idp.MintSub(t, "bob-id", "qits:agent"), "POST", leases, body); st != http.StatusForbidden {
+	if st, _, _ := s.call("Bearer "+s.env.Idp.MintPerson(t, "bob-id", "qits:agent"), "POST", leases, body); st != http.StatusForbidden {
 		t.Errorf("a holder without a lease owner's role creates one: %d", st)
 	}
 	st, v, _ := s.call(mtWorkspaceBearer, "POST", leases, body)
@@ -26,14 +26,25 @@ func TestAdhocLeaseOverHTTP(t *testing.T) {
 	claim := `{"claimant":"cli-1","host":"laptop"}`
 	report := `{"claimant":"cli-1","state":"RUNNING"}`
 
+	as := func(claims map[string]any, roles ...string) string {
+		return "Bearer " + s.env.Idp.MintWith(t, "bob-id", claims, roles...)
+	}
 	for name, c := range map[string]struct {
 		bearer string
 		status int
 	}{
-		"the owner app":            {mtWorkspaceBearer, 403},
-		"an operator":              {s.alice, 403},
-		"the holder's git token":   {"Bearer " + s.env.Idp.MintSub(t, "bob-id", "qits:git:external"), 403},
-		"a service with their sub": {"Bearer " + s.env.Idp.MintSub(t, "bob-id", "qits:system", "qits:admin"), 403},
+		"the owner app": {mtWorkspaceBearer, 403},
+		"an operator":   {"Bearer " + s.env.Idp.MintPerson(t, "alice", "qits:admin"), 403},
+		// Each of these names the holder's own sub.
+		"the holder's git token":  {as(map[string]any{"credential_type": "workstation"}, "qits:git:external"), 403},
+		"a git token with a role": {as(map[string]any{"credential_type": "workstation"}, "qits:admin"), 403},
+		"a service":               {as(nil, "qits:system", "qits:admin"), 403},
+		"a service as a person":   {as(map[string]any{"credential_type": "cli"}, "qits:system", "qits:admin"), 403},
+		"a client":                {as(nil, "qits:admin"), 403},
+		"an agent":                {as(map[string]any{"context_kind": "workspace"}, "qits:agent"), 403},
+		"a desk session":          {as(map[string]any{"context_kind": "desk"}, "qits:desk", "qits:desk-admin"), 403},
+		"a desk as a person":      {as(map[string]any{"context_kind": "desk", "credential_type": "cli"}, "qits:desk-admin"), 403},
+		"an exchanged token":      {as(map[string]any{"credential_type": "cli", "act": map[string]string{"sub": "dev-qits-workspaces"}}, "qits:admin"), 403},
 	} {
 		if st, v, _ := s.call(c.bearer, "POST", lease+"/claim", claim); st != c.status || v["spec"] != nil {
 			t.Errorf("%s claims: %d %v", name, st, v)

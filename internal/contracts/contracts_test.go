@@ -148,7 +148,7 @@ func TestRoles(t *testing.T) {
 			}
 			// qits-4754: whatever their role, the holder of an ADHOC lease is one person.
 			if stateBearer == gmHolderBearer {
-				subject = gmHolder
+				return "Bearer " + env.Idp.MintPerson(t, gmHolder, roles...)
 			}
 			return "Bearer " + env.Idp.MintSub(t, subject, roles...)
 		},

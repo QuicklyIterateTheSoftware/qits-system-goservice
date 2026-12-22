@@ -2,7 +2,6 @@ package targets
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -48,8 +47,8 @@ type ReportInput struct {
 // ClaimedLeaseView answers a claim. Spec is the only place the unredacted spec leaves this service
 // over REST: the holder's CLI starts the container from it.
 type ClaimedLeaseView struct {
-	Lease LeaseView       `json:"lease"`
-	Spec  json.RawMessage `json:"spec"`
+	Lease LeaseView `json:"lease"`
+	Spec  AdhocSpec `json:"spec"`
 }
 
 func isAdhoc(l store.Lease) bool { return l.SlotType == string(SlotAdhoc) }
@@ -132,6 +131,7 @@ func (s *Service) ClaimLease(ctx context.Context, id, holder string, in ClaimInp
 		return ClaimedLeaseView{}, syserr.BadRequest(fmt.Sprintf("A claim needs a claimant and a host, each at most %d characters", adhocNameMax))
 	}
 	var claimed store.Lease
+	var spec AdhocSpec
 	var changed bool
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		l, err := adhocForHolder(ctx, q, id, holder)
@@ -148,6 +148,9 @@ func (s *Service) ClaimLease(ctx context.Context, id, holder string, in ClaimInp
 		default:
 			return syserr.Conflict(syserr.LeaseNotRunning, fmt.Sprintf("Lease %s is %s; it is not started again", id, l.State))
 		}
+		if spec, err = readAdhocSpec(l.Spec); err != nil {
+			return fmt.Errorf("the spec of lease %s: %w", id, err)
+		}
 		changed = l.State == string(LeaseQueued) || strOrEmpty(l.Host) != in.Host
 		claimed, err = q.ClaimAdhocLease(ctx, store.ClaimAdhocLeaseParams{
 			ID: id, Claimant: in.Claimant, Host: in.Host, At: time.Now().UTC(),
@@ -161,7 +164,7 @@ func (s *Service) ClaimLease(ctx context.Context, id, holder string, in ClaimInp
 		s.log.Info("an ADHOC lease is claimed", "leaseId", id, "host", in.Host)
 		s.publishLeaseChanged(ctx, claimed)
 	}
-	return ClaimedLeaseView{Lease: s.leaseView(ctx, claimed), Spec: json.RawMessage(claimed.Spec)}, nil
+	return ClaimedLeaseView{Lease: s.leaseView(ctx, claimed), Spec: spec}, nil
 }
 
 // ReportLease takes what the holder's CLI says of its container, with the states a runner reports.

@@ -491,7 +491,7 @@ func (p *providerStates) adhocLease(state, claimant string, byHolder bool) map[s
 	}
 	out := map[string]string{"authorization": gmHolderBearer, "leaseId": gmLeaseID}
 	if byHolder {
-		p.env.Idp.GrantBearer(gmHolderBearer, gmHolder, "qits:admin")
+		p.env.Idp.GrantPerson(gmHolderBearer, gmHolder, "qits:admin")
 		return out
 	}
 	p.env.Idp.GrantBearer(tenantWorkspaces.bearer, tenantWorkspaces.client, "qits:system")
