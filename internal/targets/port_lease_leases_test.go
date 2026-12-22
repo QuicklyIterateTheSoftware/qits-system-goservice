@@ -633,6 +633,14 @@ func TestLeaseOnePreparerStandsOnEachTargetThatOffersReleaseMemory(t *testing.T)
 		t.Fatalf("live preparers after lab-2 stopped offering = %+v, want lab's alone", v3.Leases)
 	}
 
+	// Its target deleted, a preparer ends too (qits-4725), and no other does.
+	r.exec("update lease set pin_target_id='00000000-0000-0000-0000-00000000dead' where id=$1", v3.Leases[0].ID)
+	r.svc.ReconcileReleasePreparers(r.ctx)
+	v5, _ := r.svc.GetReleasePreparer(r.ctx)
+	if len(v5.Leases) != 1 || v5.Leases[0].ID == v3.Leases[0].ID || *v5.Leases[0].PinTargetID != lab {
+		t.Fatalf("preparers after a target was deleted = %+v, want a new one for lab alone", v5.Leases)
+	}
+
 	// Removed by an operator: every preparer lease ends.
 	if err := r.svc.DeleteReleasePreparer(r.ctx, "qits-ci", true); err != nil {
 		t.Fatalf("delete: %v", err)
