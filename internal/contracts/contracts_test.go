@@ -479,6 +479,7 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 		projectsPact(t),
 		egressPact(t),
 		onboardingPact(t),
+		artifactsPact(),
 	)
 }
 

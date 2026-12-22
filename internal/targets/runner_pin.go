@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -48,7 +49,52 @@ func (s *Service) SetRunnerImage(ctx context.Context, targetID, image string, op
 	if _, err := s.pins.ParseImage(image); err != nil {
 		return TargetView{}, err
 	}
+	if err := s.requireInRegistry(ctx, image); err != nil {
+		return TargetView{}, err
+	}
 	return s.updateRunnerImage(ctx, targetID, &image, op)
+}
+
+// ImageTags answers whether the registry holds a tag of an image (qits-4786); *peers.ArtifactsClient
+// in production. repository is the image's repository without the registry host,
+// qits/qits-system-runner-go.
+type ImageTags interface {
+	HasImageTag(ctx context.Context, repository, tag string) (bool, error)
+}
+
+// SetImageTags wires qits-artifacts. Without it no runner image is pinned: a set answers 503, as
+// when qits-artifacts cannot be reached.
+func (s *Service) SetImageTags(t ImageTags) { s.imageTags = t }
+
+// Refusal codes of a runner image the registry was asked about (qits-4786).
+const (
+	CodeRunnerImageNotInRegistry = "RUNNER_IMAGE_NOT_IN_REGISTRY"
+	CodeRegistryUnavailable      = "REGISTRY_UNAVAILABLE"
+)
+
+// requireInRegistry refuses an image qits-artifacts does not hold (422), and one nobody could check
+// (503): a pin to a tag that is not there would drain the target's runner for an upgrade it can
+// never pull. Nothing is stored and no runner is told anything either way.
+func (s *Service) requireInRegistry(ctx context.Context, image string) error {
+	repository, tag, err := s.pins.Coordinates(image)
+	if err != nil {
+		return syserr.BadRequest(err.Error())
+	}
+	if s.imageTags == nil {
+		return syserr.ServiceUnavailable(CodeRegistryUnavailable,
+			image+" is not pinned: the registry could not be checked, no qits-artifacts is configured")
+	}
+	held, err := s.imageTags.HasImageTag(ctx, repository, tag)
+	if err != nil {
+		s.log.Warn("qits-artifacts could not say whether the registry holds a runner image", "image", image, "error", err)
+		return syserr.ServiceUnavailable(CodeRegistryUnavailable,
+			image+" is not pinned: the registry could not be checked, qits-artifacts did not answer ("+err.Error()+")")
+	}
+	if !held {
+		return syserr.New(http.StatusUnprocessableEntity, CodeRunnerImageNotInRegistry,
+			fmt.Sprintf("%s is not in the registry: qits-artifacts has no tag %s of %s", image, tag, repository))
+	}
+	return nil
 }
 
 // ClearRunnerImage drops targetID's own runner image, so its runner rolls back to the service pin;

@@ -1,4 +1,4 @@
-// Package peers holds outbound HTTP clients to qits-idp, qits-projects, qits-egress and
+// Package peers holds outbound HTTP clients to qits-idp, qits-projects, qits-egress, qits-artifacts and
 // qits-onboarding, matching TargetRunnerCommissioner, HttpProjectListing, HttpLoginIssueDesk, and
 // HttpEgressClaudeLogin in qits-system-service (qits-onboarding is new to the Go service).
 package peers
@@ -748,4 +748,94 @@ func (o *OnboardingClient) RevokeToken(ctx context.Context, id string) error {
 		return nil
 	}
 	return fmt.Errorf("qits-onboarding answered %d to DELETE /tokens/%s: %s", resp.StatusCode, id, strings.TrimSpace(string(body)))
+}
+
+// --- Artifacts Client (qits-artifacts-goservice, qits-4786) ---
+
+// ArtifactsClient asks qits-artifacts which tags of an image the registry holds, with qits-system's
+// own client token (qits:system): GET /artifacts/api/repositories/{repo}/images/{image}/tags.
+type ArtifactsClient struct {
+	baseURL    string // e.g. https://artifacts.qits.<domain>/artifacts
+	bearer     BearerSource
+	httpClient *http.Client
+	log        *slog.Logger
+}
+
+func NewArtifactsClient(baseURL string, bearer BearerSource, httpClient *http.Client, log *slog.Logger) *ArtifactsClient {
+	if httpClient == nil {
+		httpClient = httpx.NewClient(nil)
+		httpClient.Timeout = 10 * time.Second
+	}
+	if log == nil {
+		log = slog.Default()
+	}
+	return &ArtifactsClient{
+		baseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		bearer:     bearer,
+		httpClient: httpClient,
+		log:        log,
+	}
+}
+
+func (a *ArtifactsClient) apiBase() string {
+	if strings.HasSuffix(a.baseURL, "/api") {
+		return a.baseURL
+	}
+	return a.baseURL + "/api"
+}
+
+// HasImageTag answers whether qits-artifacts holds tag of repository, an image's repository
+// without the registry host (qits/qits-system-runner-go: the artifacts repository qits, the image
+// qits-system-runner-go). An image qits-artifacts does not know answers false, as it answers an
+// empty list; an unreachable qits-artifacts or any answer but 200 is an error.
+func (a *ArtifactsClient) HasImageTag(ctx context.Context, repository, tag string) (bool, error) {
+	if a == nil || a.baseURL == "" {
+		return false, fmt.Errorf("no address is configured for qits-artifacts")
+	}
+	repo, image, ok := strings.Cut(strings.Trim(strings.TrimSpace(repository), "/"), "/")
+	if !ok || repo == "" || image == "" {
+		return false, fmt.Errorf("'%s' names no <repo>/<image>", repository)
+	}
+	segments := strings.Split(image, "/")
+	for i, s := range segments {
+		segments[i] = url.PathEscape(s)
+	}
+	path := "/repositories/" + url.PathEscape(repo) + "/images/" + strings.Join(segments, "/") + "/tags"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.apiBase()+path, nil)
+	if err != nil {
+		return false, err
+	}
+	if a.bearer != nil {
+		authz, err := a.bearer(ctx)
+		if err != nil {
+			return false, err
+		}
+		if authz != "" {
+			req.Header.Set("Authorization", authz)
+		}
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("qits-artifacts answered %d to GET %s: %s", resp.StatusCode, path, strings.TrimSpace(string(body)))
+	}
+	var doc struct {
+		Tags []struct {
+			Tag string `json:"tag"`
+		} `json:"tags"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return false, fmt.Errorf("qits-artifacts answered GET %s with no tag list: %w", path, err)
+	}
+	for _, t := range doc.Tags {
+		if t.Tag == tag {
+			return true, nil
+		}
+	}
+	return false, nil
 }

@@ -212,6 +212,10 @@ type TargetsConfig struct {
 	// (QITS_ONBOARDING_PUBLIC_BASE, default https://public.qits.<domain>/onboarding).
 	OnboardingURL          string
 	OnboardingPublicBase   string
+	// ArtifactsURL is qits-artifacts' private base (QITS_ARTIFACTS_URL, default
+	// https://artifacts.qits.<domain>/artifacts): a target's runner image is pinned only to a tag
+	// it holds (qits-4786).
+	ArtifactsURL           string
 	LoginIssuesEnabled     bool
 	LoginIssuesConfirm     time.Duration
 	LoginIssuesRecheck     time.Duration
@@ -255,6 +259,10 @@ func FromEnv() Config {
 	onboardingURL := strings.TrimSpace(os.Getenv("QITS_ONBOARDING_URL"))
 	if onboardingURL == "" && domain != "" {
 		onboardingURL = fmt.Sprintf("https://onboarding.qits.%s/onboarding", domain)
+	}
+	artifactsURL := strings.TrimSpace(os.Getenv("QITS_ARTIFACTS_URL"))
+	if artifactsURL == "" && domain != "" {
+		artifactsURL = fmt.Sprintf("https://artifacts.qits.%s/artifacts", domain)
 	}
 	onboardingPublicBase := strings.TrimRight(strings.TrimSpace(os.Getenv("QITS_ONBOARDING_PUBLIC_BASE")), "/")
 	if onboardingPublicBase == "" && domain != "" {
@@ -397,6 +405,7 @@ func FromEnv() Config {
 			EgressURL:              egressURL,
 			OnboardingURL:          onboardingURL,
 			OnboardingPublicBase:   onboardingPublicBase,
+			ArtifactsURL:           artifactsURL,
 			LoginIssuesEnabled:     envBool("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_ENABLED", true),
 			LoginIssuesConfirm:     envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_CONFIRM", 5*time.Minute),
 			LoginIssuesRecheck:     envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_RECHECK", 15*time.Minute),

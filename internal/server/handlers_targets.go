@@ -18,6 +18,17 @@ func (s *Server) handleListTargets(w http.ResponseWriter, r *http.Request) {
 	syserr.WriteJSON(w, http.StatusOK, rows)
 }
 
+// handleRunnerImagePins answers the runner image tags every target is held to or last ran, and the
+// service pin (qits-4786): what the registry gc keeps.
+func (s *Server) handleRunnerImagePins(w http.ResponseWriter, r *http.Request) {
+	v, err := s.deps.Targets.RunnerImagePins(r.Context())
+	if err != nil {
+		syserr.WriteError(w, err)
+		return
+	}
+	syserr.WriteJSON(w, http.StatusOK, v)
+}
+
 func (s *Server) handleGetTarget(w http.ResponseWriter, r *http.Request) {
 	v, err := s.deps.Targets.GetTargetView(r.Context(), r.PathValue("id"))
 	if err != nil {

@@ -161,6 +161,7 @@ type leaseRig struct {
 	outbox  *leaseOutbox
 	idp     *testkit.Idp
 	onb     *testkit.Onboarding
+	arts    *testkit.Artifacts
 	senders map[string]*leaseSender // target id -> its latest connection
 }
 
@@ -220,10 +221,12 @@ func leaseNewRig(t *testing.T, mod func(*config.Config), loginIssues func(*store
 	svc.SetOnboarding(peers.NewOnboardingClient(cfg.Targets.OnboardingURL,
 		func(context.Context) (string, error) { return "Bearer suite-system-client", nil },
 		&http.Client{Timeout: 5 * time.Second}, log))
+	arts := testkit.NewArtifacts()
+	svc.SetImageTags(arts)
 	t.Cleanup(svc.Close)
 	return &leaseRig{
 		t: t, ctx: ctx, pool: pool, q: q, cfg: cfg, reg: reg, execs: execs, svc: svc,
-		outbox: outbox, idp: idp, onb: onb, senders: map[string]*leaseSender{},
+		outbox: outbox, idp: idp, onb: onb, arts: arts, senders: map[string]*leaseSender{},
 	}
 }
 

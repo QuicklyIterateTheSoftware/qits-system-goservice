@@ -84,6 +84,7 @@ type Service struct {
 	commissioner *peers.Commissioner
 	projects     *peers.ProjectsClient
 	onboarding   Onboarding
+	imageTags    ImageTags
 	events       *Events
 	loginIssues  *LoginIssues
 	log          *slog.Logger

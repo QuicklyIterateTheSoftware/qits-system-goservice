@@ -1,0 +1,51 @@
+{
+  "generatedAt": "2026-01-01T00:00:00Z",
+  "pins": [
+    {
+      "image": "qits/qits-system-runner",
+      "version": "2026.1023.1",
+      "targets": [
+        {
+          "name": "lab",
+          "reason": "RUNNING"
+        }
+      ]
+    },
+    {
+      "image": "qits/qits-system-runner",
+      "version": "frozen-token-1",
+      "targets": [],
+      "service": true
+    },
+    {
+      "image": "qits/qits-system-runner-go",
+      "version": "2026.1023.1",
+      "targets": [
+        {
+          "name": "lab",
+          "reason": "RUNNING"
+        }
+      ]
+    },
+    {
+      "image": "qits/qits-system-runner-go",
+      "version": "2026.1222.191349",
+      "targets": [
+        {
+          "name": "qits-laptop",
+          "reason": "PINNED"
+        }
+      ]
+    },
+    {
+      "image": "qits/qits-system-runner-go",
+      "version": "2026.1222.203357",
+      "targets": [
+        {
+          "name": "lab",
+          "reason": "PINNED"
+        }
+      ]
+    }
+  ]
+}

@@ -192,3 +192,19 @@ the service pin:
 - A change reaches a connected runner at once: one on another version is drained and told to
   upgrade; a draining runner whose pin moved back to the version it runs serves again. A target
   without a connected runner takes it at its next Hello.
+
+## Runner image tags the registry keeps (qits-4786)
+
+- **`GET /system/api/pins`** answers every runner image tag the registry gc must keep, for every
+  stored target whatever its connection: its effective pin (`PINNED`) and the version its runner
+  last reported (`RUNNING`), plus the service pin itself (`"service": true`). `image` is
+  `<repo>/<image>` without the registry host. A runner reports no repository, so a running version
+  other than its pin's is listed under both `qits/qits-system-runner` and
+  `qits/qits-system-runner-go`. Roles: those of `GET /system/api/targets` (`qits:system` included,
+  which qits-orchestrator's registry gc calls with).
+- **A pin must be in the registry.** `PUT /system/api/targets/{id}/runner-image` first asks
+  qits-artifacts for the image's tags (`GET /artifacts/api/repositories/{repo}/images/{image}/tags`,
+  with this service's own token). A tag it does not hold answers 422 `RUNNER_IMAGE_NOT_IN_REGISTRY`;
+  qits-artifacts unreachable or answering anything but 200 is 503 `REGISTRY_UNAVAILABLE`. Either
+  way nothing is stored and no runner is told. A clear asks nothing. Configuration:
+  `QITS_ARTIFACTS_URL` (default `https://artifacts.qits.<QITS_DOMAIN>/artifacts`).

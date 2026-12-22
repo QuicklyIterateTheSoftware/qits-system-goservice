@@ -27,3 +27,5 @@ contracts:
     qits-egress-service: { packages: [maven] }
     # qits-4232: every install line mints a TARGET token, and rotation revokes the previous one.
     qits-onboarding-goservice: { packages: [maven] }
+    # qits-4786: a target's runner image is pinned only to a tag qits-artifacts holds.
+    qits-artifacts-goservice: { packages: [maven] }

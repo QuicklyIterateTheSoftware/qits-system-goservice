@@ -423,6 +423,7 @@ type Env struct {
 	Cfg       config.Config
 	Idp       *Idp
 	Onboarding *Onboarding
+	Artifacts  *Artifacts
 	FakeDocker *FakeDocker
 	Docker    *dockercli.CLI
 	Reads     *reads.Reader
@@ -509,6 +510,8 @@ func Start(t *testing.T) *Env {
 	targetSvc.SetOnboarding(peers.NewOnboardingClient(cfg.Targets.OnboardingURL,
 		func(context.Context) (string, error) { return "Bearer suite-system-client", nil },
 		&http.Client{Timeout: 5 * time.Second}, log))
+	arts := NewArtifacts()
+	targetSvc.SetImageTags(arts)
 	runnerSock := runner.NewSocketHandler(reg, healthMgr, dockerMgr, execMgr, signInMgr, targetSvc, log)
 
 	baseHandler := server.New(server.Deps{
@@ -546,6 +549,7 @@ func Start(t *testing.T) *Env {
 		Cfg:        cfg,
 		Idp:        idp,
 		Onboarding: onb,
+		Artifacts:  arts,
 		FakeDocker: fd,
 		Docker:     cli,
 		Reads:      reader,
@@ -567,6 +571,7 @@ func (e *Env) Reset(t testing.TB) {
 	e.FakeDocker.ResetMarkers()
 	e.Idp.Reset()
 	e.Onboarding.Reset()
+	e.Artifacts.Reset()
 	e.Terminals.CloseAll()
 	e.Targets.ResetInMemory()
 	_, err := e.Pool.Exec(context.Background(), `

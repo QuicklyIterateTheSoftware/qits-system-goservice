@@ -5437,6 +5437,31 @@
           }
         }
       ]
+    },
+    {
+      "name": "targets with runner image pins exist",
+      "slug": "targets-with-runner-image-pins-exist",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listRunnerImagePins",
+          "method": "GET",
+          "path": "/system/api/pins",
+          "status": 200,
+          "file": "targets-with-runner-image-pins-exist/listRunnerImagePins.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.generatedAt"
+            ],
+            "strings": [
+              "$.pins[*].version"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
     }
   ]
 }

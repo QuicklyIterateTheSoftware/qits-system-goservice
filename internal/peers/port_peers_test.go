@@ -575,3 +575,39 @@ func TestShownSlugOf(t *testing.T) {
 		t.Fatal("nil or empty")
 	}
 }
+
+// qits-4786: HasImageTag lists an image's tags at qits-artifacts with the service's bearer.
+func TestArtifactsHasImageTag(t *testing.T) {
+	var path, authz string
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path, authz = r.URL.EscapedPath(), r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{"tags":[{"tag":"2026.1222.203357","digest":"sha256:a"}]}`)
+	}))
+	defer srv.Close()
+	c := NewArtifactsClient(srv.URL+"/artifacts", func(context.Context) (string, error) { return "Bearer sys", nil }, srv.Client(), nil)
+	ctx := context.Background()
+
+	if held, err := c.HasImageTag(ctx, "qits/qits-system-runner-go", "2026.1222.203357"); err != nil || !held {
+		t.Fatalf("present tag = %v, %v", held, err)
+	}
+	if path != "/artifacts/api/repositories/qits/images/qits-system-runner-go/tags" || authz != "Bearer sys" {
+		t.Fatalf("asked %s with %q", path, authz)
+	}
+	if held, err := c.HasImageTag(ctx, "qits/qits-system-runner-go", "2026.1222.191349"); err != nil || held {
+		t.Fatalf("absent tag = %v, %v", held, err)
+	}
+	status = http.StatusBadGateway
+	if _, err := c.HasImageTag(ctx, "qits/qits-system-runner-go", "2026.1222.203357"); err == nil {
+		t.Fatal("a 502 answered no error")
+	}
+	srv.Close()
+	if _, err := c.HasImageTag(ctx, "qits/qits-system-runner-go", "2026.1222.203357"); err == nil {
+		t.Fatal("an unreachable qits-artifacts answered no error")
+	}
+	if _, err := NewArtifactsClient("", nil, nil, nil).HasImageTag(ctx, "qits/x", "1"); err == nil {
+		t.Fatal("no address answered no error")
+	}
+}

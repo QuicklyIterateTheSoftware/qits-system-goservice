@@ -286,6 +286,37 @@ func (p *Pins) ParseImage(ref string) (string, error) {
 	return tag, nil
 }
 
+// RunnerRepositories are the repositories, without registry, a target's runner image may be a tag
+// of: the Java runner's and the Go runner's (qits-4786: a version a runner reports without its
+// repository may be a tag of either).
+func RunnerRepositories() []string { return append([]string(nil), runnerRepositories...) }
+
+// Coordinates splits an image reference on the service pin's registry into its repository without
+// the registry host (qits/qits-system-runner-go) and its tag (qits-4786). A digest, a reference
+// without a tag or one on another registry is an error.
+func (p *Pins) Coordinates(ref string) (repository, tag string, err error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" || strings.Contains(ref, "@") {
+		return "", "", fmt.Errorf("'%s' is not a tagged image reference", ref)
+	}
+	i := strings.LastIndex(ref, ":")
+	if i < 0 || i < strings.LastIndex(ref, "/") || i == len(ref)-1 {
+		return "", "", fmt.Errorf("'%s' names no tag", ref)
+	}
+	repository, tag = ref[:i], ref[i+1:]
+	if p.registryHost != "" {
+		rest, ok := strings.CutPrefix(repository, p.registryHost+"/")
+		if !ok {
+			return "", "", fmt.Errorf("'%s' is not on the registry %s", ref, p.registryHost)
+		}
+		repository = rest
+	}
+	if repository == "" || !strings.Contains(repository, "/") {
+		return "", "", fmt.Errorf("'%s' names no <repo>/<image>", ref)
+	}
+	return repository, tag, nil
+}
+
 // InstallScript renders install.sh and per-target install lines matching InstallScript.java.
 type InstallScript struct {
 	addresses *Addresses

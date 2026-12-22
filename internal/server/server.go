@@ -139,6 +139,8 @@ func (s *Server) registerRoutesOn(m Mux) {
 
 	// --- Targets ---
 	m.HandleFunc("GET /system/api/targets", s.withRoles(rolesReadAll, s.handleListTargets))
+	// The runner image tags the registry gc must keep (qits-4786); qits-orchestrator reads it as qits:system.
+	m.HandleFunc("GET /system/api/pins", s.withRoles(rolesReadAll, s.handleRunnerImagePins))
 	m.HandleFunc("POST /system/api/targets", s.withRoles(rolesOperator, s.handleCreateTarget))
 	m.HandleFunc("GET /system/api/targets/install.sh", s.withRoles(rolesTargetRegister, s.handleInstallScript))
 	m.HandleFunc("GET /system/api/targets/capacity", s.withRoles(rolesReadAll, s.handleTargetsCapacity))

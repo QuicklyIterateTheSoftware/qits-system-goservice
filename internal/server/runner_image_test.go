@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -102,4 +103,109 @@ func TestRunnerImageDoors(t *testing.T) {
 			t.Errorf("clear = %d", status)
 		}
 	})
+}
+
+// qits-4786: a runner image is pinned only to a tag qits-artifacts holds. A tag it does not hold is
+// 422 and one nobody could check is 503; either way nothing is stored and no runner is told.
+func TestRunnerImageMustBeInTheRegistry(t *testing.T) {
+	s := connectedLab(t)
+	path := "/system/api/targets/" + s.lab + "/runner-image"
+	const tag = "2026.1222.191349"
+	goImage := "registry.qits.wohlben.eu/qits/qits-system-runner-go:" + tag
+
+	unpinned := func(t *testing.T) {
+		t.Helper()
+		status, body, _ := s.call(s.alice, "GET", "/system/api/targets/"+s.lab, "")
+		s.expect(status, 200, body)
+		if body["runnerImage"] != nil {
+			t.Errorf("runnerImage = %v, want nothing stored", body["runnerImage"])
+		}
+		checks(t, body, map[string]any{"runnerPin.source": "SERVICE", "connectionState": "CONNECTED"})
+		_, _, rows := s.call(s.alice, "GET", "/system/api/targets/"+s.lab+"/docker/audit", "")
+		for _, row := range rows {
+			if pstr(row, "operation") == "RUNNER_IMAGE_SET" {
+				t.Errorf("a refused set is audited as set: %v", row)
+			}
+		}
+	}
+
+	t.Run("a tag the registry does not hold is 422", func(t *testing.T) {
+		s.env.Artifacts.Missing("qits/qits-system-runner-go", tag)
+		t.Cleanup(s.env.Artifacts.Reset)
+		status, body, _ := s.call(s.alice, "PUT", path, `{"runnerImage":"`+goImage+`"}`)
+		s.expect(status, 422, body)
+		want := goImage + " is not in the registry: qits-artifacts has no tag " + tag + " of qits/qits-system-runner-go"
+		if body["message"] != want || body["code"] != "RUNNER_IMAGE_NOT_IN_REGISTRY" {
+			t.Errorf("refusal = %v, want %q", body, want)
+		}
+		unpinned(t)
+	})
+
+	t.Run("an unreachable qits-artifacts is 503", func(t *testing.T) {
+		s.env.Artifacts.SetDown(true)
+		t.Cleanup(s.env.Artifacts.Reset)
+		status, body, _ := s.call(s.alice, "PUT", path, `{"runnerImage":"`+goImage+`"}`)
+		s.expect(status, 503, body)
+		if body["code"] != "REGISTRY_UNAVAILABLE" || !strings.Contains(pstr(body, "message"), "the registry could not be checked") {
+			t.Errorf("refusal = %v", body)
+		}
+		unpinned(t)
+	})
+
+	t.Run("a tag the registry holds is pinned", func(t *testing.T) {
+		status, body, _ := s.call(s.alice, "PUT", path, `{"runnerImage":"`+goImage+`"}`)
+		s.expect(status, 200, body)
+		checks(t, body, map[string]any{"runnerImage": goImage, "runnerPin.source": "TARGET", "runnerPin.version": tag})
+		if asked := s.env.Artifacts.Asked(); len(asked) != 1 || asked[0] != "qits/qits-system-runner-go:"+tag {
+			t.Errorf("asked qits-artifacts about %v", asked)
+		}
+	})
+
+	t.Run("a clear asks nothing", func(t *testing.T) {
+		s.env.Artifacts.SetDown(true)
+		t.Cleanup(s.env.Artifacts.Reset)
+		status, body, _ := s.call(s.alice, "DELETE", path, "")
+		s.expect(status, 200, body)
+		if body["runnerImage"] != nil {
+			t.Errorf("runnerImage = %v after the clear", body["runnerImage"])
+		}
+	})
+}
+
+// GET /system/api/pins (qits-4786): the runner image tags the registry gc keeps, readable by
+// qits:system, which qits-orchestrator calls with.
+func TestRunnerImagePinsDoor(t *testing.T) {
+	s := connectedLab(t)
+	s.sql(`update target set runner_image='registry.qits.wohlben.eu/qits/qits-system-runner-go:2026.1222.191349', runner_version='2026.1222.100000' where id=$1`, s.lab)
+	bearer := "Bearer " + s.env.Idp.MintSub(t, "dev-qits-orchestrator", "qits:system")
+	status, body, _ := s.call(bearer, "GET", "/system/api/pins", "")
+	s.expect(status, 200, body)
+	pins, _ := body["pins"].([]any)
+	seen := map[string]bool{}
+	for _, raw := range pins {
+		p, _ := raw.(map[string]any)
+		ts, _ := p["targets"].([]any)
+		for _, rt := range ts {
+			tt, _ := rt.(map[string]any)
+			seen[pstr(p, "image")+":"+pstr(p, "version")+" "+pstr(tt, "name")+" "+pstr(tt, "reason")] = true
+		}
+		if p["service"] == true {
+			seen["service "+pstr(p, "image")+":"+pstr(p, "version")] = true
+		}
+	}
+	for _, want := range []string{
+		"qits/qits-system-runner-go:2026.1222.191349 lab PINNED",
+		"qits/qits-system-runner-go:2026.1222.100000 lab RUNNING",
+		"qits/qits-system-runner:2026.1222.100000 lab RUNNING",
+		"service qits/qits-system-runner:" + config.PinnedSystemRunnerVersion,
+	} {
+		if !seen[want] {
+			t.Errorf("missing %q in %v", want, body)
+		}
+	}
+	for _, roles := range [][]string{{"qits:desk"}, {"qits:target-runner"}} {
+		if st, _, _ := s.call("Bearer "+s.env.Idp.MintSub(t, "someone", roles...), "GET", "/system/api/pins", ""); st != 403 {
+			t.Errorf("%v = %d, want 403", roles, st)
+		}
+	}
 }

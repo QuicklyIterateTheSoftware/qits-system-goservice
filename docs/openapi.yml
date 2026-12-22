@@ -1427,6 +1427,60 @@ components:
             \ each is written to /dev/shm/qits-exec.<execId>/<KEY> (0400) and the\
             \ command gets <KEY>_FILE naming it. Only a runner that reports releaseIsolation\
             \ is sent one. Absent or false: every variable in the environment"
+    RunnerImagePins:
+      type: object
+      description: "The runner image tags the registry gc must keep (qits-4786)"
+      required:
+      - generatedAt
+      - pins
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        pins:
+          type: array
+          description: "One entry per image and tag, by image then version"
+          items:
+            $ref: "#/components/schemas/RunnerImagePin"
+    RunnerImagePin:
+      type: object
+      required:
+      - image
+      - version
+      - targets
+      properties:
+        image:
+          type: string
+          description: "<repo>/<image> without the registry host, e.g. qits/qits-system-runner-go"
+        version:
+          type: string
+          description: The tag
+        targets:
+          type: array
+          description: "The targets that keep the tag, by name then reason"
+          items:
+            $ref: "#/components/schemas/RunnerImagePinTarget"
+        service:
+          type: boolean
+          description: "True for the service pin itself; absent otherwise"
+    RunnerImagePinTarget:
+      type: object
+      required:
+      - name
+      - reason
+      properties:
+        name:
+          type: string
+          description: The target's name
+        reason:
+          type: string
+          description: "PINNED: the target's effective runner pin (its own image, else\
+            \ the service pin). RUNNING: the version its runner last reported; a runner\
+            \ reports no repository, so a version other than its pin's is listed under\
+            \ both qits/qits-system-runner and qits/qits-system-runner-go"
+          enum:
+          - PINNED
+          - RUNNING
     SetTargetRunnerImageRequest:
       type: object
       required:
@@ -4185,6 +4239,35 @@ paths:
         - qits:desk-admin
         - qits:system
         - qits:agent
+  /system/api/pins:
+    get:
+      summary: "The runner image tags the registry gc must keep (qits-4786)"
+      description: "For every stored target, whatever its connection or quarantine:\
+        \ its effective runner pin (PINNED) and the version its runner last reported\
+        \ (RUNNING); and the service pin itself (service true). qits-orchestrator's\
+        \ registry gc keeps every tag listed. A target whose pin does not parse is\
+        \ logged and left out; it never fails the answer"
+      operationId: listRunnerImagePins
+      responses:
+        "200":
+          description: "The tags to keep, by image then version"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunnerImagePins"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Target Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:system
+        - qits:agent
   /system/api/targets:
     get:
       summary: "Every target, by name"
@@ -6052,6 +6135,12 @@ paths:
           description: "No runnerImage, or one that is not a tag of the Java runner's\
             \ <registry>/qits/qits-system-runner or the Go runner's\
             \ <registry>/qits/qits-system-runner-go repository"
+        "422":
+          description: "RUNNER_IMAGE_NOT_IN_REGISTRY: qits-artifacts holds no such tag\
+            \ of the image (qits-4786). Nothing is stored and no runner is told"
+        "503":
+          description: "REGISTRY_UNAVAILABLE: qits-artifacts could not be asked whether\
+            \ it holds the tag. Nothing is stored and no runner is told"
         "404":
           description: No such target
         "401":
