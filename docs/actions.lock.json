@@ -1,0 +1,286 @@
+{
+  "version": 1,
+  "commands": {
+    "swarm configs list": {},
+    "swarm configs show": {
+      "args": [
+        {
+          "names": [
+            "--config"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "swarm containers list": {
+      "args": [
+        {
+          "names": [
+            "--all"
+          ],
+          "type": "boolean"
+        },
+        {
+          "names": [
+            "--node"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "swarm containers logs": {
+      "args": [
+        {
+          "names": [
+            "--container"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--node"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--tail"
+          ],
+          "type": "integer"
+        }
+      ]
+    },
+    "swarm images list": {
+      "args": [
+        {
+          "names": [
+            "--node"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "swarm networks list": {
+      "args": [
+        {
+          "names": [
+            "--node"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "swarm nodes list": {},
+    "swarm nodes show": {
+      "args": [
+        {
+          "names": [
+            "--node"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "swarm nodes tasks": {
+      "args": [
+        {
+          "names": [
+            "--node"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "swarm secrets list": {},
+    "swarm services list": {},
+    "swarm services show": {
+      "args": [
+        {
+          "names": [
+            "--service"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "swarm volumes list": {
+      "args": [
+        {
+          "names": [
+            "--node"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets docker audit": {
+      "args": [
+        {
+          "names": [
+            "--limit"
+          ],
+          "type": "integer"
+        },
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets docker df": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets docker inspect": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "\u003c1\u003e"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets docker ps": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets docker rm": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "\u003c1\u003e"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets docker stop": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "\u003c1\u003e"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets docker volume": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "\u003c1\u003e"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets leases end": {
+      "args": [
+        {
+          "names": [
+            "--reason"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "\u003c1\u003e"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets leases show": {
+      "args": [
+        {
+          "names": [
+            "\u003c1\u003e"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets swarm-services": {},
+    "targets usage": {},
+    "targets work-volumes purge": {
+      "args": [
+        {
+          "names": [
+            "\u003c1\u003e"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "\u003c2\u003e"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    }
+  }
+}

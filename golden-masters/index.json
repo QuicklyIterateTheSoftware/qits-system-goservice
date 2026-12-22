@@ -4495,6 +4495,23 @@
             "strings": [],
             "listFilteredTo": null
           }
+        },
+        {
+          "operationId": "purgeWorkVolumeAsOperator",
+          "method": "DELETE",
+          "path": "/system/api/work-volumes/qits-workspaces-goservice/{workKey}",
+          "status": 202,
+          "file": "an-unused-work-volume/purgeWorkVolumeAsOperator.json",
+          "frozen": {
+            "ids": [
+              "$.targetId"
+            ],
+            "instants": [
+              "$.purgeRequestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
         }
       ]
     },

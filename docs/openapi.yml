@@ -316,6 +316,59 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Entry"
+    DockerContainerRow:
+      type: object
+      description: One row of docker ps, as docker prints it; every value is a text
+      properties:
+        ID:
+          type: string
+        Names:
+          type: string
+        Image:
+          type: string
+        Command:
+          type: string
+        CreatedAt:
+          type: string
+        RunningFor:
+          type: string
+        Ports:
+          type: string
+        State:
+          type: string
+        Status:
+          type: string
+        Size:
+          type: string
+        Labels:
+          type: string
+        Mounts:
+          type: string
+        LocalVolumes:
+          type: string
+        Networks:
+          type: string
+    DockerDiskUsage:
+      type: object
+      properties:
+        types:
+          type: array
+          items:
+            $ref: "#/components/schemas/DockerDiskUsageRow"
+    DockerDiskUsageRow:
+      type: object
+      description: One row of docker system df, as docker prints it; every value is a text
+      properties:
+        Type:
+          type: string
+        TotalCount:
+          type: string
+        Active:
+          type: string
+        Size:
+          type: string
+        Reclaimable:
+          type: string
     DockerDone:
       type: object
       properties:
@@ -2438,8 +2491,29 @@ paths:
     get:
       summary: One lease
       operationId: getLease
+      x-qits-action:
+        version: 1
+        command: targets leases show
+        summary: "Show one lease: its slot type, owner, state and detail, its resolvers and
+          whether they are stale, its target, its OOM kills and peak memory, and when it
+          was requested, granted, started and ended."
+        notes:
+        - A lease the ENDING deadline or an operator ended says so in its detail.
+        - qits:admin, qits:admin-agent, qits:desk-admin and qits:agent read any lease;
+          qits:system reads only its own.
+        examples:
+        - qits targets leases show 3f2a9c1e-0000-4000-8000-000000000001
+        - qits targets leases show 3f2a9c1e-0000-4000-8000-000000000001 -o json
+        args:
+          id: { position: 1 }
+        output:
+          columns: [id, slotType, ownerApp, ownerRef, state, detail, resolvers, resolversStale,
+          targetId, projectId, workKey, releaseMemory, priority, exitCode, oomKills,
+          oomScope, oomKilled, memoryPeakBytes, requestedAt, grantedAt, startedAt,
+          endedAt]
       parameters:
       - name: id
+        description: The lease's id.
         in: path
         required: true
         schema:
@@ -2472,15 +2546,46 @@ paths:
         \ connected. An operator (qits:admin, qits:admin-agent, qits:desk-admin) ends\
         \ any lease, and an ENDING one at once"
       operationId: endLease
+      x-qits-action:
+        version: 1
+        command: targets leases end
+        summary: End a lease, then show it.
+        notes:
+        - "A queued lease, or one with no target, is ENDED at once. A granted or running
+          one goes ENDING: its runner removes the container and reports it gone, and
+          then it is ENDED."
+        - A lease already ENDING that an operator ends goes ENDED at once. That is the
+          way out for a lease stuck in ENDING because its runner never reported.
+        - The owning service (qits-release, qits-workspaces) hears of it from the
+          lease's change event and lets go of its run or slot.
+        - It needs qits:admin, qits:admin-agent or qits:desk-admin, which end any lease,
+          or qits:system, which ends only its own (HTTP 403 NOT_YOUR_LEASE). qits:agent
+          alone is refused (HTTP 403).
+        - An operator's end is audited (target_audit, LEASE_END).
+        - "Ending a lease stops what runs in it: a release step, or an agent's workspace
+          container."
+        examples:
+        - qits targets leases end 3f2a9c1e-0000-4000-8000-000000000001
+        - qits targets leases end 3f2a9c1e-0000-4000-8000-000000000001 --reason 'runner
+          gone'
+        args:
+          id: { position: 1 }
+          reason: {}
+        output:
+          columns: [id, slotType, ownerApp, ownerRef, state, detail, resolvers, resolversStale,
+          targetId, projectId, workKey, releaseMemory, priority, exitCode, oomKills,
+          oomScope, oomKilled, memoryPeakBytes, requestedAt, grantedAt, startedAt,
+          endedAt]
       parameters:
       - name: id
+        description: The lease's id.
         in: path
         required: true
         schema:
           type: string
-      - description: "Why; it lands in the lease's detail, and an operator's in the\
-          \ audit too"
-        name: reason
+      - name: reason
+        description: "Why it is ended: recorded in the audit row, and in the detail of an ENDING
+          lease. At most 500 characters."
         in: query
         schema:
           type: string
@@ -3020,13 +3125,32 @@ paths:
     get:
       summary: Containers
       operationId: listNodeContainers
+      x-qits-action:
+        version: 1
+        command: swarm containers list
+        summary: List the running containers of a node (docker ps).
+        notes:
+        - "HTTP 409 NODE_REMOTE: only the node qits-system runs on can be read."
+        - A target's own containers are in `qits targets docker ps`.
+        - Any credential may call it, qits:agent included.
+        examples:
+        - qits swarm containers list --node local
+        - qits swarm containers list --node local --all
+        args:
+          id: { option: --node, completes: swarm nodes list }
+          all: {}
+        output:
+          columns: [name, image, state, status, health, ports, id]
       parameters:
       - name: id
+        description: The node's id, or local for the node qits-system runs on, the only one that
+          can be read.
         in: path
         required: true
         schema:
           type: string
       - name: all
+        description: Stopped containers too.
         in: query
         schema:
           type: boolean
@@ -3098,24 +3222,51 @@ paths:
     get:
       summary: Logs
       operationId: getContainerLogs
+      x-qits-action:
+        version: 1
+        command: swarm containers logs
+        summary: Print the end of one container's log.
+        notes:
+        - "HTTP 409 NODE_REMOTE: only the node qits-system runs on can be read."
+        - "HTTP 404: no such container."
+        - Any credential may call it, qits:agent included.
+        examples:
+        - qits swarm containers logs --node local --container qits-edge
+        - qits swarm containers logs --node local --container qits-edge --tail 50
+        args:
+          id: { option: --node, completes: swarm nodes list }
+          cid: { option: --container, completes: swarm containers list }
+          tail: {}
+        output:
+          text: text
+          warn:
+            truncated: "The log was cut: it is larger than one answer holds. Ask for a smaller
+              --tail."
       parameters:
       - name: cid
+        description: The container's name or id.
         in: path
         required: true
         schema:
           type: string
       - name: id
+        description: The node's id, or local for the node qits-system runs on, the only one that
+          can be read.
         in: path
         required: true
         schema:
           type: string
       - name: tail
+        description: The newest lines to read. Default 200, at most 5000.
         in: query
         schema:
           type: integer
           format: int32
+          minimum: 1
           default: 200
       responses:
+        "400":
+          description: A tail that is not a positive number, or a malformed container name
         "200":
           description: OK
           content:
@@ -3143,8 +3294,23 @@ paths:
     get:
       summary: Images
       operationId: listNodeImages
+      x-qits-action:
+        version: 1
+        command: swarm images list
+        summary: List the docker images a node holds.
+        notes:
+        - "HTTP 409 NODE_REMOTE: only the node qits-system runs on can be read."
+        - Any credential may call it, qits:agent included.
+        examples:
+        - qits swarm images list --node local
+        args:
+          id: { option: --node, completes: swarm nodes list }
+        output:
+          columns: [repository, tag, size, createdSince, containers, id]
       parameters:
       - name: id
+        description: The node's id, or local for the node qits-system runs on, the only one that
+          can be read.
         in: path
         required: true
         schema:
@@ -3177,8 +3343,23 @@ paths:
     get:
       summary: Networks
       operationId: listNodeNetworks
+      x-qits-action:
+        version: 1
+        command: swarm networks list
+        summary: List the docker networks a node knows.
+        notes:
+        - "HTTP 409 NODE_REMOTE: only the node qits-system runs on can be read."
+        - Any credential may call it, qits:agent included.
+        examples:
+        - qits swarm networks list --node local
+        args:
+          id: { option: --node, completes: swarm nodes list }
+        output:
+          columns: [name, driver, scope, internal, ipv6, createdAt, id]
       parameters:
       - name: id
+        description: The node's id, or local for the node qits-system runs on, the only one that
+          can be read.
         in: path
         required: true
         schema:
@@ -3211,8 +3392,23 @@ paths:
     get:
       summary: Volumes
       operationId: listNodeVolumes
+      x-qits-action:
+        version: 1
+        command: swarm volumes list
+        summary: List the docker volumes a node holds, and whether each is unused.
+        notes:
+        - "HTTP 409 NODE_REMOTE: only the node qits-system runs on can be read."
+        - Any credential may call it, qits:agent included.
+        examples:
+        - qits swarm volumes list --node local
+        args:
+          id: { option: --node, completes: swarm nodes list }
+        output:
+          columns: [name, driver, scope, unused, mountpoint, createdAt]
       parameters:
       - name: id
+        description: The node's id, or local for the node qits-system runs on, the only one that
+          can be read.
         in: path
         required: true
         schema:
@@ -3347,6 +3543,16 @@ paths:
     get:
       summary: Configs
       operationId: listSwarmConfigs
+      x-qits-action:
+        version: 1
+        command: swarm configs list
+        summary: "List the swarm's configs: name, and when each was created and updated."
+        notes:
+        - Any credential may call it, qits:agent included.
+        examples:
+        - qits swarm configs list
+        output:
+          columns: [name, createdAt, updatedAt, id]
       responses:
         "200":
           description: OK
@@ -3373,8 +3579,24 @@ paths:
     get:
       summary: Config
       operationId: getSwarmConfig
+      x-qits-action:
+        version: 1
+        command: swarm configs show
+        summary: Show one swarm config with its content.
+        notes:
+        - A config that holds binary data shows `binary` true and no content.
+        - "HTTP 404: no such config."
+        - Any credential may call it, qits:agent included.
+        examples:
+        - qits swarm configs show --config qits-edge-vhosts
+        args:
+          id: { option: --config, completes: swarm configs list }
+        output:
+          columns: [name, createdAt, updatedAt, binary, id]
+          text: data
       parameters:
       - name: id
+        description: The config's name or id.
         in: path
         required: true
         schema:
@@ -3405,6 +3627,19 @@ paths:
     get:
       summary: Nodes
       operationId: listSwarmNodes
+      x-qits-action:
+        version: 1
+        command: swarm nodes list
+        summary: "List the nodes of the platform's own swarm: role, status, availability,
+          manager status and docker version."
+        notes:
+        - "`self` marks the node qits-system runs on."
+        - Any credential may call it, qits:agent included.
+        examples:
+        - qits swarm nodes list
+        output:
+          columns: [id, hostname, role, status, availability, managerStatus, engineVersion,
+          self]
       responses:
         "200":
           description: OK
@@ -3431,8 +3666,25 @@ paths:
     get:
       summary: Node
       operationId: getSwarmNode
+      x-qits-action:
+        version: 1
+        command: swarm nodes show
+        summary: "Show one node of the swarm: its role and status, address, system, CPUs and
+          memory."
+        notes:
+        - "-o json adds its labels."
+        - "HTTP 404: no such node."
+        - Any credential may call it, qits:agent included.
+        examples:
+        - qits swarm nodes show --node self
+        args:
+          id: { option: --node, completes: swarm nodes list }
+        output:
+          columns: [id, hostname, role, status, availability, managerStatus, engineVersion,
+          address, os, architecture, cpus, memoryBytes, self, createdAt, updatedAt]
       parameters:
       - name: id
+        description: The node's id or hostname, or self.
         in: path
         required: true
         schema:
@@ -3463,8 +3715,23 @@ paths:
     get:
       summary: Node tasks
       operationId: listSwarmNodeTasks
+      x-qits-action:
+        version: 1
+        command: swarm nodes tasks
+        summary: "List the tasks swarm placed on one node, ended ones included: each task's
+          state, wanted state, image and error."
+        notes:
+        - "HTTP 404: no such node."
+        - Any credential may call it, qits:agent included.
+        examples:
+        - qits swarm nodes tasks --node self
+        args:
+          id: { option: --node, completes: swarm nodes list }
+        output:
+          columns: [name, state, desiredState, image, error, id]
       parameters:
       - name: id
+        description: The node's id or hostname, or self.
         in: path
         required: true
         schema:
@@ -3497,6 +3764,17 @@ paths:
     get:
       summary: Secrets
       operationId: listSwarmSecrets
+      x-qits-action:
+        version: 1
+        command: swarm secrets list
+        summary: List the swarm's secrets by name, with the services that use each.
+        notes:
+        - "Names only: docker never gives a secret's value back."
+        - Any credential may call it, qits:agent included.
+        examples:
+        - qits swarm secrets list
+        output:
+          columns: [name, usedBy, createdAt, updatedAt, id]
       responses:
         "200":
           description: OK
@@ -3523,6 +3801,38 @@ paths:
     get:
       summary: Services
       operationId: listSwarmServices
+      x-qits-action:
+      - version: 1
+        command: targets swarm-services
+        summary: "List the services of the platform's own swarm: each service's name, mode,
+          running and wanted replicas, image, published ports and when it was last
+          updated."
+        notes:
+        - "These are the platform's services on its swarm, not a target's own
+          containers: `qits targets docker ps` lists those."
+        - Takes qits:admin, qits:admin-agent, qits:desk-admin, qits:system or
+          qits:agent.
+        examples:
+        - qits targets swarm-services
+        - qits targets swarm-services -o json
+        output:
+          columns: [name, mode, replicas, image, ports, updatedAt, id]
+      - version: 1
+        command: swarm services list
+        summary: "List the services of the platform's own swarm: each service's name, mode,
+          running and wanted replicas, image, published ports and when it was last
+          updated."
+        notes:
+        - The same as `qits targets swarm-services`.
+        - "These are the platform's services on its swarm, not a target's own
+          containers: `qits targets docker ps` lists those."
+        - Takes qits:admin, qits:admin-agent, qits:desk-admin, qits:system or
+          qits:agent.
+        examples:
+        - qits swarm services list
+        - qits swarm services list -o json
+        output:
+          columns: [name, mode, replicas, image, ports, updatedAt, id]
       responses:
         "200":
           description: OK
@@ -3549,8 +3859,28 @@ paths:
     get:
       summary: Service
       operationId: getSwarmService
+      x-qits-action:
+        version: 1
+        command: swarm services show
+        summary: "Show one service of the swarm: its image, replicas, ports, update and restart
+          rules, networks, mounts and tasks."
+        notes:
+        - "-o json lists its environment keys (never the values), networks, mounts and
+          tasks in full."
+        - "HTTP 404: no such service."
+        - Any credential may call it, qits:agent included.
+        examples:
+        - qits swarm services show --service dev-qits-ci
+        - qits swarm services show --service dev-qits-ci -o json
+        args:
+          id: { option: --service, completes: swarm services list }
+        output:
+          columns: [name, image, mode, replicas, ports, updateOrder, updateParallelism,
+          updateFailureAction, restartCondition, healthcheck, networks, mounts, tasks,
+          createdAt, updatedAt, id]
       parameters:
       - name: id
+        description: The service's name or id.
         in: path
         required: true
         schema:
@@ -3710,6 +4040,30 @@ paths:
       summary: "Every target's live CPU, memory and storage use, online state and\
         \ leases"
       operationId: getTargetsUsage
+      x-qits-action:
+        version: 1
+        command: targets usage
+        summary: "Every target's live use, one row per node: whether its runner is online, CPU
+          busy, memory, release memory (MB) and storage used of total (the disk docker
+          keeps its data on), its running and queued leases, and when its runner sent
+          the figures."
+        notes:
+        - Each runner sends them every 5 seconds; an offline target shows its last.
+        - Running leases are its granted, running and ending ones, its standing release
+          preparer left out. Queued leases are the ones that can only run there.
+          `unplacedQueued` in -o json counts the queued leases any target may take.
+        - An empty figure is one the runner could not read or has not sent since
+          qits-system started.
+        - Any credential may call it, qits:agent included.
+        examples:
+        - qits targets usage
+        - qits targets usage -o json
+        output:
+          rows: targets
+          columns: [name, online, connectionState, cpu.busyPercent, cpu.cores,
+          memory.usedBytes, memory.totalBytes, releaseMemory.used,
+          releaseMemory.total, storage.usedBytes, storage.totalBytes, leases.running,
+          leases.queued, sampledAt]
       responses:
         "200":
           description: "Every target, by name, and the unplaced queue"
@@ -3874,13 +4228,32 @@ paths:
     get:
       summary: "The target's audit rows, newest first"
       operationId: targetAudit
+      x-qits-action:
+        version: 1
+        command: targets docker audit
+        summary: "The target's docker audit rows, newest first: every call the docker commands
+          made against it, refusals and timeouts included."
+        notes:
+        - It needs qits:admin, qits:admin-agent or qits:desk-admin, which a person's
+          token or the delivery desk's carries. qits:agent alone and qits:system are
+          refused (HTTP 403) by design.
+        examples:
+        - qits targets docker audit --target localhost
+        - qits targets docker audit --target localhost --limit 20
+        args:
+          id: { option: --target }
+          limit: {}
+        output:
+          columns: [at, actor, operation, resource, outcome, detail]
       parameters:
       - name: id
+        description: The target's name or id.
         in: path
         required: true
         schema:
           type: string
       - name: limit
+        description: At most this many rows. Default 100, at most 500.
         in: query
         schema:
           type: integer
@@ -3912,8 +4285,26 @@ paths:
     get:
       summary: The target runner's own containers (docker ps -a)
       operationId: listTargetContainers
+      x-qits-action:
+        version: 1
+        command: targets docker ps
+        summary: The target runner's own containers (docker ps -a).
+        notes:
+        - It needs qits:admin, qits:admin-agent or qits:desk-admin, which a person's
+          token or the delivery desk's carries. qits:agent alone and qits:system are
+          refused (HTTP 403) by design.
+        - Every call is audited, refusals and timeouts included; `qits targets docker
+          audit` reads the rows back.
+        examples:
+        - qits targets docker ps --target localhost
+        - qits targets docker ps --target localhost -o json
+        args:
+          id: { option: --target }
+        output:
+          columns: [Names, Image, Status]
       parameters:
       - name: id
+        description: The target's name or id.
         in: path
         required: true
         schema:
@@ -3924,7 +4315,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonNode"
+                type: array
+                items:
+                  $ref: "#/components/schemas/DockerContainerRow"
         "401":
           description: Not Authorized
         "403":
@@ -3940,13 +4333,34 @@ paths:
     delete:
       summary: docker rm -f of one of the runner's containers
       operationId: removeTargetContainer
+      x-qits-action:
+        version: 1
+        command: targets docker rm
+        summary: docker rm -f of one of the runner's containers.
+        notes:
+        - "HTTP 403 DOCKER_REFUSED: the runner's own process container."
+        - It needs qits:admin, qits:admin-agent or qits:desk-admin, which a person's
+          token or the delivery desk's carries. qits:agent alone and qits:system are
+          refused (HTTP 403) by design.
+        - Every call is audited, refusals and timeouts included; `qits targets docker
+          audit` reads the rows back.
+        examples:
+        - qits targets docker rm --target localhost
+          qits-system-runner-work-ws-1-a1b2c3d4
+        args:
+          id: { option: --target }
+          name: { position: 1 }
+        output:
+          columns: [name, output]
       parameters:
       - name: id
+        description: The target's name or id.
         in: path
         required: true
         schema:
           type: string
       - name: name
+        description: The container's name.
         in: path
         required: true
         schema:
@@ -3972,13 +4386,33 @@ paths:
     get:
       summary: "docker inspect of one of the runner's containers, secrets redacted"
       operationId: inspectTargetContainer
+      x-qits-action:
+        version: 1
+        command: targets docker inspect
+        summary: docker inspect of one of the runner's containers, secrets redacted.
+        notes:
+        - "HTTP 404: no such target, or no such container of its runner."
+        - Environment and label values whose key looks like a secret are ***.
+        - It needs qits:admin, qits:admin-agent or qits:desk-admin, which a person's
+          token or the delivery desk's carries. qits:agent alone and qits:system are
+          refused (HTTP 403) by design.
+        - Every call is audited, refusals and timeouts included; `qits targets docker
+          audit` reads the rows back.
+        examples:
+        - qits targets docker inspect --target localhost
+          qits-system-runner-work-ws-1-a1b2c3d4
+        args:
+          id: { option: --target }
+          name: { position: 1 }
       parameters:
       - name: id
+        description: The target's name or id.
         in: path
         required: true
         schema:
           type: string
       - name: name
+        description: The container's name.
         in: path
         required: true
         schema:
@@ -3989,7 +4423,8 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonNode"
+                type: object
+                additionalProperties: true
         "404":
           description: "No such target, or no such container of its runner"
         "401":
@@ -4090,13 +4525,34 @@ paths:
     post:
       summary: docker stop -t 10 of one of the runner's containers
       operationId: stopTargetContainer
+      x-qits-action:
+        version: 1
+        command: targets docker stop
+        summary: docker stop -t 10 of one of the runner's containers.
+        notes:
+        - "HTTP 403 DOCKER_REFUSED: the runner's own process container."
+        - It needs qits:admin, qits:admin-agent or qits:desk-admin, which a person's
+          token or the delivery desk's carries. qits:agent alone and qits:system are
+          refused (HTTP 403) by design.
+        - Every call is audited, refusals and timeouts included; `qits targets docker
+          audit` reads the rows back.
+        examples:
+        - qits targets docker stop --target localhost
+          qits-system-runner-work-ws-1-a1b2c3d4
+        args:
+          id: { option: --target }
+          name: { position: 1 }
+        output:
+          columns: [name, output]
       parameters:
       - name: id
+        description: The target's name or id.
         in: path
         required: true
         schema:
           type: string
       - name: name
+        description: The container's name.
         in: path
         required: true
         schema:
@@ -4124,8 +4580,38 @@ paths:
       summary: "The target's docker disk use (docker system df): images, containers,\
         \ volumes, build cache"
       operationId: targetDiskUsage
+      x-qits-action:
+        version: 1
+        command: targets docker df
+        summary: "The target's disk use (docker system df): images, containers, local volumes
+          and the build cache, each with its count, how many are in use, its size and
+          what could be reclaimed."
+        notes:
+        - "The whole docker host's use, not only the runner's own resources: docker
+          system df has no filter. Sizes are docker's own strings (2.1GB, 0B), printed
+          as they come."
+        - "docker system df walks every image, container and volume, so it can take a
+          while: the service waits up to 135 s for the runner, and this command up to
+          150 s."
+        - "HTTP 404: no such target. HTTP 409: the target is not connected. HTTP 502
+          DOCKER_FAILED: the runner's answer was not docker's. HTTP 504: the runner did
+          not answer in time."
+        - It needs qits:admin, qits:admin-agent, qits:desk-admin or qits:system.
+          qits:agent alone is refused (HTTP 403) by design.
+        - Every call is audited, refusals and timeouts included; `qits targets docker
+          audit` reads the rows back.
+        examples:
+        - qits targets docker df --target localhost
+        - qits targets docker df --target localhost -o json
+        args:
+          id: { option: --target }
+        timeout: 150s
+        output:
+          rows: types
+          columns: [Type, TotalCount, Active, Size, Reclaimable]
       parameters:
       - name: id
+        description: The target's name or id.
         in: path
         required: true
         schema:
@@ -4137,7 +4623,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonNode"
+                $ref: "#/components/schemas/DockerDiskUsage"
         "404":
           description: No such target
         "502":
@@ -4369,13 +4855,35 @@ paths:
     get:
       summary: "docker volume inspect of one of the runner's volumes, with its size"
       operationId: inspectTargetVolume
+      x-qits-action:
+        version: 1
+        command: targets docker volume
+        summary: docker volume inspect of one of the runner's volumes (labelled, or mounted by
+          a container it owns), secrets redacted.
+        notes:
+        - "No size: docker system df walks every volume. `qits targets docker volumes
+          --size` reads it."
+        - "HTTP 404: no such target, or no such volume of its runner."
+        - It needs qits:admin, qits:admin-agent or qits:desk-admin, which a person's
+          token or the delivery desk's carries. qits:agent alone and qits:system are
+          refused (HTTP 403) by design.
+        - Every call is audited, refusals and timeouts included; `qits targets docker
+          audit` reads the rows back.
+        examples:
+        - qits targets docker volume --target localhost
+          qits-system-runner-work-ws-1-a1b2c3d4
+        args:
+          id: { option: --target }
+          name: { position: 1 }
       parameters:
       - name: id
+        description: The target's name or id.
         in: path
         required: true
         schema:
           type: string
       - name: name
+        description: The volume's name.
         in: path
         required: true
         schema:
@@ -4386,7 +4894,8 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonNode"
+                type: object
+                additionalProperties: true
         "404":
           description: "No such target, or no such volume of its runner"
         "401":
@@ -5339,13 +5848,43 @@ paths:
         \ door (qits:admin, qits:admin-agent, qits:desk-admin); there is no re-pin,\
         \ a purge is the un-pin"
       operationId: purgeWorkVolumeAsOperator
+      x-qits-action:
+        version: 1
+        command: targets work-volumes purge
+        summary: "Purge one work volume: it is marked, and the runner of its target removes it
+          with the next state it is sent."
+        notes:
+        - The work it held is then free to run on any target.
+        - "A purge is the un-pin: a lease whose work has a volume is placed on that
+          volume's target only, and there is no other way to let it go elsewhere."
+        - "A QUEUED lease of that work does not block a purge: it waits, and is placed
+          afresh once the volume is gone. HTTP 409 WORK_VOLUME_IN_USE while a lease of
+          that work is GRANTED, RUNNING, EXITED, FAILED or ENDING. HTTP 404: that owner
+          has no such volume."
+        - A volume on an offline target stays marked until its runner reports again. A
+          volume already lost with its target is gone at once, and nothing is printed.
+        - It needs qits:admin, qits:admin-agent or qits:desk-admin, which a person's
+          token or the delivery desk's carries. qits:agent alone and qits:system are
+          refused (HTTP 403) by design. Every call is audited (target_audit,
+          WORK_VOLUME_PURGE), a refused one too.
+        examples:
+        - qits targets work-volumes purge qits-workspaces-goservice ws-17
+        - qits targets work-volumes purge qits-workspaces-goservice ws-17 -o json
+        args:
+          ownerApp: { position: 1 }
+          workKey: { position: 2 }
+        output:
+          columns: [volumeName, ownerApp, workKey, targetId, purgeRequestedAt]
       parameters:
       - name: ownerApp
+        description: "The volume's owner, as `qits targets work-volumes list` shows it:
+          qits-workspaces-goservice, qits-projects-goservice or qits-release."
         in: path
         required: true
         schema:
           type: string
       - name: workKey
+        description: The volume's work key (`qits targets work-volumes list` shows it).
         in: path
         required: true
         schema:
@@ -5358,6 +5897,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkVolume"
+        "204":
+          description: The volume was lost with its target (qits-3962), so it is gone at once
         "404":
           description: "NO_SUCH_WORK_VOLUME: that owner has no such work volume"
         "409":
@@ -5392,6 +5933,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkVolume"
+        "204":
+          description: The volume was lost with its target (qits-3962), so it is gone at once
         "403":
           description: Not Allowed
         "404":
@@ -5488,6 +6031,77 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+x-qits-action-groups:
+  targets:
+    summary: The execution targets qits-system-runner runs on, their leases, their docker
+      resources and their maintenance windows.
+    notes:
+    - A target is named by its name or its id (`qits targets list` shows both).
+    - Reading is open to qits:agent, except for the docker commands and a sign-in.
+    - Declaring, rotating a registration token, updating, recalculating, resetting a
+      node mirror, lifting a quarantine, deleting, signing in, and setting or clearing a
+      runner image need qits:admin, qits:admin-agent or qits:desk-admin. qits:agent,
+      qits:desk and qits:system are refused (HTTP 403).
+    - Asking for a health check or a login check needs one of those or qits:system.
+    - Ending a lease takes qits:admin, qits:admin-agent or qits:desk-admin, which end
+      any lease and are audited, or qits:system, which ends its own.
+    - "`qits targets maintenance` start, end, schedule add and schedule remove need
+      qits:admin, qits:admin-agent, qits:desk-admin, qits:desk or qits:system; schedule
+      list is open to qits:agent."
+    - "create and rotate-token print an install line that carries a one-time token:
+      alone on stdout, shown once, and not served by the qits MCP server."
+  targets leases:
+    summary: "The leases a target or a slot type holds: list them, show one or end one."
+  targets docker:
+    summary: "A target's own docker containers and volumes: list and inspect them, read a
+      container's log (or a lease's own, by its id), run a command in one, stop or
+      remove one, read the target's disk use, free its disk (gc), and read the target's
+      audit trail."
+    notes:
+    - The runner answers only for resources it owns (named qits-system-runner-*, or
+      labelled qits.system.runner=<targetId>); its own process container refuses exec,
+      stop and rm.
+    - It needs qits:admin, qits:admin-agent or qits:desk-admin, which a person's token
+      or the delivery desk's carries. qits:agent alone and qits:system are refused (HTTP
+      403) by design. df and gc also take qits:system.
+    - Every call is a target_audit row (DOCKER_<op>), written before it answers,
+      refusals and timeouts included; `qits targets docker audit` reads them back.
+    - An inspect's environment and label values, and a log's or an exec's output, whose
+      key looks like a secret are ***.
+  targets work-volumes:
+    summary: "The volumes that keep a piece of work's state on the target it ran on: read them,
+      by owner and target, or purge one so that work is free to run on any target
+      again."
+    notes:
+    - A lease whose work has a volume is placed on that volume's target only; a purge is
+      how to undo that.
+    - Listing is open to qits:agent. A purge needs qits:admin, qits:admin-agent or
+      qits:desk-admin.
+  swarm:
+    summary: "The platform's own docker swarm, read by qits-system: its nodes, services,
+      configs and secrets, and the containers, images, networks and volumes of one
+      node."
+    notes:
+    - Every command here only reads, and takes qits:admin, qits:admin-agent,
+      qits:desk-admin, qits:system or qits:agent.
+    - "containers, images, networks and volumes read only the node qits-system runs on:
+      `--node local`."
+  swarm nodes:
+    summary: The nodes of the swarm.
+  swarm services:
+    summary: The services of the swarm.
+  swarm configs:
+    summary: The configs of the swarm.
+  swarm secrets:
+    summary: The secrets of the swarm, by name.
+  swarm containers:
+    summary: The containers of one node, and their logs.
+  swarm images:
+    summary: The docker images of one node.
+  swarm networks:
+    summary: The docker networks of one node.
+  swarm volumes:
+    summary: The docker volumes of one node.
 x-qits-subtrees:
   /system/q/:
     get:
