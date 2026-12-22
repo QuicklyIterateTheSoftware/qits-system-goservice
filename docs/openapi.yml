@@ -3964,25 +3964,20 @@ paths:
         version: 1
         command: targets list
         summary: "Every target, by name: its connection, version, slots, release memory, login,
-          quarantine, maintenance and host cleanup scope."
+          quarantine and maintenance."
         notes:
         - "CONNECTION STATE UPGRADING: its runner takes no new leases, finishes its running
           ones, then restarts at the new version."
-        - "A reservation is a floor, not a limit: a type may use more while shared slots are
-          free."
-        - HOST CLEANUP is what its runner may clean on its node, OWN or NODE (`qits targets
-          docker gc`).
         - "Release memory is the MB a target offers to release work, and what its release leases
-          take of it. RELEASE MEMORY QUEUED are the release leases that wait for it: they wait
-          for any target, so the number is the same on each."
+          take of it."
+        - "`qits targets show` and -o json have the rest: reservations, the release leases that
+          wait for memory, until when a maintenance lasts, and the host cleanup scope."
         examples:
         - qits targets list
         - qits targets list -o json
         output:
-          columns: [name, connectionState, quarantined, maintenance.active, used.workspace, used.desk,
-            slotsTotal, login.claude, login.kimi, releaseMemory.used, releaseMemory.total,
-            releaseMemory.queued, runnerVersion, reservations.workspace, reservations.desk,
-            maintenance.until, hostCleanup]
+          columns: [name, connectionState, runnerVersion, used.workspace, used.desk, slotsTotal,
+            releaseMemory.used, releaseMemory.total, login.claude, login.kimi, quarantined, maintenance.active]
       responses:
         "200":
           description: "Every target, by name"
