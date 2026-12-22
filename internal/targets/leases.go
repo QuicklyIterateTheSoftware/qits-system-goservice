@@ -1095,6 +1095,17 @@ func (s *Service) ReconcileReleasePreparers(ctx context.Context) {
 	if terr != nil {
 		return
 	}
+	known := map[string]bool{}
+	for _, t := range targetRows {
+		known[t.ID] = true
+	}
+	for pin, l := range byPin {
+		if !known[pin] {
+			// qits-4725: made between the end of its last preparer and the target's deletion.
+			det := "its target was deleted"
+			_, _, _ = s.endOneLease(ctx, l.ID, false, &det)
+		}
+	}
 	now := time.Now().UTC()
 	for _, t := range targetRows {
 		offers := t.MaxReleaseMemory != nil && *t.MaxReleaseMemory > 0
