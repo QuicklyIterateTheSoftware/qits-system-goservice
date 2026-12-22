@@ -137,18 +137,21 @@ func (s *Service) applyRunnerPin(ctx context.Context, t store.Target) {
 // subject: with its target's effective pin when the subject is a target's pending registration
 // token, else with the service pin (an operator fetching the script by hand).
 func (s *Service) InstallScriptFor(ctx context.Context, subject string) (string, error) {
-	ver := s.pins.Version()
 	if strings.TrimSpace(subject) != "" {
 		sub := subject
 		t, err := s.q.GetTargetByRegistrationSubject(ctx, &sub)
 		switch {
 		case err == nil:
-			ver = s.RunnerPin(t).Version
+			// The target's full image: it may be a tag of the Go runner's repository, not the
+			// service pin's.
+			if pin := s.RunnerPin(t); pin.Source == runner.PinSourceTarget {
+				return s.install.ScriptForImage(pin.Image)
+			}
 		case !errors.Is(err, pgx.ErrNoRows):
 			return "", err
 		}
 	}
-	return s.install.ScriptFor(ver)
+	return s.install.Script()
 }
 
 func orWord(v, word string) string {

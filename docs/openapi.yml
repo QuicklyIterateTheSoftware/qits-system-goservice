@@ -1255,8 +1255,10 @@ components:
       properties:
         runnerImage:
           type: string
-          description: "A full image reference of the service pin's repository, <registry>/qits/qits-system-runner:<tag>,\
-            \ e.g. registry.qits.<domain>/qits/qits-system-runner:2026.1222.33227. A\
+          description: "A full image reference of the Java runner's repository,\
+            \ <registry>/qits/qits-system-runner:<tag>, or of the Go runner's,\
+            \ <registry>/qits/qits-system-runner-go:<tag>, e.g.\
+            \ registry.qits.<domain>/qits/qits-system-runner:2026.1222.33227. A\
             \ digest, another registry or another repository is refused"
     StartTargetSignInRequest:
       type: object
@@ -1376,8 +1378,9 @@ components:
           type: string
         runnerImage:
           type: string
-          description: "The target's own runner image (qits-4294), a tag of the service\
-            \ pin's repository, <registry>/qits/qits-system-runner:<tag>; null when it\
+          description: "The target's own runner image (qits-4294), a tag of the Java\
+            \ runner's repository, <registry>/qits/qits-system-runner:<tag>, or of the Go\
+            \ runner's, <registry>/qits/qits-system-runner-go:<tag>; null when it\
             \ has none and follows the service pin. Set by PUT and cleared by DELETE\
             \ /system/api/targets/{id}/runner-image"
         runnerPin:
@@ -4909,8 +4912,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Target"
         "400":
-          description: "No runnerImage, or one that is not a tag of the service pin's\
-            \ repository, <registry>/qits/qits-system-runner:<tag>"
+          description: "No runnerImage, or one that is not a tag of the Java runner's\
+            \ <registry>/qits/qits-system-runner or the Go runner's\
+            \ <registry>/qits/qits-system-runner-go repository"
         "404":
           description: No such target
         "401":
