@@ -3979,9 +3979,9 @@ paths:
         - qits targets list
         - qits targets list -o json
         output:
-          columns: [name, connectionState, runnerVersion, used.workspace, reservations.workspace,
-            used.desk, reservations.desk, slotsTotal, releaseMemory.used, releaseMemory.total,
-            releaseMemory.queued, login.claude, login.kimi, quarantined, maintenance.active,
+          columns: [name, connectionState, quarantined, maintenance.active, used.workspace, used.desk,
+            slotsTotal, login.claude, login.kimi, releaseMemory.used, releaseMemory.total,
+            releaseMemory.queued, runnerVersion, reservations.workspace, reservations.desk,
             maintenance.until, hostCleanup]
       responses:
         "200":
