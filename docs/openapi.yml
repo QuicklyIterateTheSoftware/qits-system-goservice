@@ -3703,8 +3703,8 @@ paths:
         examples:
         - qits swarm nodes list
         output:
-          columns: [id, hostname, role, status, availability, managerStatus, engineVersion,
-            self]
+          columns: [hostname, role, status, availability, managerStatus, engineVersion,
+            self, id]
       responses:
         "200":
           description: OK
@@ -6590,9 +6590,9 @@ x-qits-action-groups:
       service pins for every target. `set` names the image; `clear` returns the target to
       the service pin. A connected runner on another version is drained (no new leases) and
       told to upgrade to the image before the command answers; a target with no runner
-      connected takes it at its runner's next hello. The effective pin is shown by `qits
-      targets show` as `runner pin`: its version, its image and its source, TARGET for the
-      target's own image and SERVICE for the service pin."
+      connected takes it at its runner's next hello. `qits targets show` shows the
+      effective pin: its version, its image and its source, TARGET for the target's own
+      image and SERVICE for the service pin."
     notes:
     - The image must be a tag of the runner's repository at the service pin's registry,
       <registry>/qits/qits-system-runner:<tag> or <registry>/qits/qits-system-runner-go:<tag>.
