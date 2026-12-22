@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -383,7 +384,12 @@ func (s *Server) handleLeaseLogs(w http.ResponseWriter, r *http.Request) {
 
 	l, err := s.deps.Targets.GetLease(r.Context(), leaseID)
 	if err != nil {
-		s.deps.Targets.RecordAudit(r.Context(), op.Actor, op.Roles, nil, &leaseID, "DOCKER_LOGS", nil, nil, "NOT_FOUND", syserr.MessageOf(err))
+		outcome := "ERROR"
+		var se *syserr.Error
+		if errors.As(err, &se) && se.Status == http.StatusNotFound {
+			outcome = "NOT_FOUND"
+		}
+		s.deps.Targets.RecordAudit(r.Context(), op.Actor, op.Roles, nil, &leaseID, "DOCKER_LOGS", nil, nil, outcome, syserr.MessageOf(err))
 		syserr.WriteError(w, err)
 		return
 	}
@@ -398,6 +404,10 @@ func (s *Server) handleLeaseLogs(w http.ResponseWriter, r *http.Request) {
 		syserr.WriteError(w, err)
 		return
 	}
+	if container == "" {
+		syserr.WriteError(w, syserr.NotFound(noLeaseContainer(leaseID)))
+		return
+	}
 	res, err := s.runTargetDocker(r, *l.TargetID, &leaseID, "LOGS", &container, tail, since, nil, nil)
 	if err != nil {
 		syserr.WriteError(w, err)
@@ -410,7 +420,7 @@ func (s *Server) handleLeaseLogPage(w http.ResponseWriter, r *http.Request) {
 	leaseID := r.PathValue("id")
 	l, err := s.deps.Targets.GetLease(r.Context(), leaseID)
 	if err != nil {
-		syserr.WriteError(w, syserr.LeaseNotFound(leaseID))
+		syserr.WriteError(w, err)
 		return
 	}
 	if !isOperator(r) && l.OwnerApp != s.ownerApp(r) {
@@ -470,16 +480,20 @@ func (s *Server) handleLeaseLogPage(w http.ResponseWriter, r *http.Request) {
 
 	container, err := s.findLeaseContainer(r, *l.TargetID, leaseID)
 	if err != nil {
+		syserr.WriteError(w, logPageCallRefusal(err, leaseID))
+		return
+	}
+	if container == "" {
 		code := "STEP_LOG_GONE"
 		if l.State == string(targets.LeaseQueued) || l.State == string(targets.LeaseGranted) {
 			code = "STEP_NOT_STARTED"
 		}
-		syserr.WriteError(w, syserr.New(http.StatusNotFound, code, err.Error()))
+		syserr.WriteError(w, syserr.New(http.StatusNotFound, code, noLeaseContainer(leaseID)))
 		return
 	}
 	res, err := s.runTargetDocker(r, *l.TargetID, &leaseID, "LOG_PAGE", &container, nil, since, nil, nil)
 	if err != nil {
-		syserr.WriteError(w, err)
+		syserr.WriteError(w, logPageCallRefusal(err, leaseID))
 		return
 	}
 
@@ -576,6 +590,23 @@ func parseLineStamp(line string) *time.Time {
 	return &ts
 }
 
+// logPageCallRefusal is the refusal of a log page the runner did not answer: 409 TARGET_UNAVAILABLE
+// while the target is not connected, as for a command's log (qits-3969).
+func logPageCallRefusal(err error, leaseID string) error {
+	var se *syserr.Error
+	if errors.As(err, &se) && se.Code == syserr.TargetOffline {
+		return syserr.Conflict(syserr.TargetUnavailable, "The runner of lease "+leaseID+"'s target is not connected")
+	}
+	return err
+}
+
+func noLeaseContainer(leaseID string) string {
+	return "Lease " + leaseID + " has no container on target"
+}
+
+// findLeaseContainer is the name of the lease's container on its target, empty when the runner's
+// list holds none. A list that could not be read whole is an error, not an answer: callers take an
+// empty name as a log that is gone (qits-4388).
 func (s *Server) findLeaseContainer(r *http.Request, targetID, leaseID string) (string, error) {
 	res, err := s.deps.Targets.DockerManager().Call(r.Context(), targetID, "LIST_CONTAINERS", nil, nil, nil, nil, nil)
 	if err != nil {
@@ -589,8 +620,9 @@ func (s *Server) findLeaseContainer(r *http.Request, targetID, leaseID string) (
 		body = strings.TrimSpace(*res.Body)
 	}
 	var rows []map[string]any
+	unreadable := res.Truncated
 	if strings.HasPrefix(body, "[") {
-		_ = json.Unmarshal([]byte(body), &rows)
+		unreadable = json.Unmarshal([]byte(body), &rows) != nil || unreadable
 	} else {
 		for _, line := range strings.Split(body, "\n") {
 			line = strings.TrimSpace(line)
@@ -598,9 +630,11 @@ func (s *Server) findLeaseContainer(r *http.Request, targetID, leaseID string) (
 				continue
 			}
 			var row map[string]any
-			if err := json.Unmarshal([]byte(line), &row); err == nil {
-				rows = append(rows, row)
+			if err := json.Unmarshal([]byte(line), &row); err != nil {
+				unreadable = true
+				continue
 			}
+			rows = append(rows, row)
 		}
 	}
 	for _, row := range rows {
@@ -613,7 +647,10 @@ func (s *Server) findLeaseContainer(r *http.Request, targetID, leaseID string) (
 			}
 		}
 	}
-	return "", syserr.NotFound("Lease " + leaseID + " has no container on target")
+	if unreadable {
+		return "", syserr.BadGateway(syserr.DockerFailed, "the runner's list of containers could not be read whole")
+	}
+	return "", nil
 }
 
 func hasLeaseLabel(raw any, leaseID string) bool {

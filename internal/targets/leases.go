@@ -816,7 +816,13 @@ func (s *Service) HoldWorkVolume(ctx context.Context, ownerApp, workKey string, 
 
 		chosen := ""
 		if targetID != nil && *targetID != "" {
+			if rerr := RequireTargetID(*targetID); rerr != nil {
+				return rerr
+			}
 			t, terr := q.GetTarget(ctx, *targetID)
+			if terr != nil && !errors.Is(terr, pgx.ErrNoRows) {
+				return terr
+			}
 			if terr != nil {
 				return syserr.NotFound("No target " + *targetID)
 			}
@@ -1284,6 +1290,9 @@ func (s *Service) GetLeaseExecView(ctx context.Context, leaseID, execID string) 
 		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
 	}
 	row, err := s.q.GetLeaseExec(ctx, execID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return LeaseExecView{}, err
+	}
 	if err != nil || row.LeaseID != leaseID {
 		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
 	}
@@ -1529,6 +1538,9 @@ func (s *Service) CancelLeaseExec(ctx context.Context, leaseID, execID, ownerApp
 		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
 	}
 	row, err := s.q.GetLeaseExec(ctx, execID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return LeaseExecView{}, err
+	}
 	if err != nil || row.LeaseID != leaseID {
 		return LeaseExecView{}, syserr.NotFound("No exec " + execID)
 	}

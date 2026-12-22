@@ -2,9 +2,13 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
@@ -24,13 +28,18 @@ func (s *Server) resolveTargetID(r *http.Request, idOrName string) (string, erro
 
 // resolveTarget is the target a door's {id} names, by UUID or by name.
 func (s *Server) resolveTarget(r *http.Request, idOrName string) (store.Target, error) {
-	if t, err := s.deps.Targets.Queries().GetTarget(r.Context(), idOrName); err == nil {
-		return t, nil
+	q := s.deps.Targets.Queries()
+	if _, err := uuid.Parse(idOrName); err == nil {
+		t, err := q.GetTarget(r.Context(), idOrName)
+		if err == nil || !errors.Is(err, pgx.ErrNoRows) {
+			return t, err
+		}
 	}
-	if t, err := s.deps.Targets.Queries().GetTargetByName(r.Context(), idOrName); err == nil {
-		return t, nil
+	t, err := q.GetTargetByName(r.Context(), idOrName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.Target{}, syserr.NotFound("No target " + idOrName)
 	}
-	return store.Target{}, syserr.NotFound("No target " + idOrName)
+	return t, err
 }
 
 func (s *Server) runTargetDocker(r *http.Request, targetID string, leaseID *string, op string, name *string, tail *int, since *string, argv []string, timeoutSeconds *int) (protocol.DockerResult, error) {
