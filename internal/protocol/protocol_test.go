@@ -58,3 +58,37 @@ func TestBuildEstateCarriesTheHostCleanupScope(t *testing.T) {
 		}
 	}
 }
+
+// qits-4786: the Hello capability pullsBeforeDrain reads false when absent, and upgradeReady
+// always names its version, null when nil.
+func TestPullsBeforeDrainAndUpgradeReady(t *testing.T) {
+	h := DecodeHello(map[string]any{"type": TypeHello, "capabilities": map[string]any{"kvm": false, "pullsBeforeDrain": true}})
+	if !h.PullsBeforeDrain {
+		t.Fatal("pullsBeforeDrain true read false")
+	}
+	for _, caps := range []any{nil, map[string]any{"kvm": true}, map[string]any{"pullsBeforeDrain": "true"}} {
+		if DecodeHello(map[string]any{"capabilities": caps}).PullsBeforeDrain {
+			t.Fatalf("capabilities %v read pullsBeforeDrain true", caps)
+		}
+	}
+	env, err := DecodeEnvelope([]byte(`{"type":"upgradeReady","version":"2026.1222.203357"}`))
+	if err != nil || env.Type != TypeUpgradeReady {
+		t.Fatalf("envelope = %+v %v", env, err)
+	}
+	if u := DecodeUpgradeReady(env.Raw); u.Version == nil || *u.Version != "2026.1222.203357" {
+		t.Fatalf("decoded = %+v", u)
+	}
+	if u := DecodeUpgradeReady(map[string]any{"type": TypeUpgradeReady, "version": nil}); u.Version != nil {
+		t.Fatalf("null version decoded as %v", *u.Version)
+	}
+	for v, want := range map[*string]string{nil: `{"type":"upgradeReady","version":null}`} {
+		raw, err := Encode(BuildUpgradeReady(v))
+		if err != nil || string(raw) != want {
+			t.Fatalf("encoded %s %v, want %s", raw, err, want)
+		}
+	}
+	v := "2026.1222.203357"
+	if raw, _ := Encode(BuildUpgradeReady(&v)); string(raw) != `{"type":"upgradeReady","version":"2026.1222.203357"}` {
+		t.Fatalf("encoded %s", raw)
+	}
+}

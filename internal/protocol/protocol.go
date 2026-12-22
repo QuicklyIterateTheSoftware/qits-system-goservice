@@ -40,6 +40,8 @@ const (
 	TypeDockerResult   = "docker-result"
 	TypeExecResult     = "exec-result"
 	TypeExecExited     = "exec-exited"
+	// TypeUpgradeReady: "I pulled this version and drain now; stop giving me work" (qits-4786).
+	TypeUpgradeReady = "upgradeReady"
 
 	// Runner identity roots
 	Kind            = "targets"
@@ -88,6 +90,9 @@ type Hello struct {
 	Capabilities      map[string]any
 	HeldLeases        []string
 	CredentialVolume  string
+	// PullsBeforeDrain is the capability pullsBeforeDrain (qits-4786): the runner pulls its new
+	// image while it still serves and drains only once it says UpgradeReady. Absent reads false.
+	PullsBeforeDrain bool
 }
 
 func DecodeHello(m map[string]any) Hello {
@@ -103,7 +108,33 @@ func DecodeHello(m map[string]any) Hello {
 		Capabilities:      caps,
 		HeldLeases:        stringList(m, HeldField),
 		CredentialVolume:  credVol,
+		PullsBeforeDrain:  PullsBeforeDrain(caps),
 	}
+}
+
+// PullsBeforeDrain reads the Hello capability pullsBeforeDrain (qits-4786): true only when the
+// runner said true, so an older runner, which writes none, reads false.
+func PullsBeforeDrain(caps map[string]any) bool {
+	v, _ := caps["pullsBeforeDrain"].(bool)
+	return v
+}
+
+// UpgradeReady is the runner's {"type":"upgradeReady","version":"<v>"} (qits-4786): it pulled v
+// and drains now. Version is always written and null when nil.
+type UpgradeReady struct {
+	Version *string
+}
+
+func DecodeUpgradeReady(m map[string]any) UpgradeReady {
+	if v, ok := m["version"].(string); ok {
+		return UpgradeReady{Version: &v}
+	}
+	return UpgradeReady{}
+}
+
+// BuildUpgradeReady is the runner's frame, for tests and fakes that speak as a runner.
+func BuildUpgradeReady(version *string) map[string]any {
+	return map[string]any{"type": TypeUpgradeReady, "version": version}
 }
 
 type LeaseReport struct {

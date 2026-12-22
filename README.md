@@ -208,3 +208,11 @@ the service pin:
   qits-artifacts unreachable or answering anything but 200 is 503 `REGISTRY_UNAVAILABLE`. Either
   way nothing is stored and no runner is told. A clear asks nothing. Configuration:
   `QITS_ARTIFACTS_URL` (default `https://artifacts.qits.<QITS_DOMAIN>/artifacts`).
+- **A runner that pulls before it drains** (Hello capability `pullsBeforeDrain`) is not drained at a
+  pin move: it is told to `Upgrade` and keeps serving (CONNECTED, slots as before) until it answers
+  `{"type":"upgradeReady","version":"<v>"}` for the version it was told; only then is it drained
+  (Ack slots 0). An `upgradeReady` for another version is ignored (the pending `Upgrade` is sent
+  again). A runner without the capability is drained at once, as before. When the pin comes back to
+  the version a runner runs while a rollover is pending, draining or not, it is told to `Upgrade` to
+  its own version (the rollover called off) and serves. The pending rollover lives on the
+  connection: a reconnect's Hello derives it anew.

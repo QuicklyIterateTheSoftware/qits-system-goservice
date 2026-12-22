@@ -31,6 +31,7 @@ type portCallbacks struct {
 	logins       []protocol.LoginState
 	health       []protocol.HealthReport
 	exited       []protocol.ExecExited
+	readies      []protocol.UpgradeReady
 	disconnected []string
 }
 
@@ -77,6 +78,12 @@ func (c *portCallbacks) OnHealthChecked(_ context.Context, _ string, r protocol.
 func (c *portCallbacks) OnExecExited(_ context.Context, _ string, e protocol.ExecExited) {
 	c.mu.Lock()
 	c.exited = append(c.exited, e)
+	c.mu.Unlock()
+}
+
+func (c *portCallbacks) OnUpgradeReady(_ context.Context, _, _ string, u protocol.UpgradeReady) {
+	c.mu.Lock()
+	c.readies = append(c.readies, u)
 	c.mu.Unlock()
 }
 
@@ -269,14 +276,16 @@ func TestSocketDispatchesEveryFrameType(t *testing.T) {
 	portSend(t, c, map[string]any{"type": protocol.TypeLoginState, "claude": "present"})
 	portSend(t, c, map[string]any{"type": protocol.TypeHealthChecked, "requestId": "stray", "ok": true})
 	portSend(t, c, map[string]any{"type": protocol.TypeExecExited, "leaseId": "l1", "execId": "e1", "state": "exited", "exitCode": 0})
+	portSend(t, c, map[string]any{"type": protocol.TypeUpgradeReady, "version": "2026.1222.203357"})
 	portWait(t, "every callback", func() bool {
 		return p.cb.count(func() int {
-			return len(p.cb.inventories) + len(p.cb.usages) + len(p.cb.logins) + len(p.cb.health) + len(p.cb.exited)
-		}) == 5
+			return len(p.cb.inventories) + len(p.cb.usages) + len(p.cb.logins) + len(p.cb.health) + len(p.cb.exited) + len(p.cb.readies)
+		}) == 6
 	})
 	p.cb.mu.Lock()
 	if len(p.cb.hellos) != 1 || p.cb.hellos[0].Slots != 4 || p.cb.inventories[0].Leases[0].LeaseID != "l1" ||
-		*p.cb.usages[0].CPUCount != 8 || p.cb.logins[0].Claude != "PRESENT" || p.cb.exited[0].Report.ExecID != "e1" {
+		*p.cb.usages[0].CPUCount != 8 || p.cb.logins[0].Claude != "PRESENT" || p.cb.exited[0].Report.ExecID != "e1" ||
+		p.cb.readies[0].Version == nil || *p.cb.readies[0].Version != "2026.1222.203357" {
 		p.cb.mu.Unlock()
 		t.Fatalf("callbacks = %+v", p.cb)
 	}

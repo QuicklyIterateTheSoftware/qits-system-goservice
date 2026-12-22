@@ -79,13 +79,22 @@ func (s *Service) OnHello(ctx context.Context, targetID, connID string, hello pr
 		return
 	}
 
-	sess, retired := s.registry.MarkGreeted(ctx, connID, hello.RunnerVersion, hello.Capabilities, upgradingTo)
+	// A runner that pulls before it drains (qits-4786) keeps serving while it pulls: it is greeted
+	// as serving, its rollover is pending, and it is drained only at its UpgradeReady.
+	drainingTo := upgradingTo
+	if hello.PullsBeforeDrain {
+		drainingTo = ""
+	}
+	sess, retired := s.registry.MarkGreeted(ctx, connID, hello.RunnerVersion, hello.Capabilities, drainingTo)
 	if sess == nil {
 		return
 	}
+	if upgradingTo != "" && drainingTo == "" {
+		s.registry.SetPendingUpgrade(connID, upgradingTo)
+	}
 
 	// Send Ack (slots=0 while quarantined or draining)
-	s.sendAckTo(ctx, updated, sess, hello.HeldLeases, upgradingTo != "")
+	s.sendAckTo(ctx, updated, sess, hello.HeldLeases, drainingTo != "")
 
 	// If upgrading, send Upgrade frame right after Ack.
 	if upgradingTo != "" {

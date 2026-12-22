@@ -23,6 +23,8 @@ type TargetCallbacks interface {
 	OnLoginState(ctx context.Context, targetID string, login protocol.LoginState)
 	OnHealthChecked(ctx context.Context, targetID string, rep protocol.HealthReport)
 	OnExecExited(ctx context.Context, targetID string, exited protocol.ExecExited)
+	// OnUpgradeReady: a runner that pulls before it drains pulled the version it names (qits-4786).
+	OnUpgradeReady(ctx context.Context, targetID, connID string, ready protocol.UpgradeReady)
 	OnDisconnected(ctx context.Context, targetID string)
 }
 
@@ -123,6 +125,8 @@ func (h *SocketHandler) dispatch(ctx context.Context, targetID, connID string, e
 		h.cb.OnHello(ctx, targetID, connID, hello)
 	case protocol.TypeHeartbeat:
 		// Touch already updated lastHeardAt.
+	case protocol.TypeUpgradeReady:
+		h.cb.OnUpgradeReady(ctx, targetID, connID, protocol.DecodeUpgradeReady(env.Raw))
 	case protocol.TypeInventory:
 		inv, err := protocol.DecodeInventory(env.Raw)
 		if err != nil {

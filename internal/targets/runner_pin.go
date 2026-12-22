@@ -151,18 +151,37 @@ func (s *Service) updateRunnerImage(ctx context.Context, targetID string, image 
 }
 
 // applyRunnerPin holds t's connected runner to t's effective pin now, rather than at its next
-// Hello: a runner on another version is drained and told to Upgrade, exactly as OnHello answers a
-// Hello against a moved pin; a draining runner whose pin moved back to the version it runs serves
-// again. Nothing is sent to a target with no greeted runner: its next Hello applies the pin.
+// Hello. Nothing is sent to a target with no greeted runner: its next Hello applies the pin.
+//
+//   - The pin moved off the version the runner runs. A runner that pulls before it drains
+//     (pullsBeforeDrain, qits-4786) and still serves is told to Upgrade and keeps serving: its
+//     rollover is pending, and it is drained only at its UpgradeReady. Any other runner, and one
+//     already draining, is drained (Ack slots=0) and told to Upgrade, as OnHello answers a Hello
+//     against a moved pin. A move to a third version while one is pending re-targets it.
+//   - The pin is back at the version the runner runs while a rollover is pending, draining or
+//     not: the runner is told to Upgrade to its own version, which a new runner takes as the
+//     rollover called off and an old one logs as "already is"; a draining runner serves again.
 func (s *Service) applyRunnerPin(ctx context.Context, t store.Target) {
 	sess := s.registry.AnyGreeted(t.ID)
 	if sess == nil {
 		return
 	}
+	connID := sess.Sender.ID()
+	pending, draining, pullsFirst, ok := s.registry.Rollover(connID)
+	if !ok {
+		return
+	}
 	pin := s.RunnerPin(t)
 	if upgradingTo := pin.UpgradeFrom(sess.RunnerVersion); upgradingTo != "" {
-		if !sess.Draining || sess.UpgradingTo != upgradingTo {
-			s.registry.MarkDraining(sess.Sender.ID(), upgradingTo)
+		if pullsFirst && !draining {
+			s.registry.SetPendingUpgrade(connID, upgradingTo)
+			_ = sess.Sender.Send(protocol.BuildUpgrade(upgradingTo, pin.Image, ""))
+			s.log.Info("told a connected runner to upgrade; it serves until it has pulled the image: its target's runner pin moved",
+				"targetId", t.ID, "from", sess.RunnerVersion, "to", upgradingTo, "previouslyPending", pending)
+			return
+		}
+		if !draining || pending != upgradingTo {
+			s.registry.MarkDraining(connID, upgradingTo)
 		}
 		s.sendAckTo(ctx, t, sess, nil, true)
 		_ = sess.Sender.Send(protocol.BuildUpgrade(upgradingTo, pin.Image, ""))
@@ -171,11 +190,59 @@ func (s *Service) applyRunnerPin(ctx context.Context, t store.Target) {
 		s.RequestPass()
 		return
 	}
-	if sess.Draining && s.registry.MarkServing(sess.Sender.ID()) {
+	if pending != "" && sess.RunnerVersion != "" {
+		_ = sess.Sender.Send(protocol.BuildUpgrade(sess.RunnerVersion, pin.Image, ""))
+		s.registry.SetPendingUpgrade(connID, "")
+		s.log.Info(fmt.Sprintf("Target %s (%s): called the rollover to %s off: the pin is back at %s",
+			t.Name, t.ID, pending, sess.RunnerVersion))
+	}
+	if draining && s.registry.MarkServing(connID) {
 		s.sendAckTo(ctx, t, sess, nil, false)
 		s.log.Info("a draining runner serves again: its target's runner pin moved back to its version",
 			"targetId", t.ID, "version", sess.RunnerVersion)
 		s.RequestPass()
+	}
+}
+
+// OnUpgradeReady handles a runner's UpgradeReady (qits-4786): it pulled the version it names and
+// drains now. For the session's pending rollover it is drained (Ack slots=0) and its work goes
+// elsewhere; a stale version while another is pending gets the pending Upgrade again; anything
+// else is logged and ignored.
+func (s *Service) OnUpgradeReady(ctx context.Context, targetID, connID string, ready protocol.UpgradeReady) {
+	version := strOrEmpty(ready.Version)
+	pending, draining, _, ok := s.registry.Rollover(connID)
+	sess := s.registry.Session(connID)
+	if !ok || sess == nil {
+		return
+	}
+	switch {
+	case pending == "":
+		s.log.Info("ignored a runner's upgradeReady: no rollover is pending", "targetId", targetID, "version", version)
+	case version == pending:
+		if draining {
+			s.log.Info("a runner said upgradeReady again for the rollover it drains for", "targetId", targetID, "version", version)
+			return
+		}
+		t, err := s.q.GetTarget(ctx, targetID)
+		if err != nil {
+			s.log.Warn("could not read the target of a runner's upgradeReady", "targetId", targetID, "error", err)
+			return
+		}
+		s.registry.MarkDraining(connID, version)
+		s.sendAckTo(ctx, t, sess, nil, true)
+		s.log.Info("a runner pulled its new image and drains now", "targetId", targetID,
+			"from", sess.RunnerVersion, "to", version)
+		s.RequestPass()
+	default:
+		s.log.Info("ignored a runner's upgradeReady for another version than its pending rollover",
+			"targetId", targetID, "version", version, "pending", pending)
+		t, err := s.q.GetTarget(ctx, targetID)
+		if err != nil {
+			return
+		}
+		if pin := s.RunnerPin(t); pin.Version == pending {
+			_ = sess.Sender.Send(protocol.BuildUpgrade(pending, pin.Image, ""))
+		}
 	}
 }
 

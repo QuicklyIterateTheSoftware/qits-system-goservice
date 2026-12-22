@@ -123,8 +123,9 @@ func TestRunnerPinAChangeReachesAConnectedRunnerAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("clear: %v", err)
 	}
-	if up := s.last(protocol.TypeUpgrade); up != nil {
-		t.Fatalf("a runner at the service pin was told to upgrade: %v", up)
+	// qits-4786: the rollover is called off with an Upgrade to the version it runs.
+	if up := s.last(protocol.TypeUpgrade); up == nil || up["version"] != leasePin || up["image"] != svcImage {
+		t.Fatalf("the call-off upgrade = %v", up)
 	}
 	if ack := s.last(protocol.TypeAck); ack == nil || ack["slots"] != 4 {
 		t.Fatalf("the serving Ack = %v", ack)

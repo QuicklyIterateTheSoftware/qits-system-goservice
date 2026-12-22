@@ -54,6 +54,10 @@ type Session struct {
 	// In-memory login-seen-on-connection tracking
 	LoginSeen    bool
 	Capabilities map[string]any
+	// PendingUpgrade is the version a serving runner that pulls before it drains
+	// (pullsBeforeDrain, qits-4786) was told to Upgrade to and has not yet reported
+	// UpgradeReady for. It lives on the session: a reconnect's Hello derives it anew.
+	PendingUpgrade string
 }
 
 // Registry tracks live runner WebSocket sessions per target and persists
@@ -147,6 +151,7 @@ func (r *Registry) MarkGreeted(ctx context.Context, connID, runnerVersion string
 	s.RunnerVersion = runnerVersion
 	s.Capabilities = caps
 	s.LastHeardAt = now
+	s.PendingUpgrade = "" // every Hello derives its rollover anew (qits-4786)
 	if upgradingTo != "" {
 		s.Draining = true
 		s.UpgradingTo = upgradingTo
@@ -186,6 +191,7 @@ func (r *Registry) MarkDraining(connID, upgradingTo string) {
 	if s, ok := r.byConnID[connID]; ok {
 		s.Draining = true
 		s.UpgradingTo = upgradingTo
+		s.PendingUpgrade = ""
 		s.DrainingAt = now
 		ver := s.RunnerVersion
 		notify = r.prepareAnnounceLocked(s.TargetID, &ver)
@@ -209,6 +215,7 @@ func (r *Registry) MarkServing(connID string) bool {
 	}
 	s.Draining = false
 	s.UpgradingTo = ""
+	s.PendingUpgrade = ""
 	s.DrainingAt = time.Time{}
 	ver := s.RunnerVersion
 	notify = r.prepareAnnounceLocked(s.TargetID, &ver)
@@ -217,6 +224,40 @@ func (r *Registry) MarkServing(connID string) bool {
 		notify()
 	}
 	return true
+}
+
+// SetPendingUpgrade records that the serving session connID was told to Upgrade to version, which
+// it pulls while it keeps serving (qits-4786); "" clears it. It changes no connection state.
+func (r *Registry) SetPendingUpgrade(connID, version string) {
+	r.mu.Lock()
+	if s, ok := r.byConnID[connID]; ok {
+		s.PendingUpgrade = version
+	}
+	r.mu.Unlock()
+}
+
+// Rollover answers the session's pending rollover, the version it is to upgrade to (its pending
+// upgrade while it serves, what it drains for once it drains), whether it drains, and whether
+// its Hello said it pulls before it drains (qits-4786). ok is false for an unknown session.
+func (r *Registry) Rollover(connID string) (pending string, draining, pullsBeforeDrain, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s, ok := r.byConnID[connID]
+	if !ok {
+		return "", false, false, false
+	}
+	pending = s.PendingUpgrade
+	if s.Draining {
+		pending = s.UpgradingTo
+	}
+	return pending, s.Draining, protocol.PullsBeforeDrain(s.Capabilities), true
+}
+
+// Session answers the live session connID, or nil.
+func (r *Registry) Session(connID string) *Session {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.byConnID[connID]
 }
 
 // Touch updates the last-heard timestamp for a live connection.
