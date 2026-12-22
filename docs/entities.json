@@ -183,7 +183,7 @@
           "operationId": "targetDiskUsage",
           "method": "GET",
           "path": "/system/api/targets/{id}/docker/disk-usage",
-          "dto": "JsonNode",
+          "dto": "DockerDiskUsage",
           "kind": "schema",
           "cardinality": "single"
         },
@@ -744,7 +744,7 @@
           "operationId": "targetDiskUsage",
           "method": "GET",
           "path": "/system/api/targets/{id}/docker/disk-usage",
-          "dto": "JsonNode",
+          "dto": "DockerDiskUsage",
           "kind": "schema",
           "cardinality": "single"
         },
