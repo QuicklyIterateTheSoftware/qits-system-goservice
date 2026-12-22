@@ -100,7 +100,6 @@
       ]
     },
     "swarm secrets list": {},
-    "swarm services list": {},
     "swarm services show": {
       "args": [
         {

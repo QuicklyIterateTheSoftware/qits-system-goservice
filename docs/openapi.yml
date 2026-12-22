@@ -3802,7 +3802,7 @@ paths:
       summary: Services
       operationId: listSwarmServices
       x-qits-action:
-      - version: 1
+        version: 1
         command: targets swarm-services
         summary: "List the services of the platform's own swarm: each service's name, mode,
           running and wanted replicas, image, published ports and when it was last
@@ -3815,22 +3815,6 @@ paths:
         examples:
         - qits targets swarm-services
         - qits targets swarm-services -o json
-        output:
-          columns: [name, mode, replicas, image, ports, updatedAt, id]
-      - version: 1
-        command: swarm services list
-        summary: "List the services of the platform's own swarm: each service's name, mode,
-          running and wanted replicas, image, published ports and when it was last
-          updated."
-        notes:
-        - The same as `qits targets swarm-services`.
-        - "These are the platform's services on its swarm, not a target's own
-          containers: `qits targets docker ps` lists those."
-        - Takes qits:admin, qits:admin-agent, qits:desk-admin, qits:system or
-          qits:agent.
-        examples:
-        - qits swarm services list
-        - qits swarm services list -o json
         output:
           columns: [name, mode, replicas, image, ports, updatedAt, id]
       responses:
@@ -3873,7 +3857,7 @@ paths:
         - qits swarm services show --service dev-qits-ci
         - qits swarm services show --service dev-qits-ci -o json
         args:
-          id: { option: --service, completes: swarm services list }
+          id: { option: --service, completes: targets swarm-services }
         output:
           columns: [name, image, mode, replicas, ports, updateOrder, updateParallelism,
           updateFailureAction, restartCondition, healthcheck, networks, mounts, tasks,
