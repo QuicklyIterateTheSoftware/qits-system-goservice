@@ -398,6 +398,10 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (Targe
 		return TargetRegistrationView{}, syserr.BadRequest(
 			fmt.Sprintf("A target's name is a lower-case letter, then up to 63 lower-case letters, digits and hyphens; not '%s'", in.Name))
 	}
+	// The API takes a name wherever it takes an id.
+	if _, err := uuid.Parse(in.Name); err == nil {
+		return TargetRegistrationView{}, syserr.BadRequest("A target cannot be named '" + in.Name + "': it reads as an id")
+	}
 	// GET /targets/<name> is another read for these.
 	if in.Name == "capacity" || in.Name == "usage" || in.Name == "warm-images" {
 		return TargetRegistrationView{}, syserr.BadRequest("A target cannot be named '" + in.Name + "': the API has a path of that name")
@@ -1622,3 +1626,6 @@ func (s *Service) probeImage() string {
 	}
 	return s.cfg.Targets.ProbeImageFallback
 }
+
+// IsTargetName says whether a target may have this name.
+func IsTargetName(text string) bool { return reTargetName.MatchString(text) }

@@ -94,17 +94,35 @@ func TestATargetsNameGivesNoRight(t *testing.T) {
 	}
 }
 
-// An id wins over a name that looks like one.
-func TestAnIDWinsOverAName(t *testing.T) {
+// What has the form of an id is never read as a name, and no new name has that form.
+func TestANameCannotStandForAnID(t *testing.T) {
 	p := portStart(t)
-	id, other := "a0000000-0000-4000-8000-000000000001", "a0000000-0000-4000-8000-000000000002"
-	p.sql(`insert into target (id, name, slots_total, client_id, created_at) values ($1, 'lab', 4, 'c1', now()), ($2, $1::text, 4, 'c2', now()), ($3, 'b0000000-0000-4000-8000-000000000003', 4, 'c3', now())`,
-		id, other, rtLab)
+	id, free := "a0000000-0000-4000-8000-000000000001", "b0000000-0000-4000-8000-000000000003"
+	p.sql(`insert into target (id, name, slots_total, client_id, created_at) values ($1, 'lab', 4, 'c1', now()),
+		('a0000000-0000-4000-8000-000000000002', $1::text, 4, 'c2', now()), ($2, $3, 4, 'c3', now())`, id, rtLab, free)
 	if got := p.want(200, p.admin(), "GET", "/system/api/targets/"+id, ""); pstr(got, "name") != "lab" {
 		t.Errorf("the name won: %v", pstr(got, "name"))
 	}
-	if got := p.want(200, p.admin(), "GET", "/system/api/targets/b0000000-0000-4000-8000-000000000003", ""); pstr(got, "id") != rtLab {
-		t.Errorf("a name like an id is not found: %v", pstr(got, "id"))
+	p.want(404, p.admin(), "DELETE", "/system/api/targets/"+free, "")
+	for _, name := range []string{"c0000000-0000-4000-8000-000000000001", "c0000000000040008000000000000001"} {
+		if got := p.want(400, p.admin(), "POST", "/system/api/targets", `{"name":"`+name+`"}`); !strings.Contains(pstr(got, "message"), "reads as an id") {
+			t.Error(got)
+		}
+	}
+}
+
+// Only a name or an id reaches the database: it would answer the first of these with an error.
+func TestWhatIsNeitherNameNorIDIsNotLookedUp(t *testing.T) {
+	p := aLab(t)
+	for _, ref := range []string{"a%00b", "%ff", "Lab", "lab%20", "lab%2F..%2Flab", "%25", "l_b", "1lab", strings.Repeat("a", 65), "%7B" + rtLab + "%7D",
+		"urn:uuid:" + rtLab, strings.ReplaceAll(rtLab, "-", ""), "lab'--"} {
+		p.want(404, p.admin(), "GET", "/system/api/targets/"+ref, "")
+		p.want(404, p.admin(), "POST", "/system/api/targets/"+ref+"/greenlight", "")
+		p.want(404, p.admin(), "GET", "/system/api/targets/"+ref+"/docker/containers", "")
+		if ref != "lab%20" { // a filter is trimmed
+			p.want(404, p.admin(), "GET", "/system/api/leases?targetId="+ref, "")
+			p.want(404, p.admin(), "GET", "/system/api/work-volumes?targetId="+ref, "")
+		}
 	}
 }
 

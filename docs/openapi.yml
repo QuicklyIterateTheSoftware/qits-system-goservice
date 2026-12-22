@@ -1625,8 +1625,8 @@ components:
       properties:
         dryRun:
           type: boolean
-          description: "Report what would go, remove nothing. Absent or null is a\
-            \ dry run"
+          description: "A dry run, the default, reports what would go and removes nothing.\
+            \ false (--no-dry-run) removes"
         keepStorageBytes:
           type: integer
           format: int64
@@ -1755,8 +1755,8 @@ components:
       properties:
         dryRun:
           type: boolean
-          description: "Report what would go, remove nothing. Absent or null is a\
-            \ dry run"
+          description: "A dry run, the default, reports what would go and removes nothing.\
+            \ false (--no-dry-run) removes"
         minAge:
           type: string
           description: "An ISO-8601 duration (PT2H, P1D): an image younger than it\
@@ -2291,8 +2291,8 @@ components:
       properties:
         dryRun:
           type: boolean
-          description: "Report what would go, remove nothing. Absent or null is a\
-            \ dry run"
+          description: "A dry run, the default, reports what would go and removes nothing.\
+            \ false (--no-dry-run) removes"
         minAge:
           type: string
           description: "An ISO-8601 duration (PT1H): a volume younger than it is\

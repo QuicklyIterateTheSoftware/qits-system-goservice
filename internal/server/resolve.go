@@ -3,28 +3,34 @@ package server
 import (
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
+	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
 
-// resolveTarget is the target with this id or name. Names are unique. An id wins over a name that
-// looks like one.
+// reTargetID is the one spelling of an id that is taken: 8-4-4-4-12.
+var reTargetID = regexp.MustCompile(`^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
+
+// resolveTarget is the target with this id or name. Names are unique. What has the form of an id is
+// only ever an id, so no name can stand for another target's id. What has neither form is refused
+// without a query.
 func (s *Server) resolveTarget(r *http.Request, idOrName string) (store.Target, error) {
-	q := s.deps.Targets.Queries()
-	if _, err := uuid.Parse(idOrName); err == nil {
-		t, err := q.GetTarget(r.Context(), idOrName)
-		if err == nil || !errors.Is(err, pgx.ErrNoRows) {
-			return t, err
-		}
+	unknown := syserr.NotFound("No target " + idOrName)
+	read := s.deps.Targets.Queries().GetTargetByName
+	switch {
+	case reTargetID.MatchString(idOrName):
+		read = s.deps.Targets.Queries().GetTarget
+	case !targets.IsTargetName(idOrName):
+		return store.Target{}, unknown
 	}
-	t, err := q.GetTargetByName(r.Context(), idOrName)
+	t, err := read(r.Context(), idOrName)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return store.Target{}, syserr.NotFound("No target " + idOrName)
+		return store.Target{}, unknown
 	}
 	return t, err
 }
@@ -41,7 +47,7 @@ func (s *Server) targetRef(r *http.Request, idOrName string) (string, error) {
 	t, err := s.resolveTarget(r, idOrName)
 	var refused *syserr.Error
 	if errors.As(err, &refused) && refused.Status == http.StatusNotFound {
-		if _, perr := uuid.Parse(idOrName); perr == nil {
+		if reTargetID.MatchString(idOrName) {
 			return idOrName, nil
 		}
 	}
