@@ -554,15 +554,10 @@ func (s *Service) slotsInTx(ctx context.Context, q *store.Queries, targetRows []
 			v := int(*t.MaxReleaseMemory)
 			maxRel = &v
 		}
-		var cpuCount *int
-		if t.CpuCount != nil {
-			v := int(*t.CpuCount)
-			cpuCount = &v
-		}
 		pool := ReleasePoolOf(maxRel, releaseUsed[t.ID])
 		pool.Builder = BuilderMB(t.BuilderMemoryBytes)
 		pool.Building = imageBuilding[t.ID]
-		pool.CPU = CPUOf(cpuCount, t.CpuLoad)
+		pool.CPU = s.cpuOf(t)
 
 		out = append(out, TargetSlots{
 			ID:           t.ID,
@@ -1081,13 +1076,8 @@ func heldOf(vols []store.WorkVolume, idle, estimate int) []int {
 // once, and fewer while its memory or its CPUs say no. Every placement of a
 // request on a target passes it: a new hold, a move, a resumed container.
 func (s *Service) takesAnotherRequest(t store.Target, held []int, estimate int) bool {
-	var cores *int
-	if t.CpuCount != nil {
-		v := int(*t.CpuCount)
-		cores = &v
-	}
 	atOnce := s.requestsAtOnce(t, estimate)
-	return TakesAnotherRequest(int32OrZero(t.MaxReleaseMemory), CPUOf(cores, t.CpuLoad), held, estimate, &atOnce)
+	return TakesAnotherRequest(int32OrZero(t.MaxReleaseMemory), s.cpuOf(t), held, estimate, &atOnce)
 }
 
 // takesAnotherRequestInTx says whether targetID takes one more release
@@ -1193,12 +1183,7 @@ func (s *Service) releaseMemoryView(ctx context.Context, t store.Target) *Target
 	provMap, _ := s.provisionedVolumesInTx(ctx, s.q)
 	provVols := provMap[t.ID]
 	held := heldOf(provVols, s.poolHoldAt(0), est)
-	var cores *int
-	if t.CpuCount != nil {
-		v := int(*t.CpuCount)
-		cores = &v
-	}
-	reqFree := RequestsTaken(total, CPUOf(cores, t.CpuLoad), held, est, &atOnce)
+	reqFree := RequestsTaken(total, s.cpuOf(t), held, est, &atOnce)
 	return &TargetReleaseMemoryView{
 		Total:          total,
 		Used:           used,

@@ -14,9 +14,13 @@ const (
 	NoReleaseTarget = "no target offers release memory"
 )
 
+// CPUState is what a target's runner reports of its CPUs (qits-4386). Load is the load average of
+// a minute, which counts what waits for a disk too; Use is the mean share of CPU time in use, in
+// percent, which does not. A runner that reports no use leaves it nil.
 type CPUState struct {
 	Cores int
 	Load  float64
+	Use   *float64
 }
 
 var CPUUnknown = CPUState{Cores: 0, Load: -1}
@@ -28,9 +32,26 @@ func CPUOf(cores *int, load *float64) CPUState {
 	return CPUState{Cores: *cores, Load: *load}
 }
 
-func (c CPUState) Known() bool { return c.Cores > 0 && c.Load >= 0 }
-func (c CPUState) Busy() bool  { return c.Known() && c.Load >= float64(c.Cores) }
+func (c CPUState) WithUse(percent *float64) CPUState {
+	c.Use = percent
+	return c
+}
 
+func (c CPUState) Known() bool { return c.Cores > 0 && c.Load >= 0 }
+
+// Loaded says whether as much runs or waits as there are cores, for a CPU or for a disk.
+func (c CPUState) Loaded() bool { return c.Known() && c.Load >= float64(c.Cores) }
+
+// Busy says whether the CPUs themselves are busy: by their use, else, unknown, by the load.
+func (c CPUState) Busy() bool {
+	if c.Use != nil {
+		return *c.Use >= CPUBusyPercent
+	}
+	return c.Loaded()
+}
+
+// IdleTenths orders targets, by the load: one whose disk is behind comes after an idle one, even
+// with idle CPUs.
 func (c CPUState) IdleTenths() int {
 	if !c.Known() {
 		return 10
@@ -94,12 +115,11 @@ func PoolHold(units int, limitBytes int64) int {
 	return int(u)
 }
 
-func (p ReleasePool) Offered() bool         { return p.Total > 0 }
-func (p ReleasePool) BuilderKnown() bool    { return p.Builder > 0 }
-func (p ReleasePool) BuilderFree() int      { return maxInt(0, p.Builder-p.Building) }
-func (p ReleasePool) Free() int             { return maxInt(0, p.Total-p.Used) }
-func (p ReleasePool) Open() int             { return maxInt(0, p.Free()-p.Reserved) }
-func (p ReleasePool) CPUBusy(hold int) bool { return hold > 0 && p.CPU.Busy() }
+func (p ReleasePool) Offered() bool      { return p.Total > 0 }
+func (p ReleasePool) BuilderKnown() bool { return p.Builder > 0 }
+func (p ReleasePool) BuilderFree() int   { return maxInt(0, p.Builder-p.Building) }
+func (p ReleasePool) Free() int          { return maxInt(0, p.Total-p.Used) }
+func (p ReleasePool) Open() int          { return maxInt(0, p.Free()-p.Reserved) }
 
 func (p ReleasePool) BuilderFits(units int) bool {
 	return !p.BuilderKnown() || p.Building == 0 || p.Building+units <= p.Builder
@@ -710,7 +730,7 @@ func chooseRelease(candidates []TargetSlots, req AllocRequest) AllocDecision {
 			continue
 		}
 		offered = true
-		if t.Release.CPUBusy(hold) && hold <= t.Release.Open() {
+		if cpuRefusal(t, req.Type, hold) != "" && hold <= t.Release.Open() {
 			cp := t
 			cpuShort = &cp
 			continue
@@ -736,7 +756,7 @@ func chooseRelease(candidates []TargetSlots, req AllocRequest) AllocDecision {
 	case !offered:
 		detail = NoReleaseTarget
 	case cpuShort != nil && !poolShort && !bShort:
-		detail = cpuBusyDetail(*cpuShort)
+		detail = cpuRefusal(*cpuShort, req.Type, hold)
 	case poolShort:
 		detail = fmt.Sprintf("no target has %d MB of release memory free", hold)
 	default:
@@ -795,11 +815,14 @@ func BuildsAtOnce(poolMB int, cores *int, estimateMB, coresPerBuild int) int {
 	return maxInt(1, minInt(byMem, byCores))
 }
 
+// TakesAnotherRequest says whether a target takes one more release request. A high load holds a new
+// one back with idle CPUs too (qits-4386): its checkout and builds would write to the disk that
+// is behind.
 func TakesAnotherRequest(poolMB int, cpu CPUState, held []int, estimate int, builds *int) bool {
 	if builds != nil && *builds > 0 && len(held) >= *builds {
 		return false
 	}
-	if poolMB <= 0 || cpu.Busy() {
+	if poolMB <= 0 || cpu.Busy() || cpu.Loaded() {
 		return false
 	}
 	sum := int64(maxInt(0, estimate))
@@ -876,8 +899,8 @@ func releaseRefusal(t TargetSlots, slotType SlotType, units int, chargeBytes int
 		return fmt.Sprintf("target %s offers %d MB of release memory, less than the %d MB this lease holds: it never fits there",
 			t.Name, t.Release.Total, hold)
 	}
-	if t.Release.CPUBusy(hold) {
-		return cpuBusyDetail(t)
+	if why := cpuRefusal(t, slotType, hold); why != "" {
+		return why
 	}
 	if hold > t.Release.Free() {
 		return fmt.Sprintf("target %s has %d of %d MB of release memory free, not %d",
@@ -893,7 +916,32 @@ func releaseRefusal(t TargetSlots, slotType SlotType, units int, chargeBytes int
 	return ""
 }
 
+// cpuRefusal is why t's CPUs or load hold back a lease that adds hold MB, "" when they do not
+// (qits-4386). Busy CPUs hold back all of them. A high load with idle CPUs, most likely a busy
+// disk, holds back an image build only, which would write to that disk.
+func cpuRefusal(t TargetSlots, slotType SlotType, hold int) string {
+	switch {
+	case hold <= 0:
+		return ""
+	case t.Release.CPU.Busy():
+		return cpuBusyDetail(t)
+	case slotType == SlotImageBuild && t.Release.CPU.Loaded():
+		return underLoadDetail(t)
+	}
+	return ""
+}
+
+// underLoadDetail says "waits in the queue" on purpose: qits-release counts a wait with these
+// words as queue time, as it does one for busy CPUs.
+func underLoadDetail(t TargetSlots) string {
+	return fmt.Sprintf("target %s is under load, most likely waiting for its disk (load %.1f on %d cores, %.0f%% CPU in use); this waits in the queue until the load is lower",
+		t.Name, t.Release.CPU.Load, t.Release.CPU.Cores, *t.Release.CPU.Use)
+}
+
 func cpuBusyDetail(t TargetSlots) string {
+	if use := t.Release.CPU.Use; use != nil {
+		return fmt.Sprintf("target %s's CPUs are busy (%.0f%% in use); this waits for one to be free", t.Name, *use)
+	}
 	return fmt.Sprintf("target %s's CPUs are busy (load %.1f on %d cores); this waits for one to be free",
 		t.Name, t.Release.CPU.Load, t.Release.CPU.Cores)
 }

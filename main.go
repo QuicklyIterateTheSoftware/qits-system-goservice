@@ -283,6 +283,10 @@ func run(ctx context.Context) error {
 	if _, err := targetSvc.RegisterStorageGauges(otel.Meter("qits-system-go/targets"), nil); err != nil {
 		log.Warn("target storage gauges unavailable", "error", err)
 	}
+	// Every target's load beside its CPU use (qits-4386).
+	if _, err := targetSvc.RegisterCPUGauges(otel.Meter("qits-system-go/targets"), nil); err != nil {
+		log.Warn("target CPU gauges unavailable", "error", err)
+	}
 
 	// --- HTTP + Direct Ingress ---
 	var probes health.Registry

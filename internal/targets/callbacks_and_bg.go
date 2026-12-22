@@ -425,9 +425,11 @@ func (s *Service) applyNodeFacts(ctx context.Context, targetID string, node *pro
 				v := int(*t.CpuCount)
 				oldCores = &v
 			}
-			oldBusy := CPUOf(oldCores, t.CpuLoad).Busy()
-			newBusy := CPUOf(node.CPUCount, node.CPULoad1).Busy()
-			cpuBusyFlipped = oldBusy != newBusy
+			use := s.cpuUse(targetID, now)
+			before := CPUOf(oldCores, t.CpuLoad).WithUse(use)
+			after := CPUOf(node.CPUCount, node.CPULoad1).WithUse(use)
+			cpuBusyFlipped = before.Busy() != after.Busy() || before.Loaded() != after.Loaded()
+			s.recordCPULoad(targetID, node.CPUCount, node.CPULoad1)
 			_ = q.UpdateTargetCpu(ctx, store.UpdateTargetCpuParams{
 				ID:       t.ID,
 				CpuCount: intPtrToInt32Ptr(node.CPUCount),

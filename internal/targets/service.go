@@ -111,6 +111,11 @@ type Service struct {
 	publishedUsage map[string]publishedUsage
 	usageNames     map[string]string // target id -> name, as last read with a published usage
 
+	// cpus is what each runner reported of its CPUs (qits-4386), behind its own lock: the usage
+	// view reads it while it holds usageMu.
+	cpuMu sync.Mutex
+	cpus  map[string]*cpuReport
+
 	// ackedProbe holds, per target, the session last sent an Ack and the login-probe image that
 	// Ack named (qits-4307), so RefreshProbeImages re-sends the Ack to a connected runner once the
 	// probe image moves, instead of leaving it on the one named at its startup handshake.
@@ -230,6 +235,9 @@ func (s *Service) ResetInMemory() {
 	s.publishedUsage = map[string]publishedUsage{}
 	s.usageNames = map[string]string{}
 	s.usageMu.Unlock()
+	s.cpuMu.Lock()
+	s.cpus = nil
+	s.cpuMu.Unlock()
 	s.probeMu.Lock()
 	s.ackedProbe = nil
 	s.probeMu.Unlock()
@@ -1252,6 +1260,10 @@ func (s *Service) RecordUsage(ctx context.Context, targetID string, u protocol.N
 		DiskUsedBytes:    u.DiskUsedBytes,
 		DiskTotalBytes:   u.DiskTotalBytes,
 		SampledAt:        now,
+	}
+
+	if s.recordCPUUse(targetID, u.CPUBusyPercent, now) {
+		s.RequestPass()
 	}
 
 	s.usageMu.Lock()
