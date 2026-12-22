@@ -2508,9 +2508,9 @@ paths:
           id: { position: 1 }
         output:
           columns: [id, slotType, ownerApp, ownerRef, state, detail, resolvers, resolversStale,
-          targetId, projectId, workKey, releaseMemory, priority, exitCode, oomKills,
-          oomScope, oomKilled, memoryPeakBytes, requestedAt, grantedAt, startedAt,
-          endedAt]
+            targetId, projectId, workKey, releaseMemory, priority, exitCode, oomKills,
+            oomScope, oomKilled, memoryPeakBytes, requestedAt, grantedAt, startedAt,
+            endedAt]
       parameters:
       - name: id
         description: The lease's id.
@@ -2573,9 +2573,9 @@ paths:
           reason: {}
         output:
           columns: [id, slotType, ownerApp, ownerRef, state, detail, resolvers, resolversStale,
-          targetId, projectId, workKey, releaseMemory, priority, exitCode, oomKills,
-          oomScope, oomKilled, memoryPeakBytes, requestedAt, grantedAt, startedAt,
-          endedAt]
+            targetId, projectId, workKey, releaseMemory, priority, exitCode, oomKills,
+            oomScope, oomKilled, memoryPeakBytes, requestedAt, grantedAt, startedAt,
+            endedAt]
       parameters:
       - name: id
         description: The lease's id.
@@ -3639,7 +3639,7 @@ paths:
         - qits swarm nodes list
         output:
           columns: [id, hostname, role, status, availability, managerStatus, engineVersion,
-          self]
+            self]
       responses:
         "200":
           description: OK
@@ -3681,7 +3681,7 @@ paths:
           id: { option: --node, completes: swarm nodes list }
         output:
           columns: [id, hostname, role, status, availability, managerStatus, engineVersion,
-          address, os, architecture, cpus, memoryBytes, self, createdAt, updatedAt]
+            address, os, architecture, cpus, memoryBytes, self, createdAt, updatedAt]
       parameters:
       - name: id
         description: The node's id or hostname, or self.
@@ -3860,8 +3860,8 @@ paths:
           id: { option: --service, completes: targets swarm-services }
         output:
           columns: [name, image, mode, replicas, ports, updateOrder, updateParallelism,
-          updateFailureAction, restartCondition, healthcheck, networks, mounts, tasks,
-          createdAt, updatedAt, id]
+            updateFailureAction, restartCondition, healthcheck, networks, mounts, tasks,
+            createdAt, updatedAt, id]
       parameters:
       - name: id
         description: The service's name or id.
@@ -4045,9 +4045,9 @@ paths:
         output:
           rows: targets
           columns: [name, online, connectionState, cpu.busyPercent, cpu.cores,
-          memory.usedBytes, memory.totalBytes, releaseMemory.used,
-          releaseMemory.total, storage.usedBytes, storage.totalBytes, leases.running,
-          leases.queued, sampledAt]
+            memory.usedBytes, memory.totalBytes, releaseMemory.used,
+            releaseMemory.total, storage.usedBytes, storage.totalBytes, leases.running,
+            leases.queued, sampledAt]
       responses:
         "200":
           description: "Every target, by name, and the unplaced queue"
