@@ -476,3 +476,20 @@ func TestAdhocSecretsStayInside(t *testing.T) {
 		}
 	}
 }
+
+func TestAnOutageOfThisServiceEndsNoAdhocLease(t *testing.T) {
+	r := leaseNewRig(t, nil, nil)
+	id := r.adhoc("1")
+	r.claim(id)
+	r.report(id, "RUNNING")
+	// The last report is from before the outage, and this service started a moment ago.
+	r.exec("update lease set last_report_at = last_report_at - interval '1 hour' where id = $1", id)
+	r.svc.EndingDeadlineTick(r.ctx, time.Now().UTC().Add(9*time.Minute))
+	if l := r.leaseRow(id); l.State != "RUNNING" {
+		t.Errorf("after an outage = %s (%v)", l.State, l.Detail)
+	}
+	r.svc.EndingDeadlineTick(r.ctx, time.Now().UTC().Add(11*time.Minute))
+	if l := r.leaseRow(id); l.State != "ENDED" {
+		t.Errorf("still no report = %s", l.State)
+	}
+}

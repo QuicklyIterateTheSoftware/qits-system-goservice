@@ -87,6 +87,8 @@ type Service struct {
 	events       *Events
 	loginIssues  *LoginIssues
 	log          *slog.Logger
+	// started: no CLI could report before it (qits-4754).
+	started time.Time
 
 	// releaseAdmitMu serialises what places a release request on a target
 	// (qits-4049): a volume hold and a RELEASE lease's create each check the
@@ -151,6 +153,7 @@ func NewService(
 		log = slog.Default()
 	}
 	s := &Service{
+		started:        time.Now().UTC(),
 		pool:           pool,
 		q:              store.New(pool),
 		cfg:            cfg,

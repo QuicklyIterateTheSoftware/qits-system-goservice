@@ -88,7 +88,7 @@ slot, maximum, capacity or waiting number counts it.
   gives `env` to the container only, and adds no mount, privilege or network because of the spec.
 - The CLI reports: `POST /system/api/leases/{id}/report` with RUNNING, again and again, then EXITED,
   FAILED or ENDED. The lease's states and `TargetLeaseChanged` events are those of any lease.
-- Without a report for `QITS_SYSTEM_LEASES_ADHOC_REPORT_GRACE` (default `10m`) a claimed lease ends.
+- Without a report for `QITS_SYSTEM_LEASES_ADHOC_REPORT_GRACE` (default `10m`) a claimed lease ends. The time starts again when this service starts.
   The CLI's next report then answers `410 LEASE_ENDED`.
 - When the owner ends a claimed lease, it is ENDING. The CLI sees that in the answer to its next
   report, stops the container and reports ENDED.

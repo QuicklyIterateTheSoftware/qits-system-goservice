@@ -243,8 +243,12 @@ func adhocDetail(said LeaseState, given *string) *string {
 
 // endUnreportedAdhoc ends every claimed ADHOC lease that is GRANTED, RUNNING or ENDING and whose
 // CLI did not report for AdhocReportGrace. The CLI learns of it from the refusal of its next report.
+// No CLI could report while this service was down, so a new start gives each one the whole time again.
 func (s *Service) endUnreportedAdhoc(ctx context.Context, now time.Time) {
 	since := now.Add(-s.cfg.Targets.AdhocReportGrace)
+	if since.Before(s.started) {
+		return
+	}
 	rows, err := s.q.ListAdhocLeasesUnreportedSince(ctx, since)
 	if err != nil {
 		s.log.Warn("could not read the ADHOC leases without reports", "error", err)
