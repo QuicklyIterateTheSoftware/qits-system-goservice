@@ -95,6 +95,13 @@ to its scheduled housekeeping pass.
 `DISK_USAGE` and `VOLUME_SIZES` (`docker/disk-usage`, `docker/volume-sizes`) are waited for 135 s,
 as the runner walks every volume for them; `disk-usage` answers docker's four stores (Images,
 Containers, Local Volumes, Build Cache), each with `TotalCount`, `Active`, `Size` and `Reclaimable`.
+After a `docker system df` that timed out, the runner answers `DISK_USAGE` `FAILED` at once for its
+backoff window (1 h by default, "backing off since <time>", qits-4367): 502 `DOCKER_FAILED` here.
+
+The image report's kept reasons also include `BUSY` (a large image the runner held back while an
+image build ran on the node; the next run takes it) and `NOT_ATTEMPTED` (docker stopped answering
+the runner's liveness probe between two removals), and its `stopped` says why a run stopped early
+(qits-4367). The door relays them verbatim and decodes none of them.
 
 ## Target disk: gauges, history and the alert (qits-4266)
 

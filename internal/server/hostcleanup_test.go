@@ -120,6 +120,28 @@ func TestHostCleanupImagesRelaysTheRequestAndAnswersTheReportVerbatim(t *testing
 	}
 }
 
+// qits-4367: the runner's paced image run keeps a large image BUSY under an image build and the
+// candidates it never reached NOT_ATTEMPTED, and says in stopped why it stopped. The door decodes
+// none of it: the report reaches the caller as the runner wrote it.
+func TestHostCleanupImagesRelaysBusyNotAttemptedAndStoppedVerbatim(t *testing.T) {
+	s := connectedLab(t)
+	g := &gcRunner{}
+	report := `{"scope":"NODE","targetId":"t","dryRun":false,"examined":3,"bytesReclaimed":5000000,` +
+		`"removed":[{"id":"sha256:9","tags":[],"sizeBytes":5000000,"reason":"DANGLING"}],` +
+		`"kept":[{"id":"sha256:8","tags":[],"sizeBytes":13400000000,"reason":"BUSY"},` +
+		`{"id":"sha256:7","tags":["old/thing:a"],"sizeBytes":6000000,"reason":"NOT_ATTEMPTED"}],` +
+		`"failed":[],"stopped":"docker version did not answer within 10s"}`
+	g.install(s, func(req map[string]any) map[string]any { return dockerResult(req, "OK", report) })
+
+	status, body := s.rawCall(s.alice, "POST", "/system/api/targets/"+s.lab+"/docker/gc/images", `{"dryRun":false}`)
+	if status != 200 {
+		t.Fatalf("status = %d, want 200; body = %s", status, body)
+	}
+	if body != report {
+		t.Errorf("body = %s, want the runner's report verbatim %s", body, report)
+	}
+}
+
 func TestHostCleanupDefaultsToADryRun(t *testing.T) {
 	s := connectedLab(t)
 	g := &gcRunner{}

@@ -1614,7 +1614,9 @@ components:
       type: object
       description: "The runner's report, as qits-containers-service's ImageGcResponse\
         \ spelled it, with the scope it applied. Kept reasons: IN_USE, PROTECTED,\
-        \ PINNED, TOO_YOUNG, OUT_OF_SCOPE; removed: DANGLING, UNPINNED"
+        \ PINNED, TOO_YOUNG, OUT_OF_SCOPE, BUSY (a large image held back while an\
+        \ image build runs; the next run takes it), NOT_ATTEMPTED (not reached: docker\
+        \ stopped answering, see stopped); removed: DANGLING, UNPINNED (qits-4367)"
       properties:
         dryRun:
           type: boolean
@@ -1636,6 +1638,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TargetImageGcFailure"
+        stopped:
+          type: string
+          description: "Why the run stopped before its last removal: docker did not\
+            \ answer the runner's liveness probe (qits-4367). Null or absent when it\
+            \ ran through"
         scope:
           $ref: "#/components/schemas/HostCleanup"
           description: The scope the runner applied
@@ -4078,6 +4085,11 @@ paths:
                 $ref: "#/components/schemas/JsonNode"
         "404":
           description: No such target
+        "502":
+          description: "DOCKER_FAILED: docker failed or timed out on the runner (120\
+            \ s). After a timeout the runner answers this at once, without asking docker,\
+            \ for its backoff window (1 h by default; \"backing off since <time>\",\
+            \ qits-4367)"
         "504":
           description: "DOCKER_TIMEOUT: no answer within 135 s"
         "401":
