@@ -38,8 +38,23 @@ func TestLeaseTransitionStarting(t *testing.T) {
 	}
 	// runningStartingDoesNotMoveOrTouchDetail
 	run := leaseRow("RUNNING", nil)
-	if transitionLease(&run, leaseStarting(leaseP("pulling again")), leaseT0) || run.Detail != nil {
+	if transitionLease(&run, leaseStarting(leaseP("its container is made and not started yet")), leaseT0) || run.Detail != nil {
 		t.Fatal("STARTING on RUNNING moved")
+	}
+	// qits-4735: a RUNNING lease says that its image is pulled, until its container runs again
+	if !transitionLease(&run, leaseStarting(&pulling), leaseT0) || run.State != "RUNNING" || *run.Detail != pulling {
+		t.Fatalf("running + pulling = %s %v", run.State, run.Detail)
+	}
+	if transitionLease(&run, leaseStarting(leaseP(pulling)), leaseT0) {
+		t.Fatal("the same pull again moved")
+	}
+	if !transitionLease(&run, &protocol.LeaseReport{State: "RUNNING"}, leaseT0) || run.State != "RUNNING" || run.Detail != nil || run.StartedAt != nil {
+		t.Fatalf("pulled + running = %s %v %v", run.State, run.Detail, run.StartedAt)
+	}
+	grow := "waits to grow to 320 MB of release memory: target x is busy"
+	grows := leaseRow("RUNNING", &grow)
+	if transitionLease(&grows, leaseStarting(&pulling), leaseT0) || transitionLease(&grows, &protocol.LeaseReport{State: "RUNNING"}, leaseT0) || *grows.Detail != grow {
+		t.Fatalf("a growth that waits = %v", grows.Detail)
 	}
 	// grantedStartingThenRunningClearsTheDetail
 	if !transitionLease(&l, &protocol.LeaseReport{State: "running"}, leaseT0) || l.State != "RUNNING" || l.Detail != nil || !l.StartedAt.Equal(leaseT0) {

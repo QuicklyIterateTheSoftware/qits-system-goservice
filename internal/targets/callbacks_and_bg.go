@@ -569,6 +569,10 @@ func (s *Service) OnDisconnected(ctx context.Context, targetID string) {
 
 // --- Inventory state transition helpers (matching Leases.java) ---
 
+// pullDetail says whether d is a runner's word that a lease waits for its image:
+// "pulling <image> since <instant>".
+func pullDetail(d *string) bool { return d != nil && strings.HasPrefix(*d, "pulling ") }
+
 func transitionLease(l *store.Lease, rep *protocol.LeaseReport, now time.Time) bool {
 	if rep == nil {
 		if l.State == string(LeaseEnding) {
@@ -591,7 +595,11 @@ func transitionLease(l *store.Lease, rep *protocol.LeaseReport, now time.Time) b
 		switch said {
 		case "RUNNING":
 			if l.State == string(LeaseRunning) {
-				return false
+				if !pullDetail(l.Detail) {
+					return false
+				}
+				l.Detail = nil
+				return true
 			}
 			l.State = string(LeaseRunning)
 			l.StartedAt = &now
@@ -599,7 +607,14 @@ func transitionLease(l *store.Lease, rep *protocol.LeaseReport, now time.Time) b
 			return true
 		case "STARTING":
 			if l.State != string(LeaseGranted) {
-				return false
+				// qits-4735: a RUNNING lease whose container is made again stays RUNNING, and says
+				// that its image is pulled. Another reason it has, a growth that waits, stays.
+				if !pullDetail(rep.Detail) || l.Detail != nil && !pullDetail(l.Detail) || strOrEmpty(l.Detail) == *rep.Detail {
+					return false
+				}
+				d := *rep.Detail
+				l.Detail = &d
+				return true
 			}
 			var det *string
 			if rep.Detail != nil && strings.TrimSpace(*rep.Detail) != "" {
