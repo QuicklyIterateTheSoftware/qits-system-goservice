@@ -185,7 +185,7 @@ components:
       properties:
         slotType:
           type: string
-          description: "WORKSPACE, DESK, RELEASE or IMAGE_BUILD; must be the caller's"
+          description: "WORKSPACE, DESK, RELEASE, IMAGE_BUILD or ADHOC; must be the caller's"
         ownerRef:
           type: string
           description: "The owner's own key for the work (a run id, a row id)"
@@ -256,6 +256,13 @@ components:
             \ outputDir, buildArgs, tags, cacheFrom, cacheInline}. Required on IMAGE_BUILD,\
             \ refused on every other type"
           type: array
+        holder:
+          type: string
+          maxLength: 255
+          description: "The person an ADHOC lease is for (qits-4754): the sub of their\
+            \ token, which only they may claim the lease with. Required on an ADHOC\
+            \ lease, refused on any other type. An ADHOC lease takes no releaseMemory,\
+            \ repository, imageBuild, pinTargetId, avoidTargetId, adopt or requires"
         requires:
           type: array
           items:
@@ -606,7 +613,8 @@ components:
         spec:
           $ref: "#/components/schemas/JsonNode"
           description: "LeaseSpec{image, env, user, limits}; every env value reads\
-            \ \"<redacted>\", the keys are kept. specHash is the stored spec's, unredacted"
+            \ \"<redacted>\", the keys are kept. specHash is the stored spec's, unredacted.\
+            \ Null on an ADHOC lease (qits-4754): only a claim answers its spec"
           type: object
         specHash:
           type: string
@@ -707,6 +715,69 @@ components:
           type: string
           description: Image digest built or pushed by an IMAGE_BUILD lease (qits-3379);
             else null
+        holder:
+          type: string
+          description: "The person an ADHOC lease is for (qits-4754), as the sub of\
+            \ their token; else null"
+        host:
+          type: string
+          description: The machine that claimed an ADHOC lease (qits-4754); null until
+            it is claimed, and on any other type
+    ClaimLeaseRequest:
+      type: object
+      required:
+      - claimant
+      - host
+      properties:
+        claimant:
+          type: string
+          maxLength: 255
+          description: "The id of the CLI installation that claims. Keep it secret:\
+            \ every report needs it and no answer shows it"
+        host:
+          type: string
+          maxLength: 255
+          description: The name of the machine the container runs on
+    ClaimedLease:
+      type: object
+      required:
+      - lease
+      - spec
+      properties:
+        lease:
+          $ref: "#/components/schemas/Lease"
+        spec:
+          $ref: "#/components/schemas/JsonNode"
+          description: "The lease's spec as its owner gave it, unredacted: LeaseSpec{image,\
+            \ env, user, limits, mountPolicy}. It carries secrets, so do not log it"
+          type: object
+    ReportLeaseRequest:
+      type: object
+      required:
+      - claimant
+      - state
+      properties:
+        claimant:
+          type: string
+          maxLength: 255
+          description: The claimant of the claim
+        state:
+          type: string
+          enum:
+          - RUNNING
+          - EXITED
+          - FAILED
+          - ENDED
+          description: "RUNNING: the container runs; repeat it, it keeps the lease\
+            \ alive. EXITED: it ended by itself. FAILED: it could not start. ENDED:\
+            \ it is removed"
+        detail:
+          type: string
+          description: A reason, cut to 2000 characters; ignored with RUNNING
+        exitCode:
+          type: integer
+          format: int32
+          description: "The container's exit code, for EXITED, FAILED and ENDED"
     LeaseExec:
       type: object
       required:
@@ -1277,6 +1348,7 @@ components:
       - DESK
       - RELEASE
       - IMAGE_BUILD
+      - ADHOC
     StartExecRequest:
       type: object
       properties:
@@ -2511,7 +2583,8 @@ paths:
         - qits:desk-admin
         - qits:agent
     post:
-      summary: Ask for a slot of the caller's type; QUEUED until granted
+      summary: "Ask for a slot of the caller's type; QUEUED until granted. An ADHOC lease\
+        \ waits QUEUED without a limit until its holder claims it (qits-4754)"
       operationId: createLease
       requestBody:
         content:
@@ -2530,7 +2603,8 @@ paths:
           description: "A malformed request, IMAGE_NOT_ALLOWED, NOT_A_RELEASE_WORK_KEY:\
             \ a RELEASE lease's work key does not start with rel-, or MOUNT_POLICY_NOT_ALLOWED:\
             \ a mountPolicy on a lease that is not a RELEASE request's; UNKNOWN_CAPABILITY:\
-            \ requires names a capability other than kvm, or one twice (qits-4171)"
+            \ requires names a capability other than kvm, or one twice (qits-4171).\
+            \ Also a holder on any type but ADHOC, and an ADHOC lease without one"
         "403":
           description: "REPOSITORY_NOT_IN_PROJECT: the repository is not of the lease's own project"
         "409":
@@ -2656,7 +2730,8 @@ paths:
           type: string
       responses:
         "200":
-          description: "The lease, ENDING or ENDED"
+          description: "The lease, ENDING or ENDED. A claimed ADHOC lease is ENDING until its\
+            \ holder reports it or the grace time runs out (qits-4754)"
           content:
             application/json:
               schema:
@@ -2716,7 +2791,8 @@ paths:
         "404":
           description: "NO_SUCH_LEASE: no such lease"
         "409":
-          description: "NOT_A_RELEASE_LEASE; LEASE_NOT_RUNNING; EXEC_LIMIT: 4 run\
+          description: "NOT_A_RELEASE_LEASE; LEASE_NOT_RUNNING; LEASE_IS_ADHOC: its holder's\
+            \ machine runs it, not a target (qits-4754); EXEC_LIMIT: 4 run\
             \ already (a preparer: release.preparer-concurrency); EXEC_BUSY: in a\
             \ preparer, one for the same request runs; EXEC_REFUSED: the runner refused\
             \ it; TARGET_UNAVAILABLE: the runner is not connected; RELEASE_ISOLATION_UNSUPPORTED:\
@@ -2766,6 +2842,9 @@ paths:
           description: A key that is not a short token
         "404":
           description: "NO_SUCH_LEASE: no such lease, or not the caller's"
+        "409":
+          description: "LEASE_IS_ADHOC: its holder's\
+            \ machine runs it, not a target (qits-4754)"
         "401":
           description: Not Authorized
         "403":
@@ -2803,6 +2882,9 @@ paths:
                 $ref: "#/components/schemas/LeaseExec"
         "404":
           description: "NO_SUCH_EXEC, or NO_SUCH_LEASE: no such lease of the caller's"
+        "409":
+          description: "LEASE_IS_ADHOC: its holder's\
+            \ machine runs it, not a target (qits-4754)"
         "401":
           description: Not Authorized
         "403":
@@ -2844,7 +2926,8 @@ paths:
         "404":
           description: "NO_SUCH_EXEC, or NO_SUCH_LEASE: no such lease"
         "409":
-          description: TARGET_UNAVAILABLE
+          description: "TARGET_UNAVAILABLE; LEASE_IS_ADHOC: its holder's\
+            \ machine runs it, not a target (qits-4754)"
         "502":
           description: DOCKER_FAILED
         "504":
@@ -2893,7 +2976,8 @@ paths:
           description: "NO_SUCH_EXEC: no such command in the lease, or no such lease\
             \ of the caller's. Never for a command the lease ran, ended or not"
         "409":
-          description: "LEASE_NOT_RUNNING: the log went with the container; EXEC_LOG_WITHHELD:\
+          description: "LEASE_NOT_RUNNING: the log went with the container; LEASE_IS_ADHOC: its holder's\
+            \ machine runs it, not a target (qits-4754); EXEC_LOG_WITHHELD:\
             \ started with a secret its runner no longer holds (it restarted), so\
             \ it cannot be redacted; EXEC_LOG_GONE: its runner holds no log for it,\
             \ its container was recreated; TARGET_UNAVAILABLE: the runner is not connected,\
@@ -2957,7 +3041,8 @@ paths:
             \ (ask again later); STEP_LOG_GONE: the lease is past running and its\
             \ container is not there"
         "409":
-          description: "NOT_A_RELEASE_LEASE: the lease is not RELEASE; TARGET_UNAVAILABLE:\
+          description: "NOT_A_RELEASE_LEASE: the lease is not RELEASE; LEASE_IS_ADHOC: its holder's\
+            \ machine runs it, not a target (qits-4754); TARGET_UNAVAILABLE:\
             \ its target's runner is not connected"
         "502":
           description: "DOCKER_FAILED: docker on the target failed"
@@ -3002,7 +3087,8 @@ paths:
         "404":
           description: "No such lease, it is on no target, or its container is gone"
         "409":
-          description: "TARGET_UNAVAILABLE: its target is not connected"
+          description: "TARGET_UNAVAILABLE: its target is not connected; LEASE_IS_ADHOC: its holder's\
+            \ machine runs it, not a target (qits-4754)"
         "401":
           description: Not Authorized
         "403":
@@ -3133,7 +3219,8 @@ paths:
         "404":
           description: "NO_SUCH_LEASE: no such lease"
         "409":
-          description: "LEASE_NOT_RUNNING: the lease is not RUNNING"
+          description: "LEASE_NOT_RUNNING: the lease is not RUNNING; LEASE_IS_ADHOC: its holder's\
+            \ machine runs it, not a target (qits-4754)"
         "401":
           description: Not Authorized
       tags:
@@ -3144,6 +3231,112 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+  /system/api/leases/{id}/claim:
+    post:
+      summary: "Claim an ADHOC lease and get its spec (qits-4754). Only its holder may,\
+        \ with their own token: no role alone opens it, not an operator's and not the\
+        \ owner app's. The lease becomes GRANTED. The same claimant may claim again while\
+        \ it is GRANTED or RUNNING and gets the same answer. Report RUNNING within the\
+        \ grace time (10 minutes), and keep reporting"
+      operationId: claimLease
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClaimLeaseRequest"
+        required: true
+      responses:
+        "200":
+          description: The lease and its spec
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClaimedLease"
+        "400":
+          description: No claimant or no host
+        "403":
+          description: "NOT_YOUR_LEASE: the caller is not the lease's holder, or a\
+            \ service that acts for them"
+        "404":
+          description: "NO_SUCH_LEASE: no such lease"
+        "409":
+          description: "LEASE_CLAIMED: another installation claimed it; LEASE_ENDING:\
+            \ its end was asked for, so stop the container and report ENDED; LEASE_NOT_RUNNING:\
+            \ its container EXITED or FAILED and is not started again; NOT_AN_ADHOC_LEASE:\
+            \ a target runs it"
+        "410":
+          description: "LEASE_ENDED: it is over; ask for a new lease"
+        "401":
+          description: Not Authorized
+      tags:
+      - Lease Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:desk
+        - qits:agent
+  /system/api/leases/{id}/report:
+    post:
+      summary: "Say what a claimed ADHOC lease's container does (qits-4754). Only its\
+        \ holder may, with the claimant of the claim. Without a report for the grace\
+        \ time (QITS_SYSTEM_LEASES_ADHOC_REPORT_GRACE, 10 minutes) the lease ends. Read\
+        \ the answer's state: ENDING asks for the container to be stopped and ENDED\
+        \ to be reported"
+      operationId: reportLease
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportLeaseRequest"
+        required: true
+      responses:
+        "200":
+          description: "The lease after the report. GRANTED and RUNNING become what\
+            \ was reported, and ENDED becomes EXITED until the owner ends the lease.\
+            \ ENDING stays with RUNNING and becomes ENDED with any other state. EXITED\
+            \ and FAILED stay"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Lease"
+        "400":
+          description: "No claimant, an unknown state, or an exitCode out of range"
+        "403":
+          description: "NOT_YOUR_LEASE: the caller is not the lease's holder, or a\
+            \ service that acts for them"
+        "404":
+          description: "NO_SUCH_LEASE: no such lease"
+        "409":
+          description: "LEASE_NOT_CLAIMED: claim it first; LEASE_CLAIMED: another installation\
+            \ claimed it; NOT_AN_ADHOC_LEASE: a target runs it"
+        "410":
+          description: "LEASE_ENDED: it is over, by its owner, an operator or the grace\
+            \ time; stop the container"
+        "401":
+          description: Not Authorized
+      tags:
+      - Lease Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:desk
+        - qits:agent
   /system/api/leases/{id}/spec:
     put:
       summary: "Roll a lease: the runner recreates its container"
@@ -3174,7 +3367,8 @@ paths:
         "404":
           description: "NO_SUCH_LEASE: no such lease"
         "409":
-          description: "LEASE_ENDING: it is ending or ended; LEASE_IS_PREPARER; RELEASE_ISOLATION_UNSUPPORTED:\
+          description: "LEASE_ENDING: it is ending or ended; LEASE_CLAIMED: an ADHOC lease\
+            \ whose holder claimed it (qits-4754); LEASE_IS_PREPARER; RELEASE_ISOLATION_UNSUPPORTED:\
             \ a mountPolicy on a lease whose target's runner does not report releaseIsolation"
         "401":
           description: Not Authorized
@@ -4060,7 +4254,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/TargetCapacity"
         "400":
-          description: "No slotType, or an unknown one"
+          description: "No slotType, an unknown one, or ADHOC, which no target runs"
         "401":
           description: Not Authorized
         "403":

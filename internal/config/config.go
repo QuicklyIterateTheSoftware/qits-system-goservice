@@ -159,11 +159,14 @@ type TargetsConfig struct {
 	UsageHeartbeatInterval time.Duration
 
 	// Leases deadlines & retention
-	EndingNudgeAfter       time.Duration
-	EndingDeadline         time.Duration
-	EndingCheckInterval    time.Duration
-	AbsentDeadline         time.Duration
-	GrantedDeadline        time.Duration
+	EndingNudgeAfter    time.Duration
+	EndingDeadline      time.Duration
+	EndingCheckInterval time.Duration
+	AbsentDeadline      time.Duration
+	GrantedDeadline     time.Duration
+	// AdhocReportGrace: a claimed ADHOC lease ends when its holder's CLI reported nothing for this
+	// long (qits-4754). A laptop that sleeps does not report.
+	AdhocReportGrace       time.Duration
 	LeaseRetention         time.Duration
 	LeaseRetentionInterval time.Duration
 	LeaseRetentionBatch    int
@@ -354,6 +357,7 @@ func FromEnv() Config {
 			EndingCheckInterval:     envDuration("QITS_SYSTEM_LEASES_ENDING_CHECK_INTERVAL", 30*time.Second),
 			AbsentDeadline:          envDuration("QITS_SYSTEM_LEASES_ABSENT_DEADLINE", 5*time.Minute),
 			GrantedDeadline:         envDuration("QITS_SYSTEM_LEASES_GRANTED_DEADLINE", 10*time.Minute),
+			AdhocReportGrace:        envDuration("QITS_SYSTEM_LEASES_ADHOC_REPORT_GRACE", 10*time.Minute),
 			LeaseRetention:          envDuration("QITS_SYSTEM_LEASES_RETENTION", 30*24*time.Hour),
 			LeaseRetentionInterval:  envDuration("QITS_SYSTEM_LEASES_RETENTION_INTERVAL", 1*time.Hour),
 			LeaseRetentionBatch:     envInt("QITS_SYSTEM_LEASES_RETENTION_BATCH", 1000),

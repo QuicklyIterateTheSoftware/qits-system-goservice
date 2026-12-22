@@ -816,6 +816,9 @@ func (s *Service) EndingDeadlineTick(ctx context.Context, now time.Time) {
 			s.abandonLease(ctx, l, now, det)
 		}
 	}
+
+	// 5. Claimed ADHOC leases whose holder's CLI stopped reporting (qits-4754).
+	s.endUnreportedAdhoc(ctx, now)
 }
 
 // markEndingNudged stamps an ENDING lease not nudged yet as nudged at now, and answers whether it

@@ -285,6 +285,9 @@ type LeaseView struct {
 	Repository             *string        `json:"repository"`
 	ImageBuild             any            `json:"imageBuild"`
 	Digest                 *string        `json:"digest"`
+	// Holder is the person an ADHOC lease is for, Host the machine that claimed it (qits-4754).
+	Holder *string `json:"holder"`
+	Host   *string `json:"host"`
 }
 
 type LeaseExecView struct {
@@ -414,7 +417,13 @@ type LeaseLogPageView struct {
 
 // --- View mappers ---
 
+// LeaseToView never shows an ADHOC lease's spec, not even redacted, and never its claimant
+// (qits-4754): only the holder's claim answers the spec.
 func LeaseToView(l store.Lease) LeaseView {
+	spec := RedactSpec(l.Spec)
+	if isAdhoc(l) {
+		spec = nil
+	}
 	var adopt any
 	if len(l.Adopt) > 0 {
 		_ = json.Unmarshal(l.Adopt, &adopt)
@@ -439,7 +448,7 @@ func LeaseToView(l store.Lease) LeaseView {
 		TargetID:               l.TargetID,
 		Priority:               l.Priority,
 		State:                  l.State,
-		Spec:                   RedactSpec(l.Spec),
+		Spec:                   spec,
 		SpecHash:               l.SpecHash,
 		Adopt:                  adopt,
 		ExitCode:               l.ExitCode,
@@ -462,6 +471,8 @@ func LeaseToView(l store.Lease) LeaseView {
 		Repository:             l.Repository,
 		ImageBuild:             imageBuild,
 		Digest:                 l.Digest,
+		Holder:                 l.Holder,
+		Host:                   l.Host,
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"qits.wohlben.eu/qits-integrations-golib/auth"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
@@ -165,6 +166,53 @@ func (s *Server) handleRefreshLease(w http.ResponseWriter, r *http.Request) {
 	} else {
 		v, err = s.deps.Targets.RefreshLeaseByOwner(r.Context(), r.PathValue("id"), s.ownerApp(r))
 	}
+	if err != nil {
+		syserr.WriteError(w, err)
+		return
+	}
+	syserr.WriteJSON(w, http.StatusOK, v)
+}
+
+// --- ADHOC leases (qits-4754) ---
+
+// holderSubject is the person who calls: the subject of their own token. It is empty for a service,
+// whatever it says of itself, and for a token that someone else got by exchange to act for the
+// person: the answer to a claim is for the person alone.
+func holderSubject(r *http.Request) string {
+	for _, role := range callerRoles(r) {
+		if role == roleSystem {
+			return ""
+		}
+	}
+	if claims := auth.ClaimsFrom(r.Context()); claims != nil && len(claims.Act) > 0 {
+		return ""
+	}
+	return callerSubject(r)
+}
+
+func (s *Server) handleClaimLease(w http.ResponseWriter, r *http.Request) {
+	var in targets.ClaimInput
+	if err := decodeJSON(r, &in); err != nil {
+		syserr.WriteError(w, err)
+		return
+	}
+	v, err := s.deps.Targets.ClaimLease(r.Context(), r.PathValue("id"), holderSubject(r), in)
+	if err != nil {
+		syserr.WriteError(w, err)
+		return
+	}
+	// The spec carries secrets.
+	w.Header().Set("Cache-Control", "no-store")
+	syserr.WriteJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) handleReportLease(w http.ResponseWriter, r *http.Request) {
+	var in targets.ReportInput
+	if err := decodeJSON(r, &in); err != nil {
+		syserr.WriteError(w, err)
+		return
+	}
+	v, err := s.deps.Targets.ReportLease(r.Context(), r.PathValue("id"), holderSubject(r), in)
 	if err != nil {
 		syserr.WriteError(w, err)
 		return
@@ -413,6 +461,11 @@ func (s *Server) handleLeaseLogs(w http.ResponseWriter, r *http.Request) {
 		syserr.WriteError(w, err)
 		return
 	}
+	if err := targets.RefuseAdhocLogs(l); err != nil {
+		s.deps.Targets.RecordAudit(r.Context(), op.Actor, op.Roles, nil, &leaseID, "DOCKER_LOGS", nil, nil, syserr.LeaseIsAdhoc, syserr.MessageOf(err))
+		syserr.WriteError(w, err)
+		return
+	}
 	if l.TargetID == nil {
 		msg := "Lease " + leaseID + " is on no target (" + l.State + ")"
 		s.deps.Targets.RecordAudit(r.Context(), op.Actor, op.Roles, nil, &leaseID, "DOCKER_LOGS", nil, nil, "NOT_FOUND", msg)
@@ -445,6 +498,10 @@ func (s *Server) handleLeaseLogPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if !isOperator(r) && l.OwnerApp != s.ownerApp(r) {
 		syserr.WriteError(w, syserr.LeaseNotFound(leaseID))
+		return
+	}
+	if err := targets.RefuseAdhocLogs(l); err != nil {
+		syserr.WriteError(w, err)
 		return
 	}
 	st, _ := targets.ParseSlotType(l.SlotType)

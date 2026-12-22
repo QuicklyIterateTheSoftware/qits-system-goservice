@@ -5002,6 +5002,441 @@
           }
         }
       ]
+    },
+    {
+      "name": "a queued adhoc lease",
+      "slug": "a-queued-adhoc-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-workspaces",
+        "leaseId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "createLease",
+          "method": "POST",
+          "path": "/system/api/leases",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "slotType": "ADHOC",
+            "ownerRef": "18",
+            "workKey": "ws-18",
+            "priority": 0,
+            "spec": {
+              "image": "registry.qits.wohlben.eu/qits/workspace:2026.1",
+              "env": {
+                "QITS_TOKEN": "qits_tok_lease"
+              },
+              "user": "1000",
+              "limits": {
+                "memory": "8g"
+              }
+            },
+            "holder": "contract-holder"
+          },
+          "status": 201,
+          "file": "a-queued-adhoc-lease/createLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-adhoc-lease/endLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.endedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-queued-adhoc-lease/getLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a running adhoc lease",
+      "slug": "a-running-adhoc-lease",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-qits-workspaces",
+        "leaseId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "endLease",
+          "method": "DELETE",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-adhoc-lease/endLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "getLease",
+          "method": "GET",
+          "path": "/system/api/leases/{leaseId}",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-running-adhoc-lease/getLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an unclaimed adhoc lease of the caller",
+      "slug": "an-unclaimed-adhoc-lease-of-the-caller",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-holder",
+        "leaseId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "claimLease",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/claim",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "claimant": "contract-cli",
+            "host": "laptop"
+          },
+          "status": 200,
+          "file": "an-unclaimed-adhoc-lease-of-the-caller/claimLease.json",
+          "frozen": {
+            "ids": [
+              "$.lease.id"
+            ],
+            "instants": [
+              "$.lease.requestedAt",
+              "$.lease.grantedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        },
+        {
+          "operationId": "reportLease",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/report",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "claimant": "contract-cli",
+            "state": "RUNNING"
+          },
+          "status": 409,
+          "file": "an-unclaimed-adhoc-lease-of-the-caller/reportLease.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a claimed adhoc lease of the caller",
+      "slug": "a-claimed-adhoc-lease-of-the-caller",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-holder",
+        "leaseId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "claimLease",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/claim",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "claimant": "contract-cli",
+            "host": "laptop"
+          },
+          "status": 200,
+          "file": "a-claimed-adhoc-lease-of-the-caller/claimLease.json",
+          "frozen": {
+            "ids": [
+              "$.lease.id"
+            ],
+            "instants": [
+              "$.lease.requestedAt",
+              "$.lease.grantedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "reportLease",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/report",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "claimant": "contract-cli",
+            "state": "RUNNING"
+          },
+          "status": 200,
+          "file": "a-claimed-adhoc-lease-of-the-caller/reportLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt",
+              "$.startedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLeaseChanged"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an adhoc lease of the caller claimed elsewhere",
+      "slug": "an-adhoc-lease-of-the-caller-claimed-elsewhere",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-holder",
+        "leaseId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "claimLease",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/claim",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "claimant": "contract-cli",
+            "host": "laptop"
+          },
+          "status": 409,
+          "file": "an-adhoc-lease-of-the-caller-claimed-elsewhere/claimLease.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "reportLease",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/report",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "claimant": "contract-cli",
+            "state": "RUNNING"
+          },
+          "status": 409,
+          "file": "an-adhoc-lease-of-the-caller-claimed-elsewhere/reportLease.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an ending adhoc lease of the caller",
+      "slug": "an-ending-adhoc-lease-of-the-caller",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-holder",
+        "leaseId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "claimLease",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/claim",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "claimant": "contract-cli",
+            "host": "laptop"
+          },
+          "status": 409,
+          "file": "an-ending-adhoc-lease-of-the-caller/claimLease.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "reportLease",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/report",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "claimant": "contract-cli",
+            "state": "RUNNING"
+          },
+          "status": 200,
+          "file": "an-ending-adhoc-lease-of-the-caller/reportLease.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.requestedAt",
+              "$.grantedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an ended adhoc lease of the caller",
+      "slug": "an-ended-adhoc-lease-of-the-caller",
+      "params": {
+        "authorization": "Bearer qits_tok_contract-holder",
+        "leaseId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "claimLease",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/claim",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "claimant": "contract-cli",
+            "host": "laptop"
+          },
+          "status": 410,
+          "file": "an-ended-adhoc-lease-of-the-caller/claimLease.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "reportLease",
+          "method": "POST",
+          "path": "/system/api/leases/{leaseId}/report",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "body": {
+            "claimant": "contract-cli",
+            "state": "RUNNING"
+          },
+          "status": 410,
+          "file": "an-ended-adhoc-lease-of-the-caller/reportLease.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
     }
   ]
 }

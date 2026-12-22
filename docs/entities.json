@@ -12,6 +12,14 @@
       "dtos": [],
       "operations": [
         {
+          "operationId": "claimLease",
+          "method": "POST",
+          "path": "/system/api/leases/{id}/claim",
+          "dto": "ClaimedLease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
           "operationId": "createLease",
           "method": "POST",
           "path": "/system/api/leases",
@@ -135,6 +143,14 @@
           "operationId": "replaceLeaseSpec",
           "method": "PUT",
           "path": "/system/api/leases/{id}/spec",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "reportLease",
+          "method": "POST",
+          "path": "/system/api/leases/{id}/report",
           "dto": "Lease",
           "kind": "schema",
           "cardinality": "single"
@@ -288,6 +304,14 @@
       "dtos": [],
       "operations": [
         {
+          "operationId": "claimLease",
+          "method": "POST",
+          "path": "/system/api/leases/{id}/claim",
+          "dto": "ClaimedLease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
           "operationId": "createLease",
           "method": "POST",
           "path": "/system/api/leases",
@@ -360,6 +384,14 @@
           "cardinality": "single"
         },
         {
+          "operationId": "reportLease",
+          "method": "POST",
+          "path": "/system/api/leases/{id}/report",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
           "operationId": "resizeLeaseMemory",
           "method": "PUT",
           "path": "/system/api/leases/{id}/memory",
@@ -417,6 +449,14 @@
           "method": "POST",
           "path": "/system/api/targets/{id}/registration-check",
           "dto": "TargetRegistrationCheck",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "claimLease",
+          "method": "POST",
+          "path": "/system/api/leases/{id}/claim",
+          "dto": "ClaimedLease",
           "kind": "schema",
           "cardinality": "single"
         },
@@ -640,6 +680,14 @@
           "operationId": "replaceLeaseSpec",
           "method": "PUT",
           "path": "/system/api/leases/{id}/spec",
+          "dto": "Lease",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "reportLease",
+          "method": "POST",
+          "path": "/system/api/leases/{id}/report",
           "dto": "Lease",
           "kind": "schema",
           "cardinality": "single"

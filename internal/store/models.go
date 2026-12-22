@@ -51,6 +51,11 @@ type Lease struct {
 	Digest                   *string
 	MemoryGeneration         int64
 	MemoryLimitGeneration    *int64
+	Holder                   *string
+	Host                     *string
+	Claimant                 *string
+	ClaimedAt                *time.Time
+	LastReportAt             *time.Time
 }
 
 type LeaseExec struct {

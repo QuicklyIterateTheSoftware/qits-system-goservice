@@ -11,11 +11,11 @@ var entityDocs = entitydocs.Options{
 	Units: []entitydocs.Unit{{Name: "system", Schema: "migrations"}},
 	Tables: map[string]entitydocs.Marking{
 		"lease": entitydocs.Domain(
-			"createLease", "deleteReleasePreparer", "endLease", "execInTargetContainer",
+			"claimLease", "createLease", "deleteReleasePreparer", "endLease", "execInTargetContainer",
 			"getLease", "getReleasePreparer", "getTargetCapacity", "getTargetsUsage",
 			"leaseExecLogPage", "leaseLogPage", "leaseLogs", "listLeases",
 			"putReleasePreparer", "refreshLease", "removeTargetContainer",
-			"replaceLeaseSpec", "resizeLeaseMemory", "setLeasePriority",
+			"replaceLeaseSpec", "reportLease", "resizeLeaseMemory", "setLeasePriority",
 			"startLeaseExec", "stopTargetContainer", "targetContainerLogs",
 			"targetDiskUsage", "targetVolumeSizes",
 		),
@@ -36,16 +36,16 @@ var entityDocs = entitydocs.Options{
 				"and the work volume a person reads is the work_volume row.",
 		),
 		"release_preparer": entitydocs.Domain(
-			"createLease", "deleteReleasePreparer", "endLease", "getLease",
+			"claimLease", "createLease", "deleteReleasePreparer", "endLease", "getLease",
 			"getReleasePreparer", "listLeases", "putReleasePreparer", "refreshLease",
-			"replaceLeaseSpec", "resizeLeaseMemory", "setLeasePriority",
+			"replaceLeaseSpec", "reportLease", "resizeLeaseMemory", "setLeasePriority",
 		),
 		"release_request_peak": entitydocs.Technical(
 			"History placement reads to size a release request; the request itself is qits-release's, " +
 				"and its live volume is the work_volume row.",
 		),
 		"target": entitydocs.Domain(
-			"addTargetMaintenanceSchedule", "cancelTargetSignIn", "checkTargetRegistration",
+			"addTargetMaintenanceSchedule", "cancelTargetSignIn", "checkTargetRegistration", "claimLease",
 			"clearTargetMaintenance", "createLease", "createTarget",
 			"deleteReleasePreparer", "endLease", "execInTargetContainer",
 			"gcTargetBuildCache", "gcTargetImages", "gcTargetVolumes", "getLease",
@@ -53,7 +53,7 @@ var entityDocs = entitydocs.Options{
 			"getTargetsUsage", "greenlightTarget", "leaseLogPage", "leaseLogs",
 			"listLeases", "listTargetMaintenanceSchedules", "listTargets", "patchTarget",
 			"putReleasePreparer", "recalculateTargetSlots", "refreshLease", "registerTarget",
-			"removeTargetContainer", "replaceLeaseSpec", "requestTargetHealthCheck",
+			"removeTargetContainer", "replaceLeaseSpec", "reportLease", "requestTargetHealthCheck",
 			"resetTargetNodeMirror", "resizeLeaseMemory", "rotateTargetRegistrationToken",
 			"setLeasePriority", "setTargetMaintenance", "startLeaseExec", "startTargetSignIn",
 			"stopTargetContainer", "submitTargetSignInCode", "targetAudit",
