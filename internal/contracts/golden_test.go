@@ -268,6 +268,19 @@ var unfrozenSwarmStates = map[string]bool{
 	"a swarm node this service cannot reach": true,
 }
 
+// setUp empties the service and brings it into one state of the golden masters.
+func (p *providerStates) setUp(t *testing.T, state string) map[string]string {
+	t.Helper()
+	setup, ok := p.handlers()[state]
+	if !ok {
+		t.Fatalf("no provider state %q", state)
+	}
+	p.t = t
+	p.closeRunner()
+	p.env.Reset(t)
+	return setup()
+}
+
 // TestGoldenMasters replays every provider state and every recorded interaction
 // in golden-masters/index.json against qits-system-goservice, asserting exact
 // frozen JSON equality against the unchanged Java golden masters.
@@ -289,8 +302,7 @@ func TestGoldenMasters(t *testing.T) {
 
 	replayed := 0
 	for _, gs := range idx.States {
-		setupFn, ok := handlers[gs.Name]
-		if !ok {
+		if _, ok := handlers[gs.Name]; !ok {
 			t.Errorf("missing provider state handler for %q", gs.Name)
 			continue
 		}
@@ -299,10 +311,7 @@ func TestGoldenMasters(t *testing.T) {
 			op := op
 			gs := gs
 			t.Run(gs.Slug+"/"+op.OperationID, func(t *testing.T) {
-				ps.t = t
-				ps.closeRunner()
-				env.Reset(t)
-				params := setupFn()
+				params := ps.setUp(t, gs.Name)
 				t.Cleanup(func() { ps.closeRunner() })
 
 				expand := func(str string) string {

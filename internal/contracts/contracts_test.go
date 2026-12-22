@@ -28,11 +28,15 @@ import (
 
 	"qits.wohlben.eu/qits-system-goservice/internal/bus"
 	"qits.wohlben.eu/qits-system-goservice/internal/peers"
+	"qits.wohlben.eu/qits-system-goservice/internal/runner"
 	"qits.wohlben.eu/qits-system-goservice/internal/server"
 	"qits.wohlben.eu/qits-system-goservice/internal/testkit"
 )
 
-func TestMain(m *testing.M) { testkit.Main(m) }
+func TestMain(m *testing.M) {
+	contracts.RoleFindingsFail = true
+	testkit.Main(m)
+}
 
 // TestConsumerPacts verifies the pacts the consumers PUBLISHED for this service: every deployed
 // and rollback version naming contracts.provider (qits-system-goservice). The release's "fetch
@@ -94,8 +98,57 @@ func TestConsumerPacts(t *testing.T) {
 func TestOpenAPI(t *testing.T) {
 	contracts.CheckOpenAPI(t, contracts.OpenAPIOptions{
 		Register: func(mux contracts.Mux) {
-			server.Register(mux, server.Deps{})
+			// The runner socket is routed only when there is one.
+			server.Register(mux, server.Deps{RunnerSocket: &runner.SocketHandler{}})
 		},
+	})
+}
+
+// TestRoles holds the roles docs/openapi.yml names to the running service.
+func TestRoles(t *testing.T) {
+	env := testkit.Start(t)
+	ps := &providerStates{t: t, env: env}
+	t.Cleanup(ps.closeRunner)
+	// A service reaches only its own leases and volumes, and a registration token only its own
+	// target: a caller with that one role is the client the state was set up for.
+	owners := map[string]struct{ role, subject string }{
+		gmWorkspacesBearer:    {"qits:system", tenantWorkspaces.client},
+		gmProjectsBearer:      {"qits:system", tenantProjects.client},
+		gmReleaseBearer:       {"qits:system", tenantReleases.client},
+		gmNetworkAccessBearer: {"qits:system", "dev-qits-network-access"},
+		gmRegBearer:           {"qits:target-runner-registration", gmRegSubject},
+	}
+	stateBearer := ""
+	exceptions := map[string]string{
+		"registerTarget qits:system": "only the holder of the target's own registration token may register it",
+	}
+	for _, operator := range []string{"qits:admin", "qits:admin-agent", "qits:desk-admin"} {
+		exceptions["replaceLeaseSpec "+operator] = "only the lease's owner may change it"
+		exceptions["resizeLeaseMemory "+operator] = "only the lease's owner may change it"
+		exceptions["putReleasePreparer "+operator] = "only the preparer's owner may change it"
+		exceptions["registerTarget "+operator] = "only the holder of the target's own registration token may register it"
+	}
+	contracts.CheckRoles(t, contracts.RolesOptions{
+		Golden: contracts.GoldenOptions{
+			BaseURL: env.URL,
+			Setup: func(t *testing.T, state string) map[string]any {
+				params := ps.setUp(t, state)
+				stateBearer = params["authorization"]
+				out := make(map[string]any, len(params))
+				for k, v := range params {
+					out[k] = v
+				}
+				return out
+			},
+		},
+		Authorization: func(t *testing.T, roles ...string) string {
+			subject := "an-operator"
+			if o, ok := owners[stateBearer]; ok && len(roles) == 1 && roles[0] == o.role {
+				subject = o.subject
+			}
+			return "Bearer " + env.Idp.MintSub(t, subject, roles...)
+		},
+		Exceptions: exceptions,
 	})
 }
 
