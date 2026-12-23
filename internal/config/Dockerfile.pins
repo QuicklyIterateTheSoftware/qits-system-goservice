@@ -5,5 +5,5 @@
 # Go runner (qits-4816), the default since qits-4818. qits/qits-system-runner was the Java runner,
 # which is being archived as of 2026-12-24 and gets no new tags; until then the way back is this
 # line naming qits/qits-system-runner:<tag> again.
-ARG SYSTEM_RUNNER=registry.qits.${QITS_DOMAIN}/qits/qits-system-runner-go:2026.1223.111824
+ARG SYSTEM_RUNNER=registry.qits.${QITS_DOMAIN}/qits/qits-system-runner-go:2026.1223.124415
 ARG MIRROR_NODE=registry.qits.${QITS_DOMAIN}/qits/qits-mirror-node:2026.1223.12555
