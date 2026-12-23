@@ -37,6 +37,7 @@ const (
 	gmProjectID         = "00000000-0000-4000-8000-000000000010"
 	gmSizingLeaseID     = "00000000-0000-4000-8000-0000000000c1"
 	gmPinnedTargetID    = "00000000-0000-4000-8000-0000000000d1"
+	gmServicePinTargetID = "00000000-0000-4000-8000-0000000000d2"
 
 	gmLeaseContainer         = "qits-system-runner-lease-" + gmLeaseID + "-00000000"
 	gmLeaseVolume            = "qits-system-runner-work-ws-17-00000000"
@@ -359,12 +360,17 @@ func (p *providerStates) aTargetPinnedToItsOwnRunnerImage() map[string]string {
 
 // targetsWithRunnerImagePins (qits-4786) is "a declared target" pinned to a Go runner tag while its
 // runner last reported another version, which GET /system/api/pins lists under both runner
-// repositories, beside a disconnected target pinned to another Go tag that never reported one.
+// repositories, beside a disconnected target pinned to another Go tag that never reported one, and
+// a target on the service pin that runs it.
 func (p *providerStates) targetsWithRunnerImagePins() map[string]string {
 	p.aDeclaredTarget()
 	p.execSQL(`update target set runner_image='registry.qits.wohlben.eu/qits/qits-system-runner-go:2026.1222.203357' where id=$1`, gmTargetID)
 	p.seedTarget(gmPinnedTargetID, "qits-laptop", 2, "", false)
 	p.execSQL(`update target set runner_image='registry.qits.wohlben.eu/qits/qits-system-runner-go:2026.1222.191349' where id=$1`, gmPinnedTargetID)
+	// A target on the service pin, running it, so the service pin's entry names a target too: the
+	// orchestrator's pact holds every entry to at least one.
+	p.seedTarget(gmServicePinTargetID, "workstation", 2, "", false)
+	p.execSQL(`update target set runner_version=$2 where id=$1`, gmServicePinTargetID, p.env.Cfg.Targets.RunnerPin)
 	return map[string]string{}
 }
 

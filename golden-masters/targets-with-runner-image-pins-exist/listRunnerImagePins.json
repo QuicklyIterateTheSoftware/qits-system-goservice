@@ -14,7 +14,16 @@
     {
       "image": "qits/qits-system-runner",
       "version": "frozen-token-1",
-      "targets": [],
+      "targets": [
+        {
+          "name": "workstation",
+          "reason": "PINNED"
+        },
+        {
+          "name": "workstation",
+          "reason": "RUNNING"
+        }
+      ],
       "service": true
     },
     {
