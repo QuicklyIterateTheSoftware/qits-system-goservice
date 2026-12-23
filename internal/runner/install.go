@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
@@ -177,19 +178,32 @@ func (p *Pins) Image() string {
 	return p.Repository() + ":" + p.version
 }
 
-// Repository is the service pin's repository without a tag, <registry>/qits/qits-system-runner (the
-// Java runner's). A target's own image may also be a tag of the Go runner's, GoImageRepository.
+// Repository is the service pin's repository without a tag: <registry>/qits/qits-system-runner (the
+// Java runner's) or <registry>/qits/qits-system-runner-go (the Go runner's), as the pin says.
 func (p *Pins) Repository() string {
-	if p.registryHost == "" {
-		return p.imageRepo
+	return p.repository(p.imageRepo)
+}
+
+// Validate refuses a service pin no release produces (qits-4816): its image must be one of the
+// runner repositories, and an image other than the pinned one (QITS_SYSTEM_TARGETS_RUNNER_IMAGE)
+// needs a version of its own, for the two repositories never share one. It does not ask the
+// registry, so a registry outage cannot stop the service.
+func (p *Pins) Validate() error {
+	if !slices.Contains(runnerRepositories, p.imageRepo) {
+		return fmt.Errorf("the runner image %q (QITS_SYSTEM_TARGETS_RUNNER_IMAGE, else SYSTEM_RUNNER in Dockerfile.pins) is not one a release produces (released runner images: %s)",
+			p.imageRepo, strings.Join(runnerRepositories, ", "))
 	}
-	return p.registryHost + "/" + p.imageRepo
+	if p.imageRepo != config.PinnedSystemRunnerImage && p.version == config.PinnedSystemRunnerVersion {
+		return fmt.Errorf("QITS_SYSTEM_TARGETS_RUNNER_IMAGE names %q, but version %s is pinned for %q: set QITS_SYSTEM_TARGETS_RUNNER_PIN to a version of %q too",
+			p.imageRepo, p.version, config.PinnedSystemRunnerImage, p.imageRepo)
+	}
+	return nil
 }
 
 // Where a target's effective runner pin comes from (qits-4294).
 const (
 	// PinSourceService is the service pin: SYSTEM_RUNNER in Dockerfile.pins, or
-	// QITS_SYSTEM_TARGETS_RUNNER_PIN.
+	// QITS_SYSTEM_TARGETS_RUNNER_IMAGE for its name and QITS_SYSTEM_TARGETS_RUNNER_PIN for its version.
 	PinSourceService = "SERVICE"
 	// PinSourceTarget is the target's own runner image (target.runner_image).
 	PinSourceTarget = "TARGET"
@@ -232,11 +246,10 @@ func (p *Pins) ForTarget(override *string) Pin {
 }
 
 // GoImageRepository is the Go runner's image repository, qits/qits-system-runner-go. It is separate
-// from protocol.ImageRepository (the Java runner's, which is the service pin's) for the Go runner's
-// staged rollout: qits-maintenance bumps the service pin to the newest version of an image name, so
-// a Go build published under the Java name would roll every target to Go at once. Published under
-// its own name it reaches only the targets pinned to it. At the retire step the service pin moves
-// to this repository and the Java one goes.
+// from protocol.ImageRepository (the Java runner's) for the Go runner's staged rollout:
+// qits-maintenance bumps the service pin to the newest version of the image it names, so a Go build
+// published under the Java name would roll every target to Go at once. Published under its own name
+// it reaches only the targets pinned to it, until the service pin names it (qits-4816).
 const GoImageRepository = "qits/qits-system-runner-go"
 
 // runnerRepositories are the repositories, without registry, a target's runner image may be a tag of.
@@ -348,7 +361,7 @@ func (s *InstallScript) ScriptFor(ver string) (string, error) {
 	if ver == "" {
 		return "", syserr.ServiceUnavailable("", "No qits-system-runner version is pinned, so there is no runner image to install")
 	}
-	return s.render(s.addresses.RegistryHost()+"/"+protocol.ImageRepository+":"+ver, ver)
+	return s.render(s.addresses.RegistryHost()+"/"+s.pins.imageRepo+":"+ver, ver)
 }
 
 // ScriptForImage renders install.sh installing image, a target's own runner image (qits-4294): a

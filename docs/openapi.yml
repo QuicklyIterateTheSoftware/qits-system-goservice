@@ -2145,7 +2145,8 @@ components:
         source:
           type: string
           description: "TARGET when it is the target's own runnerImage, SERVICE when\
-            \ it is the service pin (Dockerfile.pins' SYSTEM_RUNNER, or QITS_SYSTEM_TARGETS_RUNNER_PIN)"
+            \ it is the service pin (Dockerfile.pins' SYSTEM_RUNNER, or QITS_SYSTEM_TARGETS_RUNNER_IMAGE\
+            \ and QITS_SYSTEM_TARGETS_RUNNER_PIN): the Java or the Go runner's"
           enum:
           - SERVICE
           - TARGET

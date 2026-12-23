@@ -25,6 +25,7 @@ func portStatus(t *testing.T, err error) int {
 func portConfig(domain, pin string) config.Config {
 	cfg := config.Config{Domain: domain}
 	cfg.Targets.RunnerPin = pin
+	cfg.Targets.RunnerImage = "qits/qits-system-runner"
 	return cfg
 }
 

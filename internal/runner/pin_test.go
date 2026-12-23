@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
+	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 )
 
 // The per-target runner pin (qits-4294).
@@ -96,23 +97,53 @@ func TestParseImageTakesOnlyATagOfTheServicePinsRepository(t *testing.T) {
 	}
 }
 
-func TestScriptForInstallsTheGivenVersion(t *testing.T) {
-	cfg := config.Config{Domain: "example.org"}
-	cfg.Targets.RunnerPin = "1.2.3"
-	cfg.Targets.RunnerRegistry = "registry.example.org"
-	s := NewInstallScript(NewAddresses(cfg), NewPins(cfg))
-	out, err := s.ScriptFor("2.0.0")
-	if err != nil {
-		t.Fatalf("ScriptFor: %v", err)
+// The script names the service pin's image, the Java or the Go runner's (qits-4816).
+func TestScriptForInstallsTheGivenVersionOfThePinnedImage(t *testing.T) {
+	for _, repo := range runnerRepositories {
+		cfg := config.Config{Domain: "example.org"}
+		cfg.Targets.RunnerPin = "1.2.3"
+		cfg.Targets.RunnerRegistry = "registry.example.org"
+		cfg.Targets.RunnerImage = repo
+		s := NewInstallScript(NewAddresses(cfg), NewPins(cfg))
+		out, err := s.ScriptFor("2.0.0")
+		if err != nil {
+			t.Fatalf("ScriptFor: %v", err)
+		}
+		if !strings.Contains(out, "image='registry.example.org/"+repo+":2.0.0'") || strings.Contains(out, ":1.2.3") {
+			t.Errorf("%s: ScriptFor rendered another image", repo)
+		}
+		if def, _ := s.Script(); !strings.Contains(def, "image='registry.example.org/"+repo+":1.2.3'") {
+			t.Errorf("%s: Script does not render the service pin", repo)
+		}
+		if _, err := s.ScriptFor(""); err == nil {
+			t.Errorf("%s: ScriptFor(\"\") rendered a script", repo)
+		}
 	}
-	if !strings.Contains(out, "registry.example.org/qits/qits-system-runner:2.0.0") || strings.Contains(out, ":1.2.3") {
-		t.Fatalf("ScriptFor rendered another image")
+}
+
+// The pin of Dockerfile.pins is one a release produces, whichever runner it names; an override must
+// be one too (qits-4816).
+func TestValidateRefusesAServicePinNoReleaseProduces(t *testing.T) {
+	other := protocol.ImageRepository
+	if config.PinnedSystemRunnerImage == other {
+		other = GoImageRepository
 	}
-	if def, _ := s.Script(); !strings.Contains(def, "registry.example.org/qits/qits-system-runner:1.2.3") {
-		t.Fatalf("Script does not render the service pin")
-	}
-	if _, err := s.ScriptFor(""); err == nil {
-		t.Fatalf("ScriptFor(\"\") rendered a script")
+	for _, c := range []struct{ image, version, want string }{
+		{"", "", ""},
+		{"", "2026.1222.33227", ""},
+		{config.PinnedSystemRunnerImage, "", ""},
+		{"/" + other, "2026.1222.33227", ""},
+		{other, "", `to a version of "` + other + `"`},
+		{other, config.PinnedSystemRunnerVersion, `to a version of "` + other + `"`},
+		{"qits/other", "2026.1222.33227", `"qits/other"`},
+		{"registry.qits.example.org/" + other, "2026.1222.33227", "released runner images: "},
+	} {
+		t.Setenv("QITS_SYSTEM_TARGETS_RUNNER_IMAGE", c.image)
+		t.Setenv("QITS_SYSTEM_TARGETS_RUNNER_PIN", c.version)
+		err := NewPins(config.FromEnv()).Validate()
+		if (err == nil) != (c.want == "") || (err != nil && !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("image %q version %q: err = %v, want %q", c.image, c.version, err, c.want)
+		}
 	}
 }
 

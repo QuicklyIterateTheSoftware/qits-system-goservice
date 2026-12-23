@@ -463,6 +463,9 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	cfg.IdpClientSecret = "suite-secret"
 
 	cfg.Targets.RunnerRegistry = "registry.qits.wohlben.eu"
+	// Not the pinned line's: the golden masters name an image, and moving the pin to the other
+	// runner must not change them (qits-4816).
+	cfg.Targets.RunnerImage = protocol.ImageRepository
 	cfg.Targets.SlotImages = []string{
 		"registry.qits.wohlben.eu/qits/workspace",
 		"registry.qits.wohlben.eu/qits/project-agent",

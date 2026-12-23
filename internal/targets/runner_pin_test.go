@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/runner"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
@@ -251,5 +252,68 @@ func TestRunnerPinAGoImageUpgradesAndInstalls(t *testing.T) {
 	s2 := r.connectWith(lab, helloAt(goPin))
 	if s2.last(protocol.TypeUpgrade) != nil {
 		t.Fatal("a runner at the pin's version was told to upgrade")
+	}
+}
+
+// The service pin's image and version hold every target without an image of its own, whichever
+// runner it names (qits-4816): in the view, the Upgrade of a Hello, install.sh and the audit. Moved
+// from one runner to the other a runner on the old version upgrades to the other image, and moved
+// back it rolls back; one at the pinned version serves.
+func TestRunnerPinTheServicePinNamesTheImageToo(t *testing.T) {
+	javaImage, javaPin := svcImage, leasePin
+	for _, c := range []struct{ name, repo, pin, image, from, fromImage string }{
+		{"java to go", runner.GoImageRepository, goPin, goImage, javaPin, javaImage},
+		{"go back to java", protocol.ImageRepository, javaPin, javaImage, goPin, goImage},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := leaseNewRig(t, func(cfg *config.Config) {
+				cfg.Targets.RunnerImage, cfg.Targets.RunnerPin = c.repo, c.pin
+			}, nil)
+			lab := r.target("lab", 0)
+			r.exec("update target set registration_token_subject='reg-lab' where id=$1", lab)
+			v, err := r.svc.GetTargetView(r.ctx, lab)
+			if err != nil {
+				t.Fatalf("view: %v", err)
+			}
+			if want := (runner.Pin{Version: c.pin, Image: c.image, Source: runner.PinSourceService}); v.RunnerPin != want {
+				t.Fatalf("pin = %+v, want %+v", v.RunnerPin, want)
+			}
+			for _, subject := range []string{"reg-lab", "an-operator"} {
+				script, err := r.svc.InstallScriptFor(r.ctx, subject)
+				if err != nil || !strings.Contains(script, "image='"+c.image+"'") {
+					t.Fatalf("install.sh for %s does not install %s (%v)", subject, c.image, err)
+				}
+			}
+			s := r.connectWith(lab, helloAt(c.from))
+			if up := s.last(protocol.TypeUpgrade); up == nil || up["version"] != c.pin || up["image"] != c.image {
+				t.Fatalf("upgrade = %v, want %s", up, c.image)
+			}
+			if s := r.connectWith(lab, helloAt(c.pin)); s.last(protocol.TypeUpgrade) != nil {
+				t.Fatal("a runner at the pin's version was told to upgrade")
+			}
+
+			// A target with its own image keeps it across the move; cleared, it takes the service pin.
+			own := r.target("own", 0)
+			if _, err := r.svc.SetRunnerImage(r.ctx, own, c.fromImage, pinOp); err != nil {
+				t.Fatalf("set: %v", err)
+			}
+			s = r.connectWith(own, helloAt(c.from))
+			if up := s.last(protocol.TypeUpgrade); up != nil {
+				t.Fatalf("a runner at its target's own image was told to upgrade: %v", up)
+			}
+			if _, err := r.svc.ClearRunnerImage(r.ctx, own, pinOp); err != nil {
+				t.Fatalf("clear: %v", err)
+			}
+			if up := s.last(protocol.TypeUpgrade); up == nil || up["image"] != c.image {
+				t.Fatalf("upgrade after the clear = %v, want %s", up, c.image)
+			}
+			named := false
+			for _, row := range r.audit(&own) {
+				named = named || row.Detail != nil && strings.Contains(*row.Detail, "back to the service pin "+c.image)
+			}
+			if !named {
+				t.Fatalf("no audit row of the clear names %s: %+v", c.image, r.audit(&own))
+			}
+		})
 	}
 }

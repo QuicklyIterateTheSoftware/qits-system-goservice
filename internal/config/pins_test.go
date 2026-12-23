@@ -9,7 +9,7 @@ func TestPinsComeFromDockerfilePins(t *testing.T) {
 		"SYSTEM_RUNNER": PinnedSystemRunnerVersion,
 		"MIRROR_NODE":   PinnedMirrorNodeImageVersion,
 	} {
-		want, err := parsePin(dockerfilePins, name)
+		_, want, err := parsePin(dockerfilePins, name)
 		if err != nil {
 			t.Fatalf("Dockerfile.pins: %v", err)
 		}
@@ -19,20 +19,45 @@ func TestPinsComeFromDockerfilePins(t *testing.T) {
 	}
 }
 
-func TestParsePinTakesTheTag(t *testing.T) {
-	text := "# pins\nARG OTHER=registry.qits.${QITS_DOMAIN}/qits/other:1\n" +
-		"ARG SYSTEM_RUNNER=registry.qits.${QITS_DOMAIN}/qits/qits-system-runner:2000.101.1\n"
-	got, err := parsePin(text, "SYSTEM_RUNNER")
-	if err != nil || got != "2000.101.1" {
-		t.Errorf("parsePin = %q, %v; want 2000.101.1", got, err)
+// The line decides the image and its version together, for the Java and the Go runner (qits-4816).
+func TestParsePinTakesTheImageAndTheTag(t *testing.T) {
+	for _, want := range []string{"qits/qits-system-runner", "qits/qits-system-runner-go"} {
+		text := "# pins\nARG OTHER=registry.qits.${QITS_DOMAIN}/qits/other:1\n" +
+			"ARG SYSTEM_RUNNER=registry.qits.${QITS_DOMAIN}/" + want + ":2000.101.1\n"
+		image, tag, err := parsePin(text, "SYSTEM_RUNNER")
+		if err != nil || image != want || tag != "2000.101.1" {
+			t.Errorf("parsePin = %q, %q, %v; want %s, 2000.101.1", image, tag, err, want)
+		}
+	}
+}
+
+// Without an override the default runner is the pinned line's image at its version; each variable
+// overrides its own half.
+func TestTheRunnerPinComesFromTheLine(t *testing.T) {
+	wantImage, wantVersion, err := parsePin(dockerfilePins, "SYSTEM_RUNNER")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("QITS_SYSTEM_TARGETS_RUNNER_IMAGE", "")
+	t.Setenv("QITS_SYSTEM_TARGETS_RUNNER_PIN", "")
+	if got := FromEnv().Targets; got.RunnerImage != wantImage || got.RunnerPin != wantVersion {
+		t.Errorf("runner = %q %q, want %q %q", got.RunnerImage, got.RunnerPin, wantImage, wantVersion)
+	}
+	t.Setenv("QITS_SYSTEM_TARGETS_RUNNER_PIN", "1.2.3")
+	if got := FromEnv().Targets; got.RunnerImage != wantImage || got.RunnerPin != "1.2.3" {
+		t.Errorf("runner with a version = %q %q", got.RunnerImage, got.RunnerPin)
+	}
+	t.Setenv("QITS_SYSTEM_TARGETS_RUNNER_IMAGE", "qits/other-runner")
+	if got := FromEnv().Targets; got.RunnerImage != "qits/other-runner" || got.RunnerPin != "1.2.3" {
+		t.Errorf("runner with both = %q %q", got.RunnerImage, got.RunnerPin)
 	}
 }
 
 func TestParsePinRejectsMissing(t *testing.T) {
-	if _, err := parsePin("# nothing here\n", "SYSTEM_RUNNER"); err == nil {
+	if _, _, err := parsePin("# nothing here\n", "SYSTEM_RUNNER"); err == nil {
 		t.Error("expected error for missing ARG")
 	}
-	if _, err := parsePin("ARG SYSTEM_RUNNER=host/img:\n", "SYSTEM_RUNNER"); err == nil {
+	if _, _, err := parsePin("ARG SYSTEM_RUNNER=host/img:\n", "SYSTEM_RUNNER"); err == nil {
 		t.Error("expected error for empty tag")
 	}
 }
