@@ -928,7 +928,7 @@ func (s *Service) settleUnstarted(ctx context.Context, granted store.Lease, now 
 	var began bool
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		l, err := q.GetLeaseForUpdate(ctx, granted.ID)
-		if err != nil || l.State != string(LeaseGranted) || l.Detail != nil {
+		if err != nil || l.State != string(LeaseGranted) || l.Detail != nil || strOrEmpty(l.TargetID) != *granted.TargetID {
 			return err
 		}
 		if l.WorkKey == nil {
