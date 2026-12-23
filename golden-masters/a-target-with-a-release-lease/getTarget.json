@@ -24,7 +24,9 @@
   "login": {
     "claude": "UNKNOWN",
     "kimi": "UNKNOWN",
-    "checkedAt": null
+    "checkedAt": null,
+    "readAt": null,
+    "unansweredSince": null
   },
   "credentialVolume": "qits-system-runner-dot-claude-00000000",
   "loginCommand": null,

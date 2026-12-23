@@ -24,7 +24,9 @@
   "login": {
     "claude": "PRESENT",
     "kimi": "ABSENT",
-    "checkedAt": "2026-01-01T00:00:00Z"
+    "checkedAt": "2026-01-01T00:00:00Z",
+    "readAt": null,
+    "unansweredSince": null
   },
   "credentialVolume": "qits-system-runner-dot-claude-00000000",
   "loginCommand": null,
@@ -53,8 +55,8 @@
     "credentialVolume": "qits-system-runner-dot-claude-00000000",
     "docker": true,
     "engineId": "ENGINE-LAB",
-    "kvm": true,
     "hostname": "lab-host",
+    "kvm": true,
     "os": "linux",
     "runnerVersion": "2026.1023.1",
     "slots": 6
@@ -84,11 +86,11 @@
   "artifactsMirror": false,
   "imageMirror": true,
   "mirrorResets": {
-    "git": {
+    "artifacts": {
       "generation": 0,
       "requestedAt": null
     },
-    "artifacts": {
+    "git": {
       "generation": 0,
       "requestedAt": null
     },

@@ -141,6 +141,8 @@ erDiagram
     timestamptz login_checked_at
     text login_claude
     text login_kimi
+    timestamptz login_read_at
+    timestamptz login_unanswered_since
     timestamptz maintenance_announced_at
     text maintenance_leases
     timestamptz maintenance_leases_ended_at
