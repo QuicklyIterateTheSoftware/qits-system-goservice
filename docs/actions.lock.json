@@ -607,6 +607,95 @@
       ]
     },
     "targets swarm-services": {},
+    "targets update": {
+      "args": [
+        {
+          "names": [
+            "--artifacts-mirror"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--description"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--git-mirror"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--host-cleanup"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--image-mirror"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--max-desk"
+          ],
+          "type": "integer"
+        },
+        {
+          "names": [
+            "--max-workspace"
+          ],
+          "type": "integer"
+        },
+        {
+          "names": [
+            "--name"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--node-memory-reserve"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--release-memory"
+          ],
+          "type": "integer"
+        },
+        {
+          "names": [
+            "--reserved-desk"
+          ],
+          "type": "integer"
+        },
+        {
+          "names": [
+            "--reserved-workspace"
+          ],
+          "type": "integer"
+        },
+        {
+          "names": [
+            "--slots"
+          ],
+          "type": "integer"
+        },
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
     "targets usage": {},
     "targets work-volumes list": {
       "args": [

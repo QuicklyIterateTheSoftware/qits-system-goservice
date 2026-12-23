@@ -137,6 +137,13 @@ func TestPortTargetPatchDoor(t *testing.T) {
 		t.Errorf("maximum below reservation = %v", o)
 	}
 
+	// A patch of nothing is refused.
+	for _, body := range []string{`{}`, ``} {
+		if o := patch(body, 400); !strings.Contains(fmt.Sprint(o), "Nothing to change") {
+			t.Errorf("PATCH %q = %v", body, o)
+		}
+	}
+
 	// The node's memory reserve: a docker size, bytes, or null for the default.
 	obj = patch(`{"nodeMemoryReserve":"1g"}`, 200)
 	obj = patch(`{"nodeMemoryReserveBytes":2147483648}`, 200)

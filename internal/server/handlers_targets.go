@@ -58,6 +58,10 @@ func (s *Server) handlePatchTarget(w http.ResponseWriter, r *http.Request) {
 		syserr.WriteError(w, err)
 		return
 	}
+	if len(raw) == 0 {
+		syserr.WriteError(w, syserr.BadRequest("Nothing to change: give at least one field"))
+		return
+	}
 	in := targets.PatchTargetInput{}
 	if b, ok := raw["name"]; ok && string(b) != "null" {
 		var v string

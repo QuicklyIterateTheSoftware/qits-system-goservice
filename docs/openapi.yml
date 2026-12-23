@@ -1076,90 +1076,102 @@ components:
           $ref: "#/components/schemas/SwarmInfo"
     PatchTargetRequest:
       type: object
+      description: The changes; at least one
+      minProperties: 1
       properties:
         name:
-          type: string
-          description: "The target's new name (qits-4999), under the rules of the\
-            \ create: a DNS label, [a-z]([a-z0-9-]{0,61}[a-z0-9])?, unique, not in the form of an id and not `capacity`, `usage`\
-            \ or `warm-images`. The id stays, and with it the runner, the leases,\
-            \ the sign-ins and the settings; the old name is free at once, and a TargetRenamed\
-            \ event names both. Its present name is no change. Absent\
-            \ or null leaves it"
+          type: [string, "null"]
+          description: "The target's new name, a DNS label: a lower-case letter, then lower-case
+            letters, digits and hyphens, at most 63 in all and no hyphen at the end; not `capacity`,
+            `usage`, `warm-images` or in the form of an id. Its present name is no change. Left out
+            or null, it is unchanged."
         description:
-          type: string
-          description: Blank clears it; absent leaves it
+          type: [string, "null"]
+          description: "Free text. Blank or null clears it; left out, it is unchanged."
         reservations:
-          $ref: "#/components/schemas/SlotCounts"
+          type: object
           description: Slots reserved per type; absent members leave theirs
-          type: object
-        maximums:
-          type: object
           properties:
             workspace:
               type: integer
               format: int32
+              minimum: 0
+              maximum: 1024
+              description: Slots reserved for workspaces.
             desk:
               type: integer
               format: int32
-          description: "The most leases per type the target runs at once, 0..1024\
-            \ and at least that type's reservation; absent members leave theirs, an\
-            \ explicit null clears one (no ceiling). 0 is a ceiling: that type never\
-            \ runs here"
+              minimum: 0
+              maximum: 1024
+              description: Slots reserved for the desk.
+        maximums:
+          type: object
+          description: "The most leases per type the target runs at once, at least that type's
+            reservation; absent members leave theirs, an explicit null clears one (no ceiling). 0 is
+            a ceiling: that type never runs here"
+          properties:
+            workspace:
+              type: [integer, "null"]
+              format: int32
+              minimum: 0
+              maximum: 1024
+              description: "Maximum slots this target ever runs for workspace leases; `none` (null)
+                clears it, leaving no ceiling."
+            desk:
+              type: [integer, "null"]
+              format: int32
+              minimum: 0
+              maximum: 1024
+              description: "Maximum slots this target ever runs for desk leases; `none` (null) clears
+                it, leaving no ceiling."
         nodeMemoryReserve:
-          type: string
-          description: "The memory placement holds back on this target for the node's\
-            \ own processes, a docker size (plain bytes, or b/k/m/g in any case, binary\
-            \ multiples) or a whole number of bytes; absent leaves it, an explicit\
-            \ null clears it back to the global qits.system.targets.node-memory-reserve.\
-            \ For a node that runs more than leases, such as the platform host and\
-            \ its swarm services"
+          type: [string, "null"]
+          description: "Memory the placement holds back on this target for the node's own processes,
+            instead of the global reserve (qits.system.targets.node-memory-reserve, 2g): for a node
+            that also runs the platform's own services, such as the platform host. A docker size
+            (10g, 512m; b, k, m or g, binary multiples) or a number of bytes; `none` (null) puts it
+            back on the global reserve. Left out, it is unchanged."
         slots:
-          type: integer
+          type: [integer, "null"]
           format: int32
-          description: "The operator's ceiling on the slots total (qits-2940), 0..1024:\
-            \ the total is the smaller of this and what the target's memory holds.\
-            \ Absent leaves it, an explicit null clears it, so the memory's figure\
-            \ (or, with no memory, the runner's hello) is the total again"
+          minimum: 0
+          maximum: 1024
+          description: "The operator's ceiling on this target's slots total: the total is the smaller
+            of it and what the target's memory holds. `none` (null) clears it, so the memory's figure
+            (or, with no memory reported, the runner's own) is the total again. Left out, it is
+            unchanged."
         gitMirror:
           type: boolean
-          description: "Whether the target keeps a node mirror (qits-3003): a read-only\
-            \ git mirror its runner runs beside the leases, which workspaces there\
-            \ clone and fetch from instead of qits-githost. Turning it on commissions\
-            \ the mirror's client at qits-idp, turning it off gives it back; the runner\
-            \ is acked again either way and starts or stops the mirror without a reinstall.\
-            \ Absent or null leaves it"
+          description: "Whether this target keeps a node mirror: a read-only git mirror its runner
+            runs beside the leases, which workspaces there clone and fetch from instead of
+            qits-githost. `on` commissions the mirror's client at qits-idp; `off` gives it back. The
+            runner starts or stops the mirror without a reinstall. Left out, it is unchanged."
         artifactsMirror:
           type: boolean
-          description: "Whether the target's node mirror caches artifacts (qits-3004):\
-            \ the same mirror keeps a read-through cache of qits-artifacts' registry\
-            \ and qits-mirror, and the runner routes its leases' maven, npm and go\
-            \ reads through it while it is healthy. One client serves both options:\
-            \ the first option on commissions it, the last one off gives it back;\
-            \ the runner is acked again either way. Absent or null leaves it"
+          description: "Whether the node mirror also caches the maven, npm and go reads of builds,
+            workspaces and CI steps on that node. `off` keeps what is cached already. One client
+            serves every mirror option: the first one on commissions it, the last one off gives it
+            back. Left out, it is unchanged."
         imageMirror:
           type: boolean
-          description: "Whether the target's node mirror caches container images (qits-3005):\
-            \ the same mirror keeps a pull-through cache of qits-artifacts' registry\
-            \ and qits-mirror's image mirror, and the node's builder pulls through\
-            \ it first (reads only; pushes still go to the registry). One client serves\
-            \ every option: the first option on commissions it, the last one off gives\
-            \ it back; the runner is acked again either way. Absent or null leaves\
-            \ it"
+          description: "Whether the node mirror also caches image reads for builds on that node;
+            pushes still go to the registry. `off` keeps what is cached already. Left out, it is
+            unchanged."
         releaseMemory:
-          type: integer
+          type: [integer, "null"]
           format: int32
-          description: "The release memory the target offers to RELEASE leases, in\
-            \ MB (qits-3371): a whole number, at most the target's memory less its\
-            \ node memory reserve. Held back from the memory of every other lease.\
-            \ Absent leaves it, an explicit null or 0 offers none. A target that starts\
-            \ offering it turns its git and artifacts node mirrors on in the same\
-            \ patch, unless the patch turns one off, which is refused (qits-3377);\
-            \ the answer shows both on"
+          minimum: 0
+          description: "The memory this target offers to release work, in MB: 8000 is about 8 GB. At
+            most the target's memory less its node memory reserve; the memory of every other lease is
+            that much smaller. `none` (null) or 0 offers none. A target that starts offering it turns
+            its git and artifacts node mirrors on too, unless the same call turns one off, which is
+            refused. Left out, it is unchanged."
         hostCleanup:
           $ref: "#/components/schemas/HostCleanup"
-          description: "The target's host cleanup scope (qits-4262), OWN or NODE in\
-            \ any case; the runner is sent the estate again when it changes. Absent\
-            \ or null leaves it"
+          description: "What this target's runner may clean on its node, in any case: OWN, the
+            default, only dangling images and build cache; NODE also unused, unpinned tagged images
+            and anonymous unused volumes, for a node the platform has to itself. Left out, it is
+            unchanged."
     PutReleasePreparerRequest:
       type: object
       required:
@@ -4514,9 +4526,83 @@ paths:
         \ memory reserve, slots setting, node mirror, release memory or host cleanup\
         \ scope"
       operationId: patchTarget
+      x-qits-action:
+        version: 2
+        command: targets update
+        summary: "Change a target's name, description, slot reservations, slot maximums, node memory
+          reserve, slots setting, node mirror, release memory or host cleanup. Only what is given is
+          sent and changes."
+        notes:
+        - "A reservation is a floor, not a limit: a type may use more while shared slots are
+          free. A maximum is the limit: a type never runs more leases than that there. The slots
+          setting is your ceiling on the target's slots total: the total is the smaller of it
+          and what the target's memory holds."
+        - "--release-memory is the memory, in MB, the target offers to release work; the memory
+          of every other lease there is that much smaller."
+        - "`none` clears a maximum or the slots setting, puts the node memory reserve back on
+          the global one, and stops offering release memory."
+        - "The node mirror only serves reads: publishing goes straight to qits-artifacts, and a
+          built image straight to the registry."
+        - "--name renames the target. Its id stays, and with it its runner, leases, sign-ins and
+          settings, and nothing on its machine changes. The old name is unknown from then on: a
+          script that uses it fails. HTTP 400: the name is malformed or reserved. HTTP 409
+          TARGET_NAME_TAKEN: another target has it."
+        - "A blank --description clears it. HTTP 409 RESERVATIONS_EXCEED_TOTAL: their sum is
+          above the target's slots total as the update leaves it. HTTP 409
+          MAXIMUM_BELOW_RESERVATION: a maximum would be below that type's reservation. HTTP 400
+          SLOTS_EXCEED_MEMORY: the target's reported memory can never hold the maximum or the
+          reservations; the message names the limit. HTTP 400 on --node-memory-reserve: the
+          service could not read the size. HTTP 400 RELEASE_MEMORY_EXCEEDS_MEMORY: the release
+          memory is above the target's memory less its node memory reserve; the message names
+          the most it can offer."
+        - "--release-memory none sends an explicit null; 0 is sent as 0. The service reads both
+          as \"offers none\"."
+        - "`qits targets show` prints the slots total with where it comes from; `qits targets
+          recalculate` works it out again at once."
+        - "Turning --git-mirror on commissions the mirror's client at qits-idp first: HTTP 502
+          IDP_REFUSED when qits-idp refuses it, HTTP 503 COMMISSIONING_OFF when this service
+          commissions nothing. Turning it off gives the client back."
+        - "Turning --artifacts-mirror off keeps what it has already cached: `qits targets
+          reset-mirror --mirror artifacts` deletes it."
+        - "Turning --image-mirror off keeps what it has already cached: `qits targets
+          reset-mirror --mirror images` deletes it."
+        examples:
+        - qits targets update --target localhost --reserved-workspace 2 --reserved-desk 1
+        - qits targets update --target localhost --description 'The build machine under the desk'
+        - qits targets update --target localhost --name build-box
+        - qits targets update --target ws-proof --max-workspace 2
+        - qits targets update --target localhost --node-memory-reserve 10g
+        - qits targets update --target localhost --slots 4
+        - qits targets update --target localhost --slots none
+        - qits targets update --target localhost --git-mirror on
+        - qits targets update --target localhost --artifacts-mirror on
+        - qits targets update --target localhost --image-mirror on
+        - qits targets update --target localhost --host-cleanup NODE
+        - qits targets update --target localhost --release-memory 8000
+        - qits targets update --target localhost --release-memory none
+        args:
+          id: { option: "--target", completes: targets list }
+          body.name: {}
+          body.description: { blank: true }
+          body.reservations.workspace: { option: "--reserved-workspace" }
+          body.reservations.desk: { option: "--reserved-desk" }
+          body.maximums.workspace: { option: "--max-workspace", values: { none: null } }
+          body.maximums.desk: { option: "--max-desk", values: { none: null } }
+          body.nodeMemoryReserve: { values: { none: null } }
+          body.slots: { values: { none: null } }
+          body.gitMirror: { values: { "on": true, "off": false } }
+          body.artifactsMirror: { values: { "on": true, "off": false } }
+          body.imageMirror: { values: { "on": true, "off": false } }
+          body.releaseMemory: { values: { none: null } }
+          body.hostCleanup: {}
+        output:
+          columns: [name, description, used.workspace, used.desk, reservations.workspace,
+            reservations.desk, maximums.workspace, maximums.desk, slotsTotal, slots.setting,
+            memory.nodeMemoryReserveBytes, releaseMemory.total, releaseMemory.used, gitMirror,
+            artifactsMirror, imageMirror, hostCleanup]
       parameters:
       - name: id
-        description: The target's name.
+        description: The target's name or id.
         in: path
         required: true
         schema:
@@ -4535,7 +4621,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Target"
         "400":
-          description: "A malformed or reserved name; a malformed description, reservation, maximum, node memory\
+          description: "No change; a malformed or reserved name; a malformed description, reservation, maximum, node memory\
             \ reserve, slots setting, release memory or hostCleanup (OWN or NODE); SLOTS_EXCEED_MEMORY: the target's\
             \ reported memory can never hold the maximum or the reservations, and\
             \ the message names the limit; RELEASE_MEMORY_EXCEEDS_MEMORY: the release\
