@@ -26,6 +26,17 @@ func leaseEstateWants(s *leaseSender, leaseID, desired string) bool {
 	return false
 }
 
+// leaseQueuedAgain answers whether leaseID was announced QUEUED with detail. The row does not keep
+// that detail: the allocation pass a requeue asks for writes its own.
+func leaseQueuedAgain(r *leaseRig, leaseID, detail string) bool {
+	for _, e := range r.outbox.named("TargetLeaseChanged") {
+		if e.payload["leaseId"] == leaseID && e.payload["state"] == "QUEUED" && e.payload["detail"] == detail {
+			return true
+		}
+	}
+	return false
+}
+
 // aConnectedTargetIsNudgedOnceThenTheLeaseIsEndedAfterTheGrace.
 func TestLeaseAConnectedTargetIsNudgedOnceThenTheLeaseIsEnded(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
@@ -107,7 +118,7 @@ func TestLeaseAGrantedLeaseOfAGoneTargetIsQueuedAgainAfterTheGrace(t *testing.T)
 	r.svc.EndingDeadlineTick(r.ctx, dropped.Add(r.cfg.Targets.ReconnectGrace+time.Second))
 	l := r.leaseRow(granted)
 	if l.State != "QUEUED" || l.TargetID != nil || l.GrantedAt != nil || l.AvoidTargetID != nil ||
-		l.Detail == nil || *l.Detail != "target disconnected past reconnect grace" {
+		!leaseQueuedAgain(r, granted, "target disconnected past reconnect grace") {
 		t.Fatalf("requeued = %+v", l)
 	}
 	if k := r.leaseRow(keyed); k.State != "GRANTED" {
@@ -139,8 +150,8 @@ func TestLeaseAGrantedLeaseItsConnectedRunnerNeverStartedQuarantinesTheTarget(t 
 	if l := r.leaseRow(step); l.State != "FAILED" || *l.Detail != det || l.EndedAt == nil {
 		t.Fatalf("the release step = %s %v", l.State, l.Detail)
 	}
-	if l := r.leaseRow(ws); l.State != "QUEUED" || l.AvoidTargetID == nil || *l.AvoidTargetID != lab || *l.Detail != det {
-		t.Fatalf("the workspace = %s avoid %v detail %v", l.State, l.AvoidTargetID, l.Detail)
+	if l := r.leaseRow(ws); l.State != "QUEUED" || l.AvoidTargetID == nil || *l.AvoidTargetID != lab || !leaseQueuedAgain(r, ws, det) {
+		t.Fatalf("the workspace = %s avoid %v, announced %+v", l.State, l.AvoidTargetID, r.outbox.named("TargetLeaseChanged"))
 	}
 	if l := r.leaseRow(starting); l.State != "GRANTED" {
 		t.Fatalf("a lease that reported STARTING = %s", l.State)
@@ -155,6 +166,46 @@ func TestLeaseAGrantedLeaseItsConnectedRunnerNeverStartedQuarantinesTheTarget(t 
 	v, _ := r.svc.GetTargetView(r.ctx, lab)
 	if v.UnstartedLease == nil || v.UnstartedLease.LeaseID != *tr.UnstartedLeaseID {
 		t.Fatalf("the view's unstarted lease = %+v", v.UnstartedLease)
+	}
+}
+
+// Avoiding a target does not keep a lease off the only one with room, so a pass that sees the lease
+// queued again must see its target quarantined.
+func TestLeaseAnUnstartedLeasesTargetIsQuarantinedBeforeTheLeaseIsQueuedAgain(t *testing.T) {
+	r := leaseNewRig(t, nil, nil)
+	lab := r.target("lab", 0)
+	r.connect(lab)
+	ws := r.lease("WORKSPACE", "qits-workspaces", "ws-1", nil, &lab, "GRANTED")
+	due := r.leaseRow(ws).GrantedAt.Add(r.cfg.Targets.GrantedDeadline)
+
+	r.outbox.next(func() {
+		if r.leaseRow(ws).State != "QUEUED" || r.targetRow(lab).QuarantinedAt == nil {
+			t.Error("the lease could be granted back to its target")
+		}
+	})
+	r.svc.EndingDeadlineTick(r.ctx, due)
+	if l := r.leaseRow(ws); l.State != "QUEUED" {
+		t.Fatalf("the workspace = %s", l.State)
+	}
+}
+
+// A lease that reports STARTING after the tick listed it does not quarantine its target.
+func TestLeaseALeaseStartedDuringTheTickQuarantinesNothing(t *testing.T) {
+	r := leaseNewRig(t, nil, nil)
+	silent, lab := r.target("silent", 0), r.target("lab", 0)
+	r.connect(silent)
+	r.connect(lab)
+	first := r.lease("WORKSPACE", "qits-workspaces", "ws-1", nil, &silent, "GRANTED")
+	starting := r.lease("WORKSPACE", "qits-workspaces", "ws-2", nil, &lab, "GRANTED")
+	due := r.leaseRow(starting).GrantedAt.Add(r.cfg.Targets.GrantedDeadline)
+
+	r.outbox.next(func() { r.exec("update lease set detail='pulling image' where id=$1", starting) })
+	r.svc.EndingDeadlineTick(r.ctx, due)
+	if l := r.leaseRow(first); l.State != "QUEUED" || r.targetRow(silent).QuarantinedAt == nil {
+		t.Fatalf("the silent target's lease = %s", l.State)
+	}
+	if l := r.leaseRow(starting); l.State != "GRANTED" || r.targetRow(lab).QuarantinedAt != nil {
+		t.Fatalf("the starting lease = %s, its target quarantined for %v", l.State, r.targetRow(lab).QuarantineReason)
 	}
 }
 

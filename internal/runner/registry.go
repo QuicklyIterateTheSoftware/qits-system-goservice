@@ -362,6 +362,15 @@ func (r *Registry) Connected(targetID string) bool {
 	return r.Serving(targetID) != nil
 }
 
+// RenewsSignIn reports whether targetID's serving runner said in its Hello that it can renew a login
+// that is present (qits-4997).
+func (r *Registry) RenewsSignIn(targetID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s := r.servingLocked(targetID)
+	return s != nil && protocol.RenewsSignIn(s.Capabilities)
+}
+
 // ConnectionStateOf returns (CONNECTED|UPGRADING|DISCONNECTED, upgradingTo, runnerVersion).
 func (r *Registry) ConnectionStateOf(targetID string) (ConnectionState, *string, *string) {
 	r.mu.Lock()
@@ -444,11 +453,25 @@ func (r *Registry) SendToServing(targetID string, frame map[string]any, allowDra
 	} else {
 		s = r.Serving(targetID)
 	}
-	if s == nil {
-		return false
+	return s != nil && r.sendTo(s, frame)
+}
+
+// SendToCapable sends frame to the serving runner if the capabilities of its Hello satisfy capable,
+// both on the one session. incapable reports a serving runner that got no frame because they do not.
+func (r *Registry) SendToCapable(targetID string, frame map[string]any, capable func(caps map[string]any) bool) (sent, incapable bool) {
+	r.mu.Lock()
+	s := r.servingLocked(targetID)
+	incapable = s != nil && !capable(s.Capabilities)
+	r.mu.Unlock()
+	if s == nil || incapable {
+		return false, incapable
 	}
+	return r.sendTo(s, frame), false
+}
+
+func (r *Registry) sendTo(s *Session, frame map[string]any) bool {
 	if err := s.Sender.Send(frame); err != nil {
-		r.log.Debug("failed to send frame to runner", "targetId", targetID, "type", frame["type"], "error", err)
+		r.log.Debug("failed to send frame to runner", "targetId", s.TargetID, "type", frame["type"], "error", err)
 		return false
 	}
 	return true

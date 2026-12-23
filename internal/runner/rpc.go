@@ -292,7 +292,9 @@ func NewSignInManager(registry *Registry, timeout time.Duration) *SignInManager 
 	}
 }
 
-func (m *SignInManager) Start(targetID, harness string) (*SignInView, error) {
+// Start asks the serving runner for a sign-in. renew asks for one although the login is present, and
+// is refused for a runner that cannot: it would ignore renew and report SUCCEEDED (qits-4997).
+func (m *SignInManager) Start(targetID, harness string, renew bool) (*SignInView, error) {
 	now := time.Now().UTC()
 	slot := signInSlot{targetID, harness}
 	m.mu.Lock()
@@ -317,11 +319,23 @@ func (m *SignInManager) Start(targetID, harness string) (*SignInView, error) {
 	m.active[slot] = id
 	m.mu.Unlock()
 
-	if !m.registry.SendToServing(targetID, protocol.BuildSignIn(id, harness), false) {
+	frame := protocol.BuildSignIn(id, harness, renew)
+	var sent, incapable bool
+	if renew {
+		sent, incapable = m.registry.SendToCapable(targetID, frame, protocol.RenewsSignIn)
+	} else {
+		sent = m.registry.SendToServing(targetID, frame, false)
+	}
+	if !sent {
 		m.mu.Lock()
 		delete(m.sessions, id)
 		m.release(v)
 		m.mu.Unlock()
+		if incapable {
+			// No UUID in this message either.
+			return nil, syserr.Conflict(syserr.RunnerCannotRenew,
+				"This target's runner cannot renew a sign-in: the target's runner must be upgraded first")
+		}
 		return nil, syserr.Conflict(syserr.TargetOffline, "Target "+targetID+" is not connected")
 	}
 	cp := *v

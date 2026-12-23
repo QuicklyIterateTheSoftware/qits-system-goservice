@@ -85,6 +85,28 @@ capable targets: while no connected target is, the lease stays `QUEUED` with the
 connects. A release work volume held with `?requires=kvm` goes only to a capable target. A
 target's view shows what its runner reported under `capabilities`.
 
+## Sign-ins and login issues (qits-4997)
+
+`POST /system/api/targets/{id}/sign-ins` `{"harness": "claude"}` runs the harness's login on the
+target's runner. A login that is present settles it at once, and nothing is renewed.
+
+- **`"renew": true` signs in although the login is present.** It goes on the `signIn` frame only when
+  true, and only to a runner whose Hello has the capability `renewsSignIn`. For any other runner the
+  door answers 409 `RUNNER_CANNOT_RENEW` and starts nothing: that runner would ignore `renew` and
+  report success. Upgrade the target's runner first.
+- **Login issues.** A sweep files one ISSUE at qits-projects per login that is absent, and one for the
+  shared claude login in qits-egress, when that is missing, unusable, fails to refresh, or expires
+  soon (its `refreshExpiresAt`). The issue resolves by itself once the login is healthy and its expiry
+  is outside the warning time.
+- **The shared login's issue names the command**, `qits targets sign-in --target <name> --harness claude
+  --renew`: on a registered, connected target that runs agents, one whose runner can renew first, then
+  the first by name. A long refresh error is cut, because qits-projects refuses an issue description
+  above 280 characters.
+- **Configuration**, all under `QITS_SYSTEM_TARGETS_LOGIN_ISSUES_`: `ENABLED` (default `true`),
+  `PROJECT` (`qits`), `INTERVAL` (`60s`, between sweeps), `CONFIRM` (`5m`, how long a login must need a
+  sign-in before the issue is filed) and `EXPIRY_WARNING` (`72h`, how long before the expiry the shared
+  login's issue is due; `0` turns the early warning off, and no date means no warning).
+
 ## ADHOC leases (qits-4754)
 
 An `ADHOC` lease runs on a person's own machine, under their own Docker. No target gets it, and no

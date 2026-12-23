@@ -331,7 +331,7 @@ func TestSocketDispatchesEveryFrameType(t *testing.T) {
 	if res, err := p.execs.Call(rctx, "t1", "LOG_PAGE", "l1", nil, nil, nil, nil, nil, nil, nil, nil, false, time.Second); err != nil || *res.Text != "hi" {
 		t.Fatalf("exec = %+v, %v", res, err)
 	}
-	v, err := p.signIns.Start("t1", "claude")
+	v, err := p.signIns.Start("t1", "claude", false)
 	if err != nil {
 		t.Fatalf("sign-in: %v", err)
 	}

@@ -369,7 +369,7 @@ func egressPact(t *testing.T) contracts.ConsumerPact {
 			OperationID:    "getClaudeCredential",
 			Client:         "internal/peers.EgressClient.ClaudeCredential",
 			RequestHeaders: map[string]string{"Authorization": "{authorization}"},
-			Consumes:       []string{"held", "usable", "lastRefreshError"},
+			Consumes:       []string{"held", "usable", "lastRefreshError", "refreshExpiresAt"},
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
 				bearer := func(_ context.Context) (string, error) { return op.Params["authorization"], nil }
 				c := peers.NewEgressClient(base+"/egress/api", bearer, http.DefaultClient, slog.Default())
@@ -377,8 +377,8 @@ func egressPact(t *testing.T) contracts.ConsumerPact {
 				if err != nil {
 					return err
 				}
-				if st == nil || !st.Held {
-					return fmt.Errorf("expected held claude credential, got %+v", st)
+				if st == nil || !st.Held || st.RefreshExpiresAt == nil {
+					return fmt.Errorf("expected held claude credential with its refresh expiry, got %+v", st)
 				}
 				return nil
 			},

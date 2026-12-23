@@ -1529,6 +1529,13 @@ components:
         harness:
           type: string
           description: claude or kimi
+        renew:
+          type: boolean
+          default: false
+          description: "Sign in although the login is present, and replace it once\
+            \ the sign-in succeeds. Without it a present login settles the sign-in\
+            \ as SUCCEEDED at once and nothing is renewed. Needs a runner whose Hello\
+            \ has the capability renewsSignIn"
     SwarmInfo:
       type: object
       properties:
@@ -6349,7 +6356,9 @@ paths:
         "409":
           description: "TARGET_UNAVAILABLE: the target is not connected; SIGN_IN_RUNNING:\
             \ a sign-in for that harness has not settled, and the message names it; NO_WORKSPACE_IMAGE:\
-            \ no workspace image was released yet, and a sign-in runs in it"
+            \ no workspace image was released yet, and a sign-in runs in it; RUNNER_CANNOT_RENEW:\
+            \ renew was asked and the target's runner cannot, so its runner must be upgraded\
+            \ first, and nothing was started"
         "401":
           description: Not Authorized
         "403":

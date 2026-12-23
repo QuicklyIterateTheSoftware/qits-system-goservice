@@ -464,6 +464,25 @@ func TestClaudeCredential(t *testing.T) {
 	if q.requests()[0].Auth != "" || q.requests()[0].Path != "/egress/api/claude-credential" {
 		t.Fatalf("%+v", q.requests()[0])
 	}
+	// The login's own end is read in UTC; an absent, null, blank or garbled one is no date.
+	for raw, want := range map[string]string{
+		`"2026-12-28T05:50:31Z"`:          "2026-12-28T05:50:31Z",
+		`"2026-12-28T06:50:31.123+01:00"`: "2026-12-28T05:50:31.123Z",
+		`null`:                            "", `""`: "", `"soon"`: "", `17`: "",
+	} {
+		c := newPeer(t, answer(200, `{"held":true,"usable":true,"refreshExpiresAt":`+raw+`}`))
+		st, err := NewEgressClient(c.URL+"/egress", nil, nil, nil).ClaudeCredential(ctx)
+		if err != nil || !st.Held || !st.Usable {
+			t.Fatalf("%s: %+v %v", raw, st, err)
+		}
+		got := ""
+		if st.RefreshExpiresAt != nil {
+			got = st.RefreshExpiresAt.Format(time.RFC3339Nano)
+		}
+		if got != want {
+			t.Errorf("refreshExpiresAt %s read as %q, want %q", raw, got, want)
+		}
+	}
 	// Unconfigured: nothing to say, and no error.
 	if st, err := NewEgressClient("", nil, nil, nil).ClaudeCredential(ctx); st != nil || err != nil {
 		t.Fatalf("%v %v", st, err)

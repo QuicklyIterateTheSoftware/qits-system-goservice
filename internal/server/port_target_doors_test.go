@@ -485,6 +485,41 @@ func TestPortTargetSignInDoors(t *testing.T) {
 		checks(t, obj, map[string]any{"state": "EXPIRED"})
 	})
 
+	t.Run("a renewal needs a runner that can renew", func(t *testing.T) {
+		s.env.SignIns.ResetInMemory()
+		if st, _, _ := s.call(s.alice, "POST", api, `{"harness":"claude","renew":"yes"}`); st != 400 {
+			t.Errorf("a renew that is no boolean = %d, want 400", st)
+		}
+		st, obj, _ := s.call(s.alice, "POST", api, `{"harness":"claude","renew":true}`)
+		if st != 409 || obj["code"] != "RUNNER_CANNOT_RENEW" || !strings.Contains(pstr(obj, "message"), "upgraded") ||
+			landingSignInID.MatchString(pstr(obj, "message")) {
+			t.Fatalf("a renewal on an old runner = %d %v, want 409 RUNNER_CANNOT_RENEW naming no id", st, obj)
+		}
+		// Nothing was left behind: the same runner takes a plain sign-in at once, without renew.
+		status, started, _ := s.call(s.alice, "POST", api, `{"harness":"claude","renew":false}`)
+		s.expect(status, 202, started)
+		sent := s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeSignIn && e.Raw["signInId"] == started["signInId"] })
+		if _, has := sent.Raw["renew"]; has {
+			t.Errorf("signIn frame = %v, want none with renew", sent.Raw)
+		}
+
+		s.env.SignIns.ResetInMemory()
+		if err := s.runner.Send(map[string]any{
+			"type": protocol.TypeHello, "runnerVersion": config.PinnedSystemRunnerVersion,
+			"capabilityVersion": protocol.CapabilityVersion, "slots": 4, "heldLeases": []string{},
+			"capabilities": map[string]any{"docker": true, "renewsSignIn": true},
+		}); err != nil {
+			t.Fatalf("hello: %v", err)
+		}
+		eventually(t, "the runner can renew", func() bool { return s.env.Registry.RenewsSignIn(s.lab) })
+		status, started, _ = s.call(s.alice, "POST", api, `{"harness":"claude","renew":true}`)
+		s.expect(status, 202, started)
+		sent = s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeSignIn && e.Raw["signInId"] == started["signInId"] })
+		if sent.Raw["renew"] != true {
+			t.Errorf("signIn frame = %v, want renew", sent.Raw)
+		}
+	})
+
 	t.Run("a runner that disconnects fails its sign-in", func(t *testing.T) {
 		s.env.SignIns.ResetInMemory()
 		status, started, _ := s.call(s.alice, "POST", api, `{"harness":"claude"}`)

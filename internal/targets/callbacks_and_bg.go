@@ -591,7 +591,7 @@ func (s *Service) OnHealthChecked(ctx context.Context, targetID string, rep prot
 		if rep.Detail != nil && *rep.Detail != "" {
 			reason = *rep.Detail
 		}
-		if qt, began, qerr := s.quarantineFor(ctx, targetID, reason, nil); qerr == nil && began {
+		if qt, began, qerr := s.quarantineFor(ctx, targetID, reason); qerr == nil && began {
 			s.notifyQuarantined(ctx, qt)
 		}
 	}
@@ -829,7 +829,7 @@ func (s *Service) EndingDeadlineTick(ctx context.Context, now time.Time) {
 	if grantedRows, err := s.q.ListGrantedWithoutWorkKey(ctx); err == nil {
 		for _, l := range grantedRows {
 			if l.TargetID != nil && !s.registry.Present(ctx, *l.TargetID, now) {
-				s.requeueGranted(ctx, l, "target disconnected past reconnect grace", false)
+				s.requeueGranted(ctx, l, "target disconnected past reconnect grace")
 			}
 		}
 	}
@@ -844,18 +844,7 @@ func (s *Service) EndingDeadlineTick(ctx context.Context, now time.Time) {
 				continue
 			}
 			det := fmt.Sprintf("target runner did not start lease within %s", s.cfg.Targets.GrantedDeadline)
-			if l.WorkKey == nil {
-				s.requeueGranted(ctx, l, det, true)
-			} else {
-				s.failUnstarted(ctx, l, now, det)
-			}
-			if qt, began, qerr := s.quarantineFor(ctx, *l.TargetID, det, &unstartedLeaseInfo{
-				LeaseID:   l.ID,
-				GrantedAt: l.GrantedAt,
-				SettledAt: now,
-			}); qerr == nil && began {
-				s.notifyQuarantined(ctx, qt)
-			}
+			s.settleUnstarted(ctx, l, now, det)
 		}
 	}
 
@@ -898,24 +887,15 @@ func (s *Service) markEndingNudged(ctx context.Context, id string, now time.Time
 	return err == nil && marked
 }
 
-func (s *Service) requeueGranted(ctx context.Context, granted store.Lease, detail string, unstarted bool) {
+func (s *Service) requeueGranted(ctx context.Context, granted store.Lease, detail string) {
 	var queued *store.Lease
 	oldTarget := strOrEmpty(granted.TargetID)
 	_ = s.withTx(ctx, func(q *store.Queries) error {
 		l, err := q.GetLeaseForUpdate(ctx, granted.ID)
-		if err != nil || l.State != string(LeaseGranted) || l.WorkKey != nil || (unstarted && l.Detail != nil) {
+		if err != nil || l.State != string(LeaseGranted) || l.WorkKey != nil {
 			return nil
 		}
-		l.State = string(LeaseQueued)
-		if unstarted && l.TargetID != nil {
-			avoid := *l.TargetID
-			l.AvoidTargetID = &avoid
-		}
-		l.TargetID = nil
-		// qits-4348: the limit was that target's container's.
-		l.MemoryLimitBytes, l.MemoryLimitGeneration = nil, nil
-		l.GrantedAt = nil
-		l.Detail = &detail
+		queueAgain(&l, detail)
 		if upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr == nil {
 			queued = &upd
 		}
@@ -930,28 +910,59 @@ func (s *Service) requeueGranted(ctx context.Context, granted store.Lease, detai
 	}
 }
 
-func (s *Service) failUnstarted(ctx context.Context, granted store.Lease, now time.Time, detail string) {
-	var failed *store.Lease
-	_ = s.withTx(ctx, func(q *store.Queries) error {
+func queueAgain(l *store.Lease, detail string) {
+	l.State = string(LeaseQueued)
+	l.TargetID = nil
+	// qits-4348: the limit was that target's container's.
+	l.MemoryLimitBytes, l.MemoryLimitGeneration = nil, nil
+	l.GrantedAt = nil
+	l.Detail = &detail
+}
+
+// settleUnstarted queues again or fails a lease its connected runner did not start, and quarantines
+// the target in the same transaction (qits-5032): an allocation pass in between could grant the
+// lease back to it, and a lease that has started meanwhile must not quarantine it.
+func (s *Service) settleUnstarted(ctx context.Context, granted store.Lease, now time.Time, detail string) {
+	var settled *store.Lease
+	var target store.Target
+	var began bool
+	err := s.withTx(ctx, func(q *store.Queries) error {
 		l, err := q.GetLeaseForUpdate(ctx, granted.ID)
-		if err != nil || l.State != string(LeaseGranted) || l.Detail != nil {
-			return nil
+		if err != nil || l.State != string(LeaseGranted) || l.Detail != nil || strOrEmpty(l.TargetID) != *granted.TargetID {
+			return err
 		}
-		l.State = string(LeaseFailed)
-		l.EndedAt = &now
-		l.Detail = &detail
-		if upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr == nil {
-			failed = &upd
+		if l.WorkKey == nil {
+			l.AvoidTargetID = l.TargetID
+			queueAgain(&l, detail)
+		} else {
+			l.State = string(LeaseFailed)
+			l.EndedAt = &now
+			l.Detail = &detail
 		}
-		return nil
+		if l, err = q.UpdateLease(ctx, leaseToUpdateParams(l)); err != nil {
+			return err
+		}
+		settled = &l
+		target, began, err = quarantineInTx(ctx, q, *granted.TargetID, detail, &unstartedLeaseInfo{
+			LeaseID:   granted.ID,
+			GrantedAt: granted.GrantedAt,
+			SettledAt: now,
+		})
+		return err
 	})
-	if failed != nil {
-		s.publishLeaseChanged(ctx, *failed)
-		if failed.TargetID != nil {
-			s.PushEstate(ctx, *failed.TargetID)
-		}
-		s.RequestPass()
+	if err != nil {
+		s.log.Warn("could not settle a lease its runner did not start", "leaseId", granted.ID, "error", err)
+		return
 	}
+	if settled == nil {
+		return
+	}
+	s.publishLeaseChanged(ctx, *settled)
+	s.PushEstate(ctx, target.ID)
+	if began {
+		s.notifyQuarantined(ctx, target)
+	}
+	s.RequestPass()
 }
 
 func (s *Service) abandonLease(ctx context.Context, targetLease store.Lease, now time.Time, detail string) {

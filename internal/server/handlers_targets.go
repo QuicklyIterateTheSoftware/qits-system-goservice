@@ -375,6 +375,7 @@ func (s *Server) handleRecalculateSlots(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleStartSignIn(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Harness string `json:"harness"`
+		Renew   bool   `json:"renew"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		syserr.WriteError(w, err)
@@ -393,7 +394,7 @@ func (s *Server) handleStartSignIn(w http.ResponseWriter, r *http.Request) {
 		syserr.WriteError(w, err)
 		return
 	}
-	v, err := s.deps.Targets.SignInManager().Start(r.PathValue("id"), h)
+	v, err := s.deps.Targets.SignInManager().Start(r.PathValue("id"), h, body.Renew)
 	if err != nil {
 		syserr.WriteError(w, err)
 		return

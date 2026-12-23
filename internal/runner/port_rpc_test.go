@@ -176,7 +176,7 @@ func TestSignInRunsOnTheRunnerAndRelaysTheCode(t *testing.T) {
 	m := NewSignInManager(r, time.Minute)
 	s := portGreeted(r, "t1", "c", "c1", "v")
 
-	v, err := m.Start("t1", "claude")
+	v, err := m.Start("t1", "claude", false)
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -187,7 +187,7 @@ func TestSignInRunsOnTheRunnerAndRelaysTheCode(t *testing.T) {
 		t.Fatalf("frame = %v", f)
 	}
 
-	_, err = m.Start("t1", "claude")
+	_, err = m.Start("t1", "claude", false)
 	wantSysErr(t, err, http.StatusConflict, syserr.SignInRunning)
 
 	url := "https://claude.ai/oauth"
@@ -212,7 +212,7 @@ func TestSignInRunsOnTheRunnerAndRelaysTheCode(t *testing.T) {
 	// A settled sign-in takes no more codes, and frees the target for another.
 	_, err = m.SubmitCode("t1", v.SignInID, "late")
 	wantSysErr(t, err, http.StatusConflict, "")
-	again, err := m.Start("t1", "claude")
+	again, err := m.Start("t1", "claude", false)
 	if err != nil || again.State != "STARTING" || again.SignInID == v.SignInID {
 		t.Fatalf("restart = %+v, %v", again, err)
 	}
@@ -225,7 +225,7 @@ func TestSignInProgressMovesOnlyTheSignInItNames(t *testing.T) {
 	m := NewSignInManager(r, time.Minute)
 	portGreeted(r, "t1", "c", "c1", "v")
 	portGreeted(r, "t2", "c", "c2", "v")
-	v, _ := m.Start("t1", "claude")
+	v, _ := m.Start("t1", "claude", false)
 	detail := "not ours"
 	m.OnProgress("t1", protocol.SignInProgress{SignInID: "unknown", State: "FAILED", Detail: &detail})
 	m.OnProgress("t2", protocol.SignInProgress{SignInID: v.SignInID, State: "FAILED", Detail: &detail})
@@ -246,7 +246,7 @@ func TestSignInCancelTellsTheRunnerAndSettlesAtOnce(t *testing.T) {
 	r := NewRegistry(time.Minute, 0, 0, nil, nil)
 	m := NewSignInManager(r, time.Minute)
 	s := portGreeted(r, "t1", "c", "c1", "v")
-	v, _ := m.Start("t1", "kimi")
+	v, _ := m.Start("t1", "kimi", false)
 	code := "ABCD-1234"
 	m.OnProgress("t1", protocol.SignInProgress{SignInID: v.SignInID, State: "AWAITING_BROWSER", UserCode: &code})
 
@@ -262,7 +262,7 @@ func TestSignInCancelTellsTheRunnerAndSettlesAtOnce(t *testing.T) {
 	if err != nil || got.State != "CANCELLED" || *got.UserCode != code {
 		t.Fatalf("second cancel = %+v, %v", got, err)
 	}
-	if _, err := m.Start("t1", "kimi"); err != nil {
+	if _, err := m.Start("t1", "kimi", false); err != nil {
 		t.Fatalf("a cancelled sign-in still holds the target: %v", err)
 	}
 }
@@ -273,7 +273,7 @@ func TestSignInFailsWhenTheRunnerDisconnects(t *testing.T) {
 	r := NewRegistry(time.Minute, 0, 0, nil, nil)
 	m := NewSignInManager(r, time.Minute)
 	portGreeted(r, "t1", "c", "c1", "v")
-	v, _ := m.Start("t1", "claude")
+	v, _ := m.Start("t1", "claude", false)
 	if _, last := r.Unregister(ctx, "c1"); !last {
 		t.Fatal("not the last connection")
 	}
@@ -283,11 +283,11 @@ func TestSignInFailsWhenTheRunnerDisconnects(t *testing.T) {
 	if got.State != "FAILED" || got.Detail == nil || *got.Detail != "target runner disconnected" {
 		t.Fatalf("after disconnect = %+v", got)
 	}
-	_, err := m.Start("t1", "claude")
+	_, err := m.Start("t1", "claude", false)
 	wantSysErr(t, err, http.StatusConflict, syserr.TargetOffline)
 	// An offline start leaves nothing behind that would hold the target later.
 	portGreeted(r, "t1", "c", "c2", "v")
-	if _, err := m.Start("t1", "claude"); err != nil {
+	if _, err := m.Start("t1", "claude", false); err != nil {
 		t.Fatalf("start after reconnect: %v", err)
 	}
 }
@@ -298,15 +298,15 @@ func TestSignInHoldsOnlyItsHarness(t *testing.T) {
 	m := NewSignInManager(r, time.Minute)
 	portGreeted(r, "t1", "c", "c1", "v")
 	portGreeted(r, "t2", "c", "c2", "v")
-	claude, err := m.Start("t1", "claude")
+	claude, err := m.Start("t1", "claude", false)
 	if err != nil {
 		t.Fatalf("claude: %v", err)
 	}
-	kimi, err := m.Start("t1", "kimi")
+	kimi, err := m.Start("t1", "kimi", false)
 	if err != nil {
 		t.Fatalf("a claude sign-in held kimi: %v", err)
 	}
-	other, err := m.Start("t2", "claude")
+	other, err := m.Start("t2", "claude", false)
 	if err != nil {
 		t.Fatalf("a sign-in held another target: %v", err)
 	}
@@ -320,7 +320,7 @@ func TestSignInHoldsOnlyItsHarness(t *testing.T) {
 		t.Errorf("the other target's sign-in moved: %+v", got)
 	}
 	for _, harness := range []string{"claude", "kimi"} {
-		if _, err := m.Start("t1", harness); err != nil {
+		if _, err := m.Start("t1", harness, false); err != nil {
 			t.Errorf("%s is still held after the disconnect: %v", harness, err)
 		}
 	}
@@ -330,7 +330,7 @@ func TestSignInRefusals(t *testing.T) {
 	r := NewRegistry(time.Minute, 0, 0, nil, nil)
 	m := NewSignInManager(r, time.Minute)
 	s := portGreeted(r, "t1", "c", "c1", "v")
-	v, _ := m.Start("t1", "claude")
+	v, _ := m.Start("t1", "claude", false)
 
 	for _, call := range []func() error{
 		func() error { _, err := m.Get("t1", "nope"); return err },
@@ -354,13 +354,13 @@ func TestSignInPastItsTimeoutNoLongerHoldsTheTarget(t *testing.T) {
 	r := NewRegistry(time.Minute, 0, 0, nil, nil)
 	m := NewSignInManager(r, 10*time.Millisecond)
 	portGreeted(r, "t1", "c", "c1", "v")
-	v, _ := m.Start("t1", "claude")
+	v, _ := m.Start("t1", "claude", false)
 	m.mu.Lock()
 	// The runner counts from the start, so progress in between holds the target no longer.
 	m.sessions[v.SignInID].StartedAt = time.Now().Add(-time.Minute)
 	m.sessions[v.SignInID].UpdatedAt = time.Now().Add(time.Minute)
 	m.mu.Unlock()
-	if _, err := m.Start("t1", "claude"); err != nil {
+	if _, err := m.Start("t1", "claude", false); err != nil {
 		t.Fatalf("an expired sign-in still holds the target: %v", err)
 	}
 	m.ResetInMemory()
@@ -375,7 +375,7 @@ func TestSignInProgressNeverChangesTheHarness(t *testing.T) {
 	r := NewRegistry(time.Minute, 0, 0, nil, nil)
 	m := NewSignInManager(r, time.Minute)
 	portGreeted(r, "t1", "c", "c1", "v")
-	v, _ := m.Start("t1", "claude")
+	v, _ := m.Start("t1", "claude", false)
 	url := "https://claude.ai/oauth"
 	m.OnProgress("t1", protocol.SignInProgress{SignInID: v.SignInID, Harness: "kimi", State: "AWAITING_CODE", URL: &url})
 	got, _ := m.Get("t1", v.SignInID)
@@ -407,12 +407,12 @@ func TestSignInProgressNeverMovesASettledSignIn(t *testing.T) {
 			r := NewRegistry(time.Minute, 0, 0, nil, nil)
 			m := NewSignInManager(r, time.Minute)
 			portGreeted(r, "t1", "c", "c1", "v")
-			v, _ := m.Start("t1", "kimi")
+			v, _ := m.Start("t1", "kimi", false)
 			code := "ABCD-1234"
 			m.OnProgress("t1", protocol.SignInProgress{SignInID: v.SignInID, State: "AWAITING_BROWSER", UserCode: &code})
 			c.settle(m, v.SignInID)
 			// The target is free for a new sign-in, which the late reports must not disturb.
-			next, err := m.Start("t1", "kimi")
+			next, err := m.Start("t1", "kimi", false)
 			if err != nil {
 				t.Fatalf("restart: %v", err)
 			}
@@ -425,7 +425,7 @@ func TestSignInProgressNeverMovesASettledSignIn(t *testing.T) {
 			if got.State != c.want || *got.UserCode != code || got.Detail != nil {
 				t.Fatalf("settled sign-in moved: %+v, want %s", got, c.want)
 			}
-			if _, err := m.Start("t1", "kimi"); err == nil {
+			if _, err := m.Start("t1", "kimi", false); err == nil {
 				t.Fatal("a late report on the old sign-in freed the target from the running one")
 			}
 			if cur, _ := m.Get("t1", next.SignInID); cur.State != "STARTING" {

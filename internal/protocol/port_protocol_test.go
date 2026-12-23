@@ -338,7 +338,8 @@ func TestOutboundBuilders(t *testing.T) {
 		{BuildReinstated("op"), map[string]any{"type": "reinstated", "by": "op"}},
 		{BuildProbeLogin(), map[string]any{"type": "probeLogin"}},
 		{BuildHealthCheck("r1"), map[string]any{"type": "healthCheck", "requestId": "r1"}},
-		{BuildSignIn("s1", "claude"), map[string]any{"type": "signIn", "signInId": "s1", "harness": "claude"}},
+		{BuildSignIn("s1", "claude", false), map[string]any{"type": "signIn", "signInId": "s1", "harness": "claude"}},
+		{BuildSignIn("s1", "claude", true), map[string]any{"type": "signIn", "signInId": "s1", "harness": "claude", "renew": true}},
 		{BuildSignInCode("s1", "123"), map[string]any{"type": "signInCode", "signInId": "s1", "code": "123"}},
 		{BuildSignInCancel("s1"), map[string]any{"type": "signInCancel", "signInId": "s1"}},
 	} {
