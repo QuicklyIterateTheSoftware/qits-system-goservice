@@ -172,14 +172,11 @@ func TestAllocAReleaseRequestLeaseTakesAMountPolicy(t *testing.T) {
 	if _, _, _, err := ValidateSpec(allocSpec(t, release("null")), SlotRelease, nil); err != nil {
 		t.Fatalf("an explicit null is no policy: %v", err)
 	}
-	for _, p := range []string{`"STANDARD"`, `"ISOLATED"`} {
-		if _, _, _, err := ValidateSpec(allocSpec(t, release(p)), SlotRelease, nil); err != nil {
-			t.Errorf("%s: %v", p, err)
-		}
+	if err := requireReadable(SlotRelease, canon, nil); err != nil {
+		t.Fatal(err)
 	}
-	for _, bad := range []string{`"git_read_only"`, `"RW"`, `true`, `{}`} {
-		_, _, _, err := ValidateSpec(allocSpec(t, release(bad)), SlotRelease, nil)
-		allocWantBadRequest(t, err, "spec.mountPolicy must be")
+	for _, bad := range []string{`"STANDARD"`, `"ISOLATED"`, `"git_read_only"`, `"RW"`, `""`, `true`, `{}`} {
+		allocWantBadRequest(t, requireReadable(SlotRelease, []byte(release(bad)), nil), "unknown spec.mountPolicy")
 	}
 	if MountPolicyOf(nil) != "" || MountPolicyOf([]byte("[")) != "" {
 		t.Fatal("no spec, no policy")

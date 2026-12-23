@@ -210,7 +210,8 @@ func SpecHash(canonicalSpec []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ValidateSpec checks a lease spec object (image, limits, mountPolicy, env) and returns canonical bytes + hash.
+// ValidateSpec checks a lease spec object (image, limits, env, user) and returns canonical bytes + hash. Whether
+// a runner can read it is requireReadable's.
 func ValidateSpec(spec map[string]any, slotType SlotType, allowedImagePrefixes []string) (map[string]any, []byte, string, error) {
 	if spec == nil {
 		return nil, nil, "", syserr.BadRequest("A lease needs a spec object")
@@ -228,12 +229,6 @@ func ValidateSpec(spec map[string]any, slotType SlotType, allowedImagePrefixes [
 			if _, valid := ParseDockerSize(mem); !valid {
 				return nil, nil, "", syserr.BadRequest("spec.limits.memory is not a valid docker size: " + mem)
 			}
-		}
-	}
-	if mp, exists := spec["mountPolicy"]; exists && mp != nil {
-		s, ok := mp.(string)
-		if !ok || (s != "STANDARD" && s != "ISOLATED" && s != "GIT_READ_ONLY") {
-			return nil, nil, "", syserr.BadRequest("spec.mountPolicy must be STANDARD, ISOLATED, or GIT_READ_ONLY")
 		}
 	}
 	if env, ok := spec["env"].(map[string]any); ok && env != nil {

@@ -411,6 +411,11 @@ func (s *Service) EstateOf(ctx context.Context, targetID string) (map[string]any
 		if l.State == string(LeaseGranted) || l.State == string(LeaseRunning) || l.State == string(LeaseExited) {
 			desired = "RUNNING"
 		}
+		if desired == "ENDED" && requireReadable(SlotType(l.SlotType), l.Spec, l.ImageBuild) != nil {
+			// qits-4809: stored before the doors refused it. A runner that refuses the whole estate
+			// for it reads the lease's end, which needs neither, and works again.
+			l.Spec, l.ImageBuild = nil, nil
+		}
 		var specObj any
 		if len(l.Spec) > 0 {
 			_ = json.Unmarshal(l.Spec, &specObj)

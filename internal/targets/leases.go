@@ -211,6 +211,9 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 	hash := SpecHash(canonSpec)
 
 	if st.OnTarget() {
+		if err := requireReadable(st, canonSpec, imageBuildBytes); err != nil {
+			return LeaseView{}, err
+		}
 		if err := s.requireIsolationWhereKnown(ctx, canonSpec, ownerApp, in.WorkKey, in.PinTargetID, nil); err != nil {
 			return LeaseView{}, err
 		}
@@ -494,6 +497,9 @@ func (s *Service) ReplaceLeaseSpec(ctx context.Context, id, ownerApp string, giv
 	}
 	hash := SpecHash(canon)
 	if st.OnTarget() {
+		if err := requireReadable(st, canon, nil); err != nil {
+			return LeaseView{}, err
+		}
 		if err := s.requireIsolationWhereKnown(ctx, canon, ownerApp, current.WorkKey, current.PinTargetID, current.TargetID); err != nil {
 			return LeaseView{}, err
 		}
@@ -1047,6 +1053,9 @@ func (s *Service) PutReleasePreparer(ctx context.Context, ownerApp string, spec 
 	canon, err := CanonicalJSON(specMap)
 	if err != nil {
 		return ReleasePreparerView{}, syserr.BadRequest("spec could not be encoded")
+	}
+	if err := requireReadable(SlotRelease, canon, nil); err != nil {
+		return ReleasePreparerView{}, err
 	}
 	hash := SpecHash(canon)
 

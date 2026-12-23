@@ -120,7 +120,7 @@ func TestLeaseAMountPolicyIsRefusedOnlyWhereTheTargetCannotIsolate(t *testing.T)
 	}
 	isolated := func(ref, wk string, pin *string) error {
 		in := leaseReleaseIn(ref, wk, 0)
-		in.Spec = map[string]any{"image": leaseImage, "mountPolicy": "ISOLATED"}
+		in.Spec = map[string]any{"image": leaseImage, "mountPolicy": "GIT_READ_ONLY"}
 		in.PinTargetID = pin
 		_, err := r.svc.CreateLease(r.ctx, leaseRelease, in)
 		return err
