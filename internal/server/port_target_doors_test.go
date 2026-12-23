@@ -195,6 +195,17 @@ func TestTheBootstrapSetsUpTheFirstTarget(t *testing.T) {
 		status, obj, _ := s.call(bootstrap, c[0], c[1], c[2])
 		s.expect(status, 200, obj)
 	}
+	agent := "Bearer " + s.env.Idp.MintSub(t, "an-agent", "qits:agent")
+	for _, c := range [][3]string{
+		{"POST", "/system/api/targets", `{"name":"second"}`},
+		{"PATCH", first, `{"releaseMemory":10240}`},
+		{"POST", first + "/registration-token", ""},
+		{"POST", first + "/greenlight", ""},
+	} {
+		if st, _, _ := s.call(agent, c[0], c[1], c[2]); st != 403 {
+			t.Errorf("qits:agent %s %s = %d, want 403", c[0], c[1], st)
+		}
+	}
 	if st, _, _ := s.call(bootstrap, "DELETE", first, ""); st != 403 {
 		t.Errorf("qits:system delete = %d, want 403", st)
 	}

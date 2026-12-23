@@ -139,9 +139,10 @@ func (s *Server) registerRoutesOn(m Mux) {
 
 	// --- Targets ---
 	m.HandleFunc("GET /system/api/targets", s.withRoles(rolesReadAll, s.handleListTargets))
-	// The bootstrap declares, sets up, re-tokens and greenlights the first target as qits:system (qits-4832).
 	// The runner image tags the registry gc must keep (qits-4786); qits-orchestrator reads it as qits:system.
 	m.HandleFunc("GET /system/api/pins", s.withRoles(rolesReadAll, s.handleRunnerImagePins))
+	// This, PATCH, registration-token and greenlight admit qits:system: the bootstrap sets up the first
+	// target with it (qits-4832), and by the ruling of qits-543 it opens every service door.
 	m.HandleFunc("POST /system/api/targets", s.withRoles(rolesOperatorSystem, s.handleCreateTarget))
 	m.HandleFunc("GET /system/api/targets/install.sh", s.withRoles(rolesTargetRegister, s.handleInstallScript))
 	m.HandleFunc("GET /system/api/targets/capacity", s.withRoles(rolesReadAll, s.handleTargetsCapacity))
