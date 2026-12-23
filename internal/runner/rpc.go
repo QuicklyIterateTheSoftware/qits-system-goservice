@@ -428,7 +428,7 @@ func (m *SignInManager) ResetInMemory() {
 
 func isTerminalSignIn(state string) bool {
 	switch state {
-	case "SUCCEEDED", "FAILED", "CANCELLED":
+	case "SUCCEEDED", "FAILED", "EXPIRED", "CANCELLED":
 		return true
 	default:
 		return false

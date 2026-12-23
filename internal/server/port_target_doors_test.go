@@ -401,6 +401,24 @@ func TestPortTargetSignInDoors(t *testing.T) {
 		}
 	})
 
+	t.Run("a sign-in the runner reports expired says so and frees the target at once", func(t *testing.T) {
+		s.env.SignIns.ResetInMemory()
+		status, started, _ := s.call(s.alice, "POST", api, `{"harness":"claude"}`)
+		s.expect(status, 202, started)
+		id := pstr(started, "signInId")
+		progress(id, "claude", "EXPIRED", map[string]any{"detail": "nobody finished the sign-in in time"})
+		checks(t, awaitState(id, "EXPIRED"), map[string]any{"detail": "nobody finished the sign-in in time"})
+		if st, obj, _ := s.call(s.alice, "POST", api+"/"+id+"/code", `{"code":"late"}`); st != 409 {
+			t.Errorf("a code for an expired sign-in = %d %v, want 409", st, obj)
+		}
+		status, next, _ := s.call(s.alice, "POST", api, `{"harness":"claude"}`)
+		s.expect(status, 202, next)
+		// A late cancel leaves the old one expired.
+		status, obj, _ := s.call(s.alice, "DELETE", api+"/"+id, "")
+		s.expect(status, 202, obj)
+		checks(t, obj, map[string]any{"state": "EXPIRED"})
+	})
+
 	t.Run("a runner that disconnects fails its sign-in", func(t *testing.T) {
 		s.env.SignIns.ResetInMemory()
 		status, started, _ := s.call(s.alice, "POST", api, `{"harness":"claude"}`)

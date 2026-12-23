@@ -311,8 +311,8 @@ func TestSignInRefusals(t *testing.T) {
 	wantSysErr(t, err, http.StatusConflict, syserr.TargetOffline)
 }
 
-// An unfinished sign-in older than the timeout no longer holds the target (Go keeps no sweep; the
-// Java EXPIRED state and the drop after fifteen minutes are not ported).
+// An unfinished sign-in older than the timeout no longer holds the target (Go keeps no sweep: only a
+// runner's report makes a sign-in EXPIRED, and the drop after fifteen minutes is not ported).
 func TestSignInPastItsTimeoutNoLongerHoldsTheTarget(t *testing.T) {
 	r := NewRegistry(time.Minute, 0, 0, nil, nil)
 	m := NewSignInManager(r, 10*time.Millisecond)
@@ -360,6 +360,9 @@ func TestSignInProgressNeverMovesASettledSignIn(t *testing.T) {
 		{"failed", func(m *SignInManager, id string) {
 			m.OnProgress("t1", protocol.SignInProgress{SignInID: id, State: "FAILED"})
 		}, "FAILED"},
+		{"expired", func(m *SignInManager, id string) {
+			m.OnProgress("t1", protocol.SignInProgress{SignInID: id, State: "EXPIRED"})
+		}, "EXPIRED"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := NewRegistry(time.Minute, 0, 0, nil, nil)
