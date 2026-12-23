@@ -22,8 +22,9 @@ func (s *Server) handleOverview(ctx context.Context, call apigen.GetOverviewCall
 }
 
 func (s *Server) handleNodeContainers(ctx context.Context, call apigen.ListNodeContainersCall) (none apigen.ListNodeContainersAnswer, _ error) {
-	all, _ := call.All() // what is neither true nor false is false
-	rows, err := s.deps.Reads.Containers(ctx, call.ID(), orZero(all))
+	// Only true counts, in any case: not a 1, and not one with spaces around it.
+	all := strings.EqualFold(requestOf(ctx).URL.Query().Get("all"), "true")
+	rows, err := s.deps.Reads.Containers(ctx, call.ID(), all)
 	if err != nil {
 		return none, err
 	}

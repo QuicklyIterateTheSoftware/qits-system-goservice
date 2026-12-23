@@ -166,6 +166,11 @@ func TestPortSystemApiReads(t *testing.T) {
 		if plen(all, "") != 2 || pstr(all, "1.state") != "exited" {
 			t.Errorf("all=true = %v, want the exited one too", all)
 		}
+		for _, v := range []string{"", "false", "1", "t", "0", "yes", "%20true", "truex"} {
+			if some := p.want(200, op, "GET", "/system/api/nodes/local/containers?all="+v, ""); plen(some, "") != 1 {
+				t.Errorf("all=%s = %v, want the running one alone", v, some)
+			}
+		}
 		checks(t, p.want(200, op, "GET", "/system/api/nodes/local/images", ""), map[string]any{
 			"0.repository": "registry.dev.localhost:8080/qits/qits-ci", "0.sizeBytes": 325000000,
 		})

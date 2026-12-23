@@ -499,4 +499,17 @@ func TestPortReleasePreparerAndWorkVolumeDoors(t *testing.T) {
 			t.Errorf("operator purge of no volume = %d, want 404", st)
 		}
 	})
+
+	t.Run("only true forces", func(t *testing.T) {
+		// A full target takes one more only by force, and nothing but true forces.
+		for _, key := range []string{"rel-full-1", "rel-full-2", "rel-full-3", "rel-full-4"} {
+			status, obj, _ := s.call(rel, "PUT", "/system/api/work-volumes/"+key+"?force=true&targetId="+s.lab, "")
+			s.expect(status, 201, obj)
+		}
+		for _, v := range []string{"", "false", "1", "t", "0", "yes", "%20true", "truex"} {
+			if st, obj, _ := s.call(rel, "PUT", "/system/api/work-volumes/rel-more?targetId="+s.lab+"&force="+v, ""); st != 409 || obj["code"] != "RELEASE_TARGET_UNAVAILABLE" {
+				t.Errorf("force=%s = %d %v, want the refusal of a full target", v, st, obj)
+			}
+		}
+	})
 }

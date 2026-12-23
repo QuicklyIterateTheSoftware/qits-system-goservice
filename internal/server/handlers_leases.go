@@ -397,8 +397,8 @@ func (s *Server) handleHoldWorkVolume(ctx context.Context, call apigen.HoldWorkV
 			body.TargetID = &v
 		}
 		if q.Has("force") {
-			force, _ := call.Force() // what is neither true nor false is false
-			body.Force = orZero(force)
+			// Only true forces, in any case: not a 1, and not one with spaces around it.
+			body.Force = strings.EqualFold(q.Get("force"), "true")
 		}
 	}
 	// qits-4171: requires, repeated or comma separated, puts a new volume only on a target that
