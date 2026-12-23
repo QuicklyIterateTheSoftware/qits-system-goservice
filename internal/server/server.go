@@ -139,9 +139,10 @@ func (s *Server) registerRoutesOn(m Mux) {
 
 	// --- Targets ---
 	m.HandleFunc("GET /system/api/targets", s.withRoles(rolesReadAll, s.handleListTargets))
+	// The bootstrap declares, sets up, re-tokens and greenlights the first target as qits:system (qits-4832).
 	// The runner image tags the registry gc must keep (qits-4786); qits-orchestrator reads it as qits:system.
 	m.HandleFunc("GET /system/api/pins", s.withRoles(rolesReadAll, s.handleRunnerImagePins))
-	m.HandleFunc("POST /system/api/targets", s.withRoles(rolesOperator, s.handleCreateTarget))
+	m.HandleFunc("POST /system/api/targets", s.withRoles(rolesOperatorSystem, s.handleCreateTarget))
 	m.HandleFunc("GET /system/api/targets/install.sh", s.withRoles(rolesTargetRegister, s.handleInstallScript))
 	m.HandleFunc("GET /system/api/targets/capacity", s.withRoles(rolesReadAll, s.handleTargetsCapacity))
 	m.HandleFunc("GET /system/api/targets/usage", s.withRoles(rolesReadAll, s.handleTargetsUsage))
@@ -150,12 +151,12 @@ func (s *Server) registerRoutesOn(m Mux) {
 	// {id} is the target's name or its id. withTarget puts the id in its place, after the role check.
 	// The docker routes resolve it themselves, since they need the target too.
 	m.HandleFunc("GET /system/api/targets/{id}", s.withRoles(rolesReadAll, s.withTarget(s.handleGetTarget)))
-	m.HandleFunc("PATCH /system/api/targets/{id}", s.withRoles(rolesOperator, s.withTarget(s.handlePatchTarget)))
+	m.HandleFunc("PATCH /system/api/targets/{id}", s.withRoles(rolesOperatorSystem, s.withTarget(s.handlePatchTarget)))
 	m.HandleFunc("DELETE /system/api/targets/{id}", s.withRoles(rolesOperator, s.withTarget(s.handleDeleteTarget)))
-	m.HandleFunc("POST /system/api/targets/{id}/registration-token", s.withRoles(rolesOperator, s.withTarget(s.handleRotateRegistrationToken)))
+	m.HandleFunc("POST /system/api/targets/{id}/registration-token", s.withRoles(rolesOperatorSystem, s.withTarget(s.handleRotateRegistrationToken)))
 	m.HandleFunc("POST /system/api/targets/{id}/register", s.withRoles(rolesTargetRegister, s.withTarget(s.handleRegisterTarget)))
 	m.HandleFunc("POST /system/api/targets/{id}/registration-check", s.withRoles(rolesOperatorSystem, s.withTarget(s.handleRegistrationCheck)))
-	m.HandleFunc("POST /system/api/targets/{id}/greenlight", s.withRoles(rolesOperator, s.withTarget(s.handleGreenlightTarget)))
+	m.HandleFunc("POST /system/api/targets/{id}/greenlight", s.withRoles(rolesOperatorSystem, s.withTarget(s.handleGreenlightTarget)))
 	m.HandleFunc("GET /system/api/targets/{id}/health", s.withRoles(rolesReadAll, s.withTarget(s.handleGetTargetHealth)))
 	m.HandleFunc("POST /system/api/targets/{id}/healthcheck", s.withRoles(rolesOperatorSystem, s.withTarget(s.handleTriggerHealthCheck)))
 	m.HandleFunc("POST /system/api/targets/{id}/login-check", s.withRoles(rolesOperatorSystem, s.withTarget(s.handleLoginCheck)))

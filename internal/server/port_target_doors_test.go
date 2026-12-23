@@ -175,8 +175,28 @@ func TestPortTargetPatchDoor(t *testing.T) {
 	if st, _, _ := s.call(s.alice, "PATCH", "/system/api/targets/"+ids.New().String(), `{"description":"x"}`); st != 404 {
 		t.Errorf("patch of an unknown target = %d, want 404", st)
 	}
-	if st, _, _ := s.call("Bearer "+s.env.Idp.MintSub(t, "x", "qits:system"), "PATCH", path, `{"description":"x"}`); st != 403 {
-		t.Errorf("qits:system patch = %d, want 403", st)
+	if st, _, _ := s.call("Bearer "+s.env.Idp.MintSub(t, "x", "qits:agent"), "PATCH", path, `{"description":"x"}`); st != 403 {
+		t.Errorf("qits:agent patch = %d, want 403", st)
+	}
+}
+
+// The bootstrap holds qits:system and nothing else, and no person is there yet (qits-4832).
+func TestTheBootstrapSetsUpTheFirstTarget(t *testing.T) {
+	s := connectedLab(t)
+	bootstrap := "Bearer " + s.env.Idp.MintSub(t, "dev-qits-bootstrap", "qits:system")
+	status, created, _ := s.call(bootstrap, "POST", "/system/api/targets", `{"name":"first"}`)
+	s.expect(status, 201, created)
+	first := "/system/api/targets/" + pstr(created, "target.id")
+	for _, c := range [][3]string{
+		{"PATCH", first, `{"releaseMemory":10240}`},
+		{"POST", first + "/registration-token", ""},
+		{"POST", "/system/api/targets/" + s.lab + "/greenlight", ""},
+	} {
+		status, obj, _ := s.call(bootstrap, c[0], c[1], c[2])
+		s.expect(status, 200, obj)
+	}
+	if st, _, _ := s.call(bootstrap, "DELETE", first, ""); st != 403 {
+		t.Errorf("qits:system delete = %d, want 403", st)
 	}
 }
 

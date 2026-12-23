@@ -4353,6 +4353,7 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+        - qits:system
   /system/api/targets/capacity:
     get:
       summary: How many more leases of a slot type the targets can grant now
@@ -4547,6 +4548,7 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+        - qits:system
     get:
       summary: One target
       operationId: getTarget
@@ -5465,6 +5467,7 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+        - qits:system
   /system/api/targets/{id}/health:
     get:
       summary: A target's newest settled health check
@@ -6087,6 +6090,7 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+        - qits:system
   /system/api/targets/{id}/runner-image:
     put:
       summary: "Pin one target's runner to its own image instead of the service pin\
