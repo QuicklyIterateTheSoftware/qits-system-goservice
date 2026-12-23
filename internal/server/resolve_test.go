@@ -157,9 +157,10 @@ func TestTheFiltersTakeATargetsName(t *testing.T) {
 
 func TestALeaseIsPinnedByName(t *testing.T) {
 	p := aLab(t)
+	p.sql(`update target set capabilities='{"projectSessions":true}' where id=$1`, rtLab)
 	owner := p.as("dev-qits-workspaces", "qits:system")
 	lease := func(ref, more string) string {
-		return `{"slotType":"WORKSPACE","ownerRef":"` + ref + `","spec":{"image":"` + mtWorkspaceImage + `"},` + more + `}`
+		return `{"slotType":"WORKSPACE","ownerRef":"` + ref + `","spec":{"image":"` + mtWorkspaceImage + `","project":"p-1"},` + more + `}`
 	}
 	checks(t, p.want(201, owner, "POST", "/system/api/leases", lease("1", `"pinTargetId":"lab"`)),
 		map[string]any{"pinTargetId": rtLab, "pinTargetName": "lab"})

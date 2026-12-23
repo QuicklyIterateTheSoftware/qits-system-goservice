@@ -195,7 +195,7 @@ func TestLeaseALeaseOfALostVolumeIsRefusedAndAnAdoptIsKept(t *testing.T) {
 	v, err := r.svc.CreateLease(r.ctx, "qits-workspaces", targets.CreateLeaseInput{
 		SlotType: "WORKSPACE", OwnerRef: "ws-1", WorkKey: leasePtr("ws-1"),
 		Adopt: map[string]string{"container": "old-ws", "volume": "old-vol"},
-		Spec:  map[string]any{"image": "registry.qits.wohlben.eu/qits/workspace:1"},
+		Spec:  map[string]any{"image": "registry.qits.wohlben.eu/qits/workspace:1", "project": "p-1"},
 	})
 	if err != nil {
 		t.Fatalf("adopt: %v", err)

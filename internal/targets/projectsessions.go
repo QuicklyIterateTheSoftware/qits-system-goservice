@@ -12,10 +12,14 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
-// A project's own session files (qits-4739): a WORKSPACE or DESK lease may name its project in
-// spec.project, and the runner then gives its container that project's session volume. A runner
-// that does not report projectSessions ignores the field and shows the container every project's
-// files, so such a lease goes only to a runner that does.
+// A project's own session files (qits-4739): a WORKSPACE or DESK lease names its project in
+// spec.project, and the runner gives its container that project's session volume. A runner that
+// does not report projectSessions ignores the field and shows the container every project's files,
+// so such a lease goes only to a runner that does.
+//
+// A new spec without a project is refused, because its container would see every project's files.
+// A lease stored without one, from before the refusal, keeps working: it is listed, sent to its
+// runner, refreshed and ended as before.
 
 // SpecProject is the lease.spec member that names the lease's project.
 const SpecProject = "project"
@@ -24,15 +28,24 @@ const SpecProject = "project"
 // decoder has the same rule, and refuses the whole estate for a bad one.
 var reProjectID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
-// takesProject reports whether a lease of type st may name a project: the types whose containers
-// run agents, and so have session files.
+// takesProject reports whether a lease of type st names a project: the types whose containers run
+// agents, and so have session files.
 func takesProject(st SlotType) bool { return st == SlotWorkspace || st == SlotDesk }
 
-// validateSpecProject refuses (400) a spec.project on a lease that has no session files, and one
-// that is no project id. An ADHOC lease's spec has its own closed list of keys (adhocSpec).
+// validateSpecProject refuses (400) a WORKSPACE or DESK spec without a project (PROJECT_REQUIRED), a
+// spec.project on a lease that has no session files, and one that is no project id. An ADHOC
+// lease's spec has its own closed list of keys (adhocSpec). It reads only specs that come in: a
+// stored lease without a project is never held to it.
 func validateSpecProject(spec map[string]any, st SlotType) error {
+	if !st.OnTarget() {
+		return nil
+	}
 	v := spec[SpecProject]
-	if v == nil || !st.OnTarget() {
+	if v == nil {
+		if takesProject(st) {
+			return syserr.BadRequestCode(syserr.ProjectRequired,
+				fmt.Sprintf("A %s lease needs spec.project, the id of its project: without it the container would see every project's session files", st))
+		}
 		return nil
 	}
 	if !takesProject(st) {
@@ -72,8 +85,8 @@ func SupportsProjectSessions(capsBytes []byte) bool {
 }
 
 // neededCapabilities is what l's target must report true: what its owner asked for (requires), and
-// projectSessions when its spec names a project. The second is not stored in requires, because a
-// new spec keeps the requires and may name no project.
+// projectSessions when its spec names a project. The second is not stored in requires: it follows
+// from the spec, and a lease from before the refusal may name no project.
 func neededCapabilities(l store.Lease) []string {
 	requires := RequiresOf(l.Spec)
 	if !needsProjectSessions(l) {

@@ -210,7 +210,8 @@ components:
             \ does. When the target its work volume or pin names is known already\
             \ and its runner does not, the create answers 409 RELEASE_ISOLATION_UNSUPPORTED.\
             \ project (qits-4739) is the id of the project a WORKSPACE or DESK lease is\
-            \ for, refused on a RELEASE or IMAGE_BUILD one: a letter or digit, then up to\
+            \ for, required there (400 PROJECT_REQUIRED) and refused on a RELEASE or\
+            \ IMAGE_BUILD one: a letter or digit, then up to\
             \ 63 letters, digits, '_' or '-'. The container gets that project's session\
             \ volume, so it does not see other projects' session files. Only a runner that\
             \ reports projectSessions is sent one; while no connected target does, the lease\
@@ -2738,7 +2739,9 @@ paths:
             \ a RELEASE lease's work key does not start with rel-, or MOUNT_POLICY_NOT_ALLOWED:\
             \ a mountPolicy on a lease that is not a RELEASE request's; UNKNOWN_CAPABILITY:\
             \ requires names a capability other than kvm, or one twice (qits-4171).\
-            \ A spec.project that is no project id, or on a RELEASE or IMAGE_BUILD lease (qits-4739).\
+            \ PROJECT_REQUIRED: a WORKSPACE or DESK lease whose spec.project is absent or null,\
+            \ because its container would see every project's session files (qits-4739).\
+            \ A spec.project that is no project id, or on a RELEASE or IMAGE_BUILD lease.\
             \ Also a holder on any type but ADHOC, and an ADHOC lease without one"
         "403":
           description: "REPOSITORY_NOT_IN_PROJECT: the repository is not of the lease's own project"
@@ -3501,6 +3504,8 @@ paths:
                 $ref: "#/components/schemas/Lease"
         "400":
           description: "A malformed spec, IMAGE_NOT_ALLOWED, or MOUNT_POLICY_NOT_ALLOWED;\
+            \ PROJECT_REQUIRED: a WORKSPACE or DESK lease's new spec whose project is absent or\
+            \ null, also when the lease has none yet (qits-4739);\
             \ a spec.project that is no project id, or on a RELEASE or IMAGE_BUILD lease;\
             \ on an ADHOC lease also an unknown key or an image outside this platform's registry"
         "403":

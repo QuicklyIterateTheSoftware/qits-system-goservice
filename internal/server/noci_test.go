@@ -30,7 +30,7 @@ func TestNoCIOlderCallersCiMembersAreIgnored(t *testing.T) {
 	}
 
 	status, body, _ = s.call(mtWorkspaceBearer, "POST", "/system/api/leases",
-		`{"slotType":"WORKSPACE","ownerRef":"old-run","builds":true,"spec":{"image":"`+mtWorkspaceImage+`","user":"1000"}}`)
+		`{"slotType":"WORKSPACE","ownerRef":"old-run","builds":true,"spec":{"image":"`+mtWorkspaceImage+`","user":"1000","project":"p-1"}}`)
 	s.expect(status, 201, body)
 	if _, has := body["builds"]; has {
 		t.Errorf("the lease still answers builds: %v", body)

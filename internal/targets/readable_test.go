@@ -68,15 +68,20 @@ func wantUnreadable(t *testing.T, what string, err error, field string) {
 // qits-4809: a spec no runner can read is refused at every door a spec comes in by, and not stored.
 func TestASpecNoRunnerCanReadIsRefusedAtEveryDoor(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
-	desk, err := r.svc.CreateLease(r.ctx, leaseRelease, targets.CreateLeaseInput{SlotType: "DESK", OwnerRef: "desk", Spec: leaseSpec()})
+	desk, err := r.svc.CreateLease(r.ctx, leaseRelease, targets.CreateLeaseInput{SlotType: "DESK", OwnerRef: "desk", Spec: projSpec(projID)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for more, field := range unreadableSpecs {
 		spec := func() map[string]any { return jsonMap(t, `{"image":"`+leaseImage+`",`+more+`}`) }
-		_, err := r.svc.CreateLease(r.ctx, leaseRelease, targets.CreateLeaseInput{SlotType: "WORKSPACE", OwnerRef: "x", Spec: spec()})
+		agents := func() map[string]any {
+			s := spec()
+			s[targets.SpecProject] = projID
+			return s
+		}
+		_, err := r.svc.CreateLease(r.ctx, leaseRelease, targets.CreateLeaseInput{SlotType: "WORKSPACE", OwnerRef: "x", Spec: agents()})
 		wantUnreadable(t, "create "+more, err, field)
-		_, err = r.svc.ReplaceLeaseSpec(r.ctx, desk.ID, leaseRelease, spec())
+		_, err = r.svc.ReplaceLeaseSpec(r.ctx, desk.ID, leaseRelease, agents())
 		wantUnreadable(t, "replace "+more, err, field)
 		_, err = r.svc.PutReleasePreparer(r.ctx, leaseRelease, spec())
 		wantUnreadable(t, "preparer "+more, err, field)
@@ -103,6 +108,8 @@ func TestTheSpecsOfTodayAreTaken(t *testing.T) {
 	pids, oom, wk := int64(4096), 500, "rel-1"
 	full := libleases.LeaseSpec{Image: leaseImage, User: "1000:1000", Env: map[string]string{"A": "line\nline"},
 		Limits: &libleases.Limits{Memory: "4g", MemorySwap: "4g", PidsLimit: &pids, CPUs: "2", OOMScoreAdj: &oom}}
+	workspace := full
+	workspace.Project = projID
 	isolated := full
 	isolated.MountPolicy = libleases.MountPolicyGitReadOnly
 	for name, c := range map[string]struct {
@@ -110,7 +117,7 @@ func TestTheSpecsOfTodayAreTaken(t *testing.T) {
 		spec  libleases.LeaseSpec
 		build *libleases.ImageBuild
 	}{
-		"workspace": {"WORKSPACE", full, nil},
+		"workspace": {"WORKSPACE", workspace, nil},
 		"request":   {"RELEASE", isolated, nil},
 		"push": {"IMAGE_BUILD", full, &libleases.ImageBuild{Worktree: "rel/2026.1", Context: ".", DockerfileDir: "docker", Dockerfile: "Dockerfile",
 			Target: "app", Image: "registry.qits.example.eu/qits/x:1", Push: true, Tags: []string{"registry.qits.example.eu/qits/x:latest"},

@@ -131,7 +131,7 @@ func TestPortEveryDoorAnswersAFailingDependencyAsAnError(t *testing.T) {
 		{"POST", "/system/api/targets/" + tid + "/docker/gc/images", `{}`},
 
 		{"GET", "/system/api/leases", ""},
-		{"POST", "/system/api/leases", `{"slotType":"WORKSPACE","ownerRef":"w","spec":{"image":"registry.qits.wohlben.eu/qits/workspace:1"}}`},
+		{"POST", "/system/api/leases", `{"slotType":"WORKSPACE","ownerRef":"w","spec":{"image":"registry.qits.wohlben.eu/qits/workspace:1","project":"p-1"}}`},
 		{"GET", "/system/api/leases/" + lease, ""},
 		{"DELETE", "/system/api/leases/" + lease, ""},
 		{"PUT", "/system/api/leases/" + lease + "/spec", `{"spec":{"image":"x"}}`},

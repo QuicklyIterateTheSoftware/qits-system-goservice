@@ -72,7 +72,7 @@ func TestAdhocImageIsThisPlatformsOwn(t *testing.T) {
 	// The other slot types keep their check.
 	ws := adhocInput("ws")
 	ws.SlotType, ws.Holder = "WORKSPACE", nil
-	ws.Spec = map[string]any{"image": adhocImage, "extra": true}
+	ws.Spec = map[string]any{"image": adhocImage, "extra": true, "project": "p-1"}
 	if _, err := r.svc.CreateLease(r.ctx, adhocOwner, ws); err != nil {
 		t.Errorf("a WORKSPACE spec: %v", err)
 	}

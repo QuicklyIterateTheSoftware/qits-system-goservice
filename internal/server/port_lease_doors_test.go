@@ -38,7 +38,7 @@ func TestPortLeaseDoorsTenantLifecycle(t *testing.T) {
 
 	t.Run("an owner asks for a slot of its type and it is queued", func(t *testing.T) {
 		status, obj, _ := s.call(ws, "POST", "/system/api/leases",
-			`{"slotType":"WORKSPACE","ownerRef":"17","ownerApp":"qits-ci","spec":{"image":"`+mtWorkspaceImage+`","user":"1000","env":{"QITS_TOKEN":"t-secret"}}}`)
+			`{"slotType":"WORKSPACE","ownerRef":"17","ownerApp":"qits-ci","spec":{"image":"`+mtWorkspaceImage+`","user":"1000","project":"p-1","env":{"QITS_TOKEN":"t-secret"}}}`)
 		s.expect(status, 201, obj)
 		checks(t, obj, map[string]any{"state": "QUEUED", "ownerApp": "qits-workspaces-goservice", "ownerRef": "17", "slotType": "WORKSPACE", "targetId": nil})
 		if pstr(obj, "specHash") == "" || pstr(obj, "spec.image") != mtWorkspaceImage {
@@ -51,13 +51,19 @@ func TestPortLeaseDoorsTenantLifecycle(t *testing.T) {
 			body   string
 			status int
 		}{
-			{`{"slotType":"WORKSPACE","ownerRef":"17","spec":{"image":"` + mtWorkspaceImage + `","user":"1000"}}`, 409},
+			{`{"slotType":"WORKSPACE","ownerRef":"17","spec":{"image":"` + mtWorkspaceImage + `","user":"1000","project":"p-1"}}`, 409},
 			{`{"slotType":"NOPE","ownerRef":"x","spec":{}}`, 400},
 			{`{"slotType":"WORKSPACE","ownerRef":"x","spec":{"image":"registry.qits.wohlben.eu/qits/other:1"}}`, 400},
 			{`{"slotType":`, 400},
 		} {
 			if st, obj, _ := s.call(ws, "POST", "/system/api/leases", c.body); st != c.status {
 				t.Errorf("%s = %d %v, want %d", c.body, st, obj, c.status)
+			}
+		}
+		for _, spec := range []string{`{"image":"` + mtWorkspaceImage + `"}`, `{"image":"` + mtWorkspaceImage + `","project":null}`} {
+			st, obj, _ := s.call(ws, "POST", "/system/api/leases", `{"slotType":"WORKSPACE","ownerRef":"x","spec":`+spec+`}`)
+			if st != 400 || obj["code"] != "PROJECT_REQUIRED" {
+				t.Errorf("an ask with spec %s = %d %v, want 400 PROJECT_REQUIRED", spec, st, obj)
 			}
 		}
 		if st, _, _ := s.call(agent, "POST", "/system/api/leases", `{}`); st != 403 {
@@ -67,7 +73,7 @@ func TestPortLeaseDoorsTenantLifecycle(t *testing.T) {
 
 	var deskLease string
 	t.Run("a service reads its own leases and an administrator, an agent or a desk admin reads all", func(t *testing.T) {
-		status, obj, _ := s.call(desk, "POST", "/system/api/leases", `{"slotType":"DESK","ownerRef":"project-1","spec":{"image":"`+mtWorkspaceImage+`","user":"1000"}}`)
+		status, obj, _ := s.call(desk, "POST", "/system/api/leases", `{"slotType":"DESK","ownerRef":"project-1","spec":{"image":"`+mtWorkspaceImage+`","user":"1000","project":"p-1"}}`)
 		s.expect(status, 201, obj)
 		deskLease = pstr(obj, "id")
 
@@ -115,12 +121,12 @@ func TestPortLeaseDoorsTenantLifecycle(t *testing.T) {
 
 	t.Run("a roll replaces the spec and its hash, wrapped or bare", func(t *testing.T) {
 		_, before, _ := s.call(desk, "GET", "/system/api/leases/"+deskLease, "")
-		status, obj, _ := s.call(desk, "PUT", "/system/api/leases/"+deskLease+"/spec", `{"spec":{"image":"`+mtWorkspaceImage+`","user":"1001"}}`)
+		status, obj, _ := s.call(desk, "PUT", "/system/api/leases/"+deskLease+"/spec", `{"spec":{"image":"`+mtWorkspaceImage+`","user":"1001","project":"p-1"}}`)
 		s.expect(status, 200, obj)
 		if obj["specHash"] == before["specHash"] {
 			t.Errorf("hash unchanged: %v", obj["specHash"])
 		}
-		status, bare, _ := s.call(desk, "PUT", "/system/api/leases/"+deskLease+"/spec", `{"user":"1001","image":"`+mtWorkspaceImage+`"}`)
+		status, bare, _ := s.call(desk, "PUT", "/system/api/leases/"+deskLease+"/spec", `{"user":"1001","project":"p-1","image":"`+mtWorkspaceImage+`"}`)
 		s.expect(status, 200, bare)
 		if bare["specHash"] != obj["specHash"] {
 			t.Errorf("the same spec in another key order is another hash: %v vs %v", bare["specHash"], obj["specHash"])
@@ -130,6 +136,9 @@ func TestPortLeaseDoorsTenantLifecycle(t *testing.T) {
 		}
 		if st, _, _ := s.call(desk, "PUT", "/system/api/leases/"+deskLease+"/spec", `[`); st != 400 {
 			t.Errorf("bad body = %d", st)
+		}
+		if st, obj, _ := s.call(desk, "PUT", "/system/api/leases/"+deskLease+"/spec", `{"spec":{"image":"`+mtWorkspaceImage+`"}}`); st != 400 || obj["code"] != "PROJECT_REQUIRED" {
+			t.Errorf("a roll without a project = %d %v, want 400 PROJECT_REQUIRED", st, obj)
 		}
 	})
 

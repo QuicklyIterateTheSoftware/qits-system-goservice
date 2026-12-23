@@ -100,6 +100,8 @@ func connectedLab(t *testing.T, mods ...func(*config.Config)) *maintenanceSuite 
 	}
 	s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeAck })
 	s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeEstate })
+	// A workspace names its project, and goes only to a runner that keeps projects' sessions apart.
+	s.sql(`update target set capabilities = coalesce(capabilities, '{}'::jsonb) || '{"projectSessions":true}'::jsonb where id=$1`, s.lab)
 	env.Idp.GrantBearer(mtWorkspaceBearer, "dev-qits-workspaces-goservice", "qits:system")
 	return s
 }
@@ -179,7 +181,7 @@ func (s *maintenanceSuite) want(body map[string]any, path string, want any) {
 func (s *maintenanceSuite) workspaceLease(ownerRef string) string {
 	s.t.Helper()
 	status, body, _ := s.call(mtWorkspaceBearer, "POST", "/system/api/leases",
-		`{"slotType":"WORKSPACE","ownerRef":"`+ownerRef+`","spec":{"image":"`+mtWorkspaceImage+`","user":"1000"}}`)
+		`{"slotType":"WORKSPACE","ownerRef":"`+ownerRef+`","spec":{"image":"`+mtWorkspaceImage+`","user":"1000","project":"p-1"}}`)
 	s.expect(status, 201, body)
 	return body["id"].(string)
 }

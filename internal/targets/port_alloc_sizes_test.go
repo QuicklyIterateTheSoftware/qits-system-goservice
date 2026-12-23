@@ -101,11 +101,11 @@ func allocWantBadRequest(t *testing.T, err error, contains string) {
 func TestAllocASpecIsCheckedBeforeItIsHashed(t *testing.T) {
 	images := []string{"registry.qits.example.eu/qits/workspace", "registry.qits.example.eu/qits/release", "qits/project-agent", ""}
 	ok := []string{
-		`{"image":"registry.qits.example.eu/qits/workspace:2026.1"}`,
-		`{"image":"registry.qits.example.eu/qits/workspace@sha256:abc"}`,
+		`{"image":"registry.qits.example.eu/qits/workspace:2026.1","project":"p-1"}`,
+		`{"image":"registry.qits.example.eu/qits/workspace@sha256:abc","project":"p-1"}`,
 		// A registry host is stripped before the repository is compared.
-		`{"image":"localhost/qits/project-agent:1"}`,
-		`{"image":"registry.example:5000/qits/project-agent:1"}`,
+		`{"image":"localhost/qits/project-agent:1","project":"p-1"}`,
+		`{"image":"registry.example:5000/qits/project-agent:1","project":"p-1"}`,
 	}
 	for _, text := range ok {
 		if _, _, _, err := ValidateSpec(allocSpec(t, text), SlotDesk, images); err != nil {
@@ -127,7 +127,7 @@ func TestAllocASpecIsCheckedBeforeItIsHashed(t *testing.T) {
 	if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"QITS_RELEASE_IMAGE_BUILDER":"rootless-buildkit"}}`), SlotRelease, nil); err != nil {
 		t.Fatalf("the rootless builder on a RELEASE lease: %v", err)
 	}
-	_, _, _, err = ValidateSpec(map[string]any{"image": "qits/workspace:1", "x": func() {}}, SlotDesk, nil)
+	_, _, _, err = ValidateSpec(map[string]any{"image": "qits/workspace:1", "project": "p-1", "x": func() {}}, SlotDesk, nil)
 	allocWantBadRequest(t, err, "could not be encoded")
 }
 
@@ -281,18 +281,18 @@ func TestAllocASpecMayNotSetWhatTheSlotPolicyOwnsNorRunAsRoot(t *testing.T) {
 		}
 	}
 	// Keys the policy does not own, even close ones, are the lease's.
-	if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"HOME_DIR":"/x","home":"/y","QITS_TOKEN":"t"}}`), SlotWorkspace, nil); err != nil {
+	if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"HOME_DIR":"/x","home":"/y","QITS_TOKEN":"t"},"project":"p-1"}`), SlotWorkspace, nil); err != nil {
 		t.Errorf("other keys: %v", err)
 	}
 	for _, user := range []string{`"0"`, `"0:0"`, `"000"`, `"0:1000"`, `"root"`, `"root:wheel"`, `" ROOT "`, `"Root:0"`, `0`} {
-		_, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","user":`+user+`}`), SlotDesk, nil)
+		_, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","user":`+user+`,"project":"p-1"}`), SlotDesk, nil)
 		se, ok := err.(*syserr.Error)
 		if !ok || se.Status != http.StatusBadRequest || !strings.HasPrefix(se.Message, "A slot never runs as root (spec.user ") {
 			t.Errorf("user %s: %v", user, err)
 		}
 	}
 	for _, user := range []string{`"1000"`, `"1000:0"`, `"10"`, `"rooty"`, `1000`, `""`, `null`} {
-		if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","user":`+user+`}`), SlotDesk, nil); err != nil {
+		if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","user":`+user+`,"project":"p-1"}`), SlotDesk, nil); err != nil {
 			t.Errorf("user %s: %v", user, err)
 		}
 	}

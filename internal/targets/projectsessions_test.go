@@ -50,6 +50,13 @@ func (r *leaseRig) projCreate(in targets.CreateLeaseInput) string {
 	return v.ID
 }
 
+// projOld is a queued lease stored without a project, as one from before PROJECT_REQUIRED is: no
+// door makes one now.
+func (r *leaseRig) projOld(slot, ref string) string {
+	r.t.Helper()
+	return r.lease(slot, projOwner, ref, leasePtr("w-"+ref), nil, "QUEUED")
+}
+
 func (r *leaseRig) projPass() {
 	r.t.Helper()
 	if _, err := r.svc.Pass(r.ctx); err != nil {
@@ -93,7 +100,7 @@ func TestProjectALeaseWaitsForARunnerThatKeepsSessionsApart(t *testing.T) {
 			r.projTarget("old", projNone)
 			silent, _ := r.projTarget("silent", `{"docker":true}`)
 			id := r.projCreate(projIn(slot, "1", projSpec(projID)))
-			plain := r.projCreate(projIn(slot, "2", leaseSpec()))
+			plain := r.projOld(slot, "2")
 			r.projPass()
 			r.wantQueued(id, "waits for a target with projectSessions (connected: old=no, silent=no)")
 			if l := r.leaseRow(plain); l.State != "GRANTED" {
@@ -145,13 +152,11 @@ func TestProjectADoorThatKnowsTheTargetRefuses(t *testing.T) {
 	r.projCreate(pinned)
 
 	// Its work volume is on the old target. The pin does not move it.
-	held := projIn("WORKSPACE", "held", leaseSpec())
+	held := projIn("WORKSPACE", "held", projSpec(projID))
 	r.projVolume(*held.WorkKey, old)
-	held.Spec, held.PinTargetID = projSpec(projID), &able
+	held.PinTargetID = &able
 	_, err = r.svc.CreateLease(r.ctx, projOwner, held)
 	leaseWant(t, err, 409, syserr.ProjectSessionsUnsupported)
-	held.Spec = leaseSpec()
-	r.projCreate(held)
 
 	// Pinned to a target that does not exist: it waits.
 	nowhere := projIn("DESK", "nowhere", projSpec(projID))
@@ -191,7 +196,7 @@ func TestProjectALeaseFixedToATargetThatCannotWaits(t *testing.T) {
 func TestProjectANewSpecAndARefreshKeepTheRule(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
 	lab, _ := r.projTarget("lab", projNone)
-	id := r.projCreate(projIn("DESK", "1", leaseSpec()))
+	id := r.projOld("DESK", "1")
 	r.projPass()
 	r.wantGranted(id, lab)
 	r.exec("update lease set state='RUNNING', started_at=now() where id=$1", id)
@@ -227,19 +232,81 @@ func TestProjectANewSpecAndARefreshKeepTheRule(t *testing.T) {
 	if _, ok := projInEstate(s, id); !ok {
 		t.Fatal("a running lease was left out of the estate: the runner would remove its container")
 	}
-	// Without the project it is an ordinary lease again.
-	if _, err := r.svc.ReplaceLeaseSpec(r.ctx, id, projOwner, leaseSpec()); err != nil {
-		t.Fatalf("replace without a project: %v", err)
+	// Taking the project off is no way around that.
+	_, err = r.svc.ReplaceLeaseSpec(r.ctx, id, projOwner, leaseSpec())
+	leaseWant(t, err, 400, syserr.ProjectRequired)
+}
+
+func TestProjectANewSpecWithoutOneIsRefused(t *testing.T) {
+	r := leaseNewRig(t, nil, nil)
+	for _, slot := range []string{"WORKSPACE", "DESK"} {
+		kept := r.projCreate(projIn(slot, "kept-"+slot, projSpec(projID)))
+		old := r.projOld(slot, "old-"+slot)
+		for what, spec := range map[string]map[string]any{"absent": leaseSpec(), "null": projSpec(nil)} {
+			_, err := r.svc.CreateLease(r.ctx, projOwner, projIn(slot, "new", spec))
+			leaseWant(t, err, 400, syserr.ProjectRequired)
+			if !strings.Contains(err.Error(), "spec.project") {
+				t.Errorf("%s: %v does not name spec.project", what, err)
+			}
+			for _, id := range []string{kept, old} {
+				was := r.leaseRow(id)
+				_, err = r.svc.ReplaceLeaseSpec(r.ctx, id, projOwner, spec)
+				leaseWant(t, err, 400, syserr.ProjectRequired)
+				if now := r.leaseRow(id); *now.SpecHash != *was.SpecHash {
+					t.Errorf("%s: a refused spec was kept: %s", what, now.Spec)
+				}
+			}
+		}
 	}
-	if _, err := r.svc.RefreshLeaseByOwner(r.ctx, id, projOwner); err != nil {
-		t.Fatalf("refresh without a project: %v", err)
+	if ls, err := r.svc.ListLeases(r.ctx, targets.LeaseFilter{}); err != nil || len(ls) != 4 {
+		t.Fatalf("%d leases, %v; want the 4 made here", len(ls), err)
+	}
+	// The other types are not asked for one.
+	release := leaseReleaseIn("rel-rr-1-a", "rel-rr-1", 0)
+	r.projCreate(release)
+	build := leaseReleaseIn("rel-rr-1-b", "rel-rr-1", 100)
+	build.SlotType, build.ImageBuild = "IMAGE_BUILD", map[string]any{"dockerfile": "Dockerfile"}
+	r.projCreate(build)
+	r.projCreate(adhocInput("1"))
+}
+
+// A lease from before the rule keeps its agent: it is in its runner's estate, listed, refreshed and
+// ended, on any runner.
+func TestProjectALeaseFromBeforeTheRuleKeepsWorking(t *testing.T) {
+	for name, caps := range map[string]string{"an older runner": projNone, "a runner that keeps sessions apart": projCaps} {
+		t.Run(name, func(t *testing.T) {
+			r := leaseNewRig(t, nil, nil)
+			lab, _ := r.projTarget("lab", caps)
+			id := r.projOld("WORKSPACE", "1")
+			r.projPass()
+			r.wantGranted(id, lab)
+			r.exec("update lease set state='RUNNING', started_at=now() where id=$1", id)
+			s := r.projConnect(lab, caps)
+			if spec, ok := projInEstate(s, id); !ok || spec[targets.SpecProject] != nil {
+				t.Fatalf("the estate's spec = %v, %t", spec, ok)
+			}
+			s.clear()
+			v, err := r.svc.RefreshLeaseByOwner(r.ctx, id, projOwner)
+			if err != nil || v.Generation != 1 || v.State != "RUNNING" {
+				t.Fatalf("refresh = %+v, %v", v, err)
+			}
+			if spec, ok := projInEstate(s, id); !ok || spec[targets.SpecProject] != nil {
+				t.Fatalf("the refreshed estate's spec = %v, %t", spec, ok)
+			}
+			if ls, err := r.svc.ListLeases(r.ctx, targets.LeaseFilter{}); err != nil || len(ls) != 1 || ls[0].ID != id {
+				t.Fatalf("leases = %+v, %v", ls, err)
+			}
+			if v, err = r.svc.EndLeaseByOwner(r.ctx, id, projOwner, "done"); err != nil || v.State != "ENDING" {
+				t.Fatalf("end = %+v, %v", v, err)
+			}
+		})
 	}
 }
 
 // A queued lease that gets a project waits for a target that can, like one created with it.
 func TestProjectANewSpecOfAQueuedLeaseIsPlacedByTheRule(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
-	id := r.projCreate(projIn("WORKSPACE", "1", leaseSpec()))
+	id := r.projOld("WORKSPACE", "1")
 	if _, err := r.svc.ReplaceLeaseSpec(r.ctx, id, projOwner, projSpec(projID)); err != nil {
 		t.Fatalf("replace: %v", err)
 	}
@@ -253,7 +320,7 @@ func TestProjectAGrantedLeaseIsKeptFromARunnerThatCannot(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
 	lab, _ := r.projTarget("lab", projCaps)
 	id := r.projCreate(projIn("WORKSPACE", "1", projSpec(projID)))
-	plain := r.projCreate(projIn("WORKSPACE", "2", leaseSpec()))
+	plain := r.projOld("WORKSPACE", "2")
 	r.projPass()
 	r.wantGranted(id, lab)
 	s := r.projConnect(lab, projNone)
@@ -297,7 +364,5 @@ func TestProjectABadOrMisplacedProjectIsRefused(t *testing.T) {
 	_, err := r.svc.PutReleasePreparer(r.ctx, leaseRelease, projSpec(projID))
 	leaseWant(t, err, 400, "")
 
-	// null is none.
-	r.projCreate(projIn("DESK", "null", projSpec(nil)))
 	r.projCreate(projIn("DESK", "longest", projSpec(strings.Repeat("p", 64))))
 }

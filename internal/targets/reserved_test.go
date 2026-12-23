@@ -15,7 +15,7 @@ func (f *offlineFleet) workspace(ref string, reserved bool) string {
 	f.t.Helper()
 	v, err := f.svc.CreateLease(f.ctx, reservedOwner, targets.CreateLeaseInput{
 		SlotType: "WORKSPACE", OwnerRef: ref, WorkKey: ptrStr("ws-" + ref), PinTargetID: &f.lab, Reserved: reserved,
-		Spec: map[string]any{"image": "registry.qits.wohlben.eu/qits/workspace:2026.1"},
+		Spec: map[string]any{"image": "registry.qits.wohlben.eu/qits/workspace:2026.1", "project": "p-1"},
 	})
 	if err != nil {
 		f.t.Fatalf("create workspace lease %s: %v", ref, err)
@@ -30,7 +30,7 @@ func (f *offlineFleet) workspace(ref string, reserved bool) string {
 func reservedFleet(t *testing.T) *offlineFleet {
 	t.Helper()
 	f := newOfflineFleet(t)
-	f.allocExec("update target set slots_total=2, slots_reported=2, reserved_desk=1, login_claude='PRESENT' where id=$1", f.lab)
+	f.allocExec(`update target set slots_total=2, slots_reported=2, reserved_desk=1, login_claude='PRESENT', capabilities='{"projectSessions":true}' where id=$1`, f.lab)
 	return f
 }
 
@@ -76,7 +76,7 @@ func TestOnlyAWorkspaceLeaseIsReserved(t *testing.T) {
 	f := newOfflineFleet(t)
 	_, err := f.svc.CreateLease(f.ctx, "qits-projects", targets.CreateLeaseInput{
 		SlotType: "DESK", OwnerRef: "desk", WorkKey: ptrStr("desk-1"), Reserved: true,
-		Spec: map[string]any{"image": "registry.qits.wohlben.eu/qits/workspace:2026.1"},
+		Spec: map[string]any{"image": "registry.qits.wohlben.eu/qits/workspace:2026.1", "project": "p-1"},
 	})
 	if err == nil {
 		t.Fatal("a DESK lease asked for reserved capacity and was taken")

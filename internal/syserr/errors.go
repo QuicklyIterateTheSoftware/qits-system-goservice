@@ -25,6 +25,7 @@ const (
 	ReleaseTargetsBusy          = "RELEASE_TARGETS_BUSY"
 	ReleaseIsolationUnsupported = "RELEASE_ISOLATION_UNSUPPORTED"
 	ProjectSessionsUnsupported  = "PROJECT_SESSIONS_UNSUPPORTED"
+	ProjectRequired             = "PROJECT_REQUIRED"
 	UnknownCapability           = "UNKNOWN_CAPABILITY"
 	CapabilityUnsupported       = "CAPABILITY_UNSUPPORTED"
 	NotAReleaseLease            = "NOT_A_RELEASE_LEASE"

@@ -269,6 +269,12 @@ func goldenLease(r *leaseRig, target string, l map[string]any) {
 			limits["memory"] = nil
 			in.Spec["limits"] = limits
 		}
+		// A frame without a project is a lease from before PROJECT_REQUIRED: asked for with one, and
+		// stored without.
+		old := (slot == "WORKSPACE" || slot == "DESK") && spec[targets.SpecProject] == nil
+		if old {
+			in.Spec[targets.SpecProject] = "p-1"
+		}
 		delete(in.Spec, targets.SpecRequires)
 		requires, _ := spec[targets.SpecRequires].([]any)
 		for _, c := range requires {
@@ -291,7 +297,8 @@ func goldenLease(r *leaseRig, target string, l map[string]any) {
 		if err != nil {
 			r.t.Fatalf("create lease: %v", err)
 		}
-		r.exec("update lease set id=$2, target_id=$3, spec_hash=$4 where id=$1", v.ID, id, target, *hash)
+		r.exec("update lease set id=$2, target_id=$3, spec_hash=$4, spec = case when $5 then spec - 'project' else spec end where id=$1",
+			v.ID, id, target, *hash, old)
 	}
 	state := "RUNNING"
 	if l["desired"] == "ENDED" {

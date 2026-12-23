@@ -711,7 +711,9 @@ func (s *Service) refreshOneLease(ctx context.Context, id string) (store.Lease, 
 			return syserr.Conflict(syserr.LeaseNotRunning, fmt.Sprintf("Lease %s is %s; only a RUNNING lease is refreshed", id, l.State))
 		}
 		// A refresh makes the container again. A target whose runner was put back to an older one
-		// would make it with every project's session files (qits-4739).
+		// would make it with every project's session files (qits-4739). A lease from before
+		// PROJECT_REQUIRED names no project and is refreshed all the same: it sees those files
+		// already, and without the refresh it would keep resolvers that no longer answer.
 		if err := s.requireProjectSessionsWhereKnown(ctx, q, SlotType(l.SlotType), l.Spec, l.OwnerApp, l.WorkKey, l.PinTargetID, l.TargetID); err != nil {
 			return err
 		}

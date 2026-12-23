@@ -87,10 +87,13 @@ target's view shows what its runner reported under `capabilities`.
 
 ## A project's own session files (qits-4739)
 
-A `WORKSPACE` or `DESK` lease may name its project's id in `spec.project`. The runner then gives the
+A `WORKSPACE` or `DESK` lease names its project's id in `spec.project`. The runner gives the
 container a session volume of that project, so it does not see other projects' session files. A runner
 that cannot do this ignores the field and shows the shared files, so it is never given such a lease:
 
+- **A new spec must name it.** A create or a new spec of a `WORKSPACE` or `DESK` lease without
+  `spec.project`, or with null, answers 400 `PROJECT_REQUIRED`: its container would see every
+  project's session files. The other lease types are not asked for one.
 - **Placement** asks only targets whose runner's hello reports `projectSessions` true. While no
   connected one does, the lease stays `QUEUED` with the detail
   `waits for a target with projectSessions (connected: lab=no)`; a pin or a work volume on a target
@@ -100,7 +103,9 @@ that cannot do this ignores the field and shows the shared files, so it is never
 - `spec.project` is a letter or digit, then up to 63 letters, digits, `_` or `-`, because it becomes
   part of a docker volume's name. Anything else is 400, and so is `spec.project` on a `RELEASE` or
   `IMAGE_BUILD` lease. An `ADHOC` lease's spec does not take it.
-- A lease without a project is placed as before.
+- **A lease from before that rule** may have no project. It is placed, listed, refreshed and ended as
+  before. A refresh makes its container again with the shared files it saw already. It gets a project
+  when its owner sends a new spec, or ends it and creates another.
 - **When a target's runner is put back to one without `projectSessions`**, a lease it has not started
   yet is left out of its estate. One that ran already stays in, because the runner would remove its
   container otherwise. End such leases before you put a runner back.
