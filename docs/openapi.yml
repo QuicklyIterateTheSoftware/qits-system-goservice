@@ -1,12 +1,17 @@
-# Edit by hand. internal/contracts (TestOpenAPI, TestRoles) holds it to the code.
+# Edit by hand, then run openapigen (README.md): internal/apigen, the types and routes the
+# service is made of, is generated from it. Properties stand in the order they are sent,
+# and required says that a field is always there.
 ---
 openapi: 3.1.0
 components:
   schemas:
     AddTargetMaintenanceScheduleRequest:
       type: object
+      required: [start, end, zone]
       properties:
         days:
+          # Taken in any case.
+          x-qits-raw: true
           type: array
           items:
             type: string
@@ -15,34 +20,31 @@ components:
           description: "The days a window starts on, in any case. Absent or empty is\
             \ every day"
         start:
-          type: string
+          type: [string, "null"]
           description: "When each window starts, HH:mm local time in zone"
         end:
-          type: string
+          type: [string, "null"]
           description: "When each window ends, HH:mm local time in zone. At or before\
             \ start ends on the next day (22:00 to 06:00 runs over midnight); equal\
             \ to start is a whole day"
         zone:
-          type: string
+          type: [string, "null"]
           description: "The IANA time zone the times are read in, such as Europe/Berlin"
         reason:
-          type: string
+          type: [string, "null"]
           description: "Why, at most 1024 characters"
-      required:
-      - start
-      - end
-      - zone
     ConfigDetail:
       type: object
+      required: [id, name, createdAt, updatedAt, labels, data, binary]
       properties:
         id:
-          type: string
+          type: [string, "null"]
         name:
-          type: string
+          type: [string, "null"]
         createdAt:
-          type: string
+          type: [string, "null"]
         updatedAt:
-          type: string
+          type: [string, "null"]
         labels:
           type: object
           additionalProperties:
@@ -53,23 +55,29 @@ components:
           type: boolean
     ConfigSummary:
       type: object
+      required: [id, name, createdAt, updatedAt, labels]
       properties:
         id:
-          type: string
+          type: [string, "null"]
         name:
-          type: string
+          type: [string, "null"]
         createdAt:
-          type: string
+          type: [string, "null"]
           format: date-time
+          # As docker writes it.
+          x-qits-raw: true
         updatedAt:
-          type: string
+          type: [string, "null"]
           format: date-time
+          # As docker writes it.
+          x-qits-raw: true
         labels:
           type: object
           additionalProperties:
             type: string
     Container:
       type: object
+      required: [id, name]
       properties:
         id:
           type: string
@@ -77,30 +85,33 @@ components:
           type: string
     ContainerDetail:
       type: object
+      required: [id, name, image, imageId, state, running, health, exitCode, createdAt, startedAt,
+        finishedAt, restartCount, command, user, labels, envKeys, mounts, networks, restartPolicy,
+        memoryBytes, pidsLimit, oomScoreAdj, privileged, readOnlyRootfs, capAdd, capDrop]
       properties:
         id:
-          type: string
+          type: [string, "null"]
         name:
-          type: string
+          type: [string, "null"]
         image:
-          type: string
+          type: [string, "null"]
         imageId:
-          type: string
+          type: [string, "null"]
         state:
-          type: string
+          type: [string, "null"]
         running:
           type: boolean
         health:
-          type: string
+          type: [string, "null"]
         exitCode:
           type: integer
           format: int32
         createdAt:
-          type: string
+          type: [string, "null"]
         startedAt:
-          type: string
+          type: [string, "null"]
         finishedAt:
-          type: string
+          type: [string, "null"]
         restartCount:
           type: integer
           format: int32
@@ -109,7 +120,7 @@ components:
           items:
             type: string
         user:
-          type: string
+          type: [string, "null"]
         labels:
           type: object
           additionalProperties:
@@ -127,7 +138,7 @@ components:
           items:
             $ref: "#/components/schemas/NetworkBinding"
         restartPolicy:
-          type: string
+          type: [string, "null"]
         memoryBytes:
           type: integer
           format: int64
@@ -151,37 +162,36 @@ components:
             type: string
     ContainerSummary:
       type: object
+      required: [id, name, image, state, status, health, command, createdAt, runningFor, ports,
+        networks, size]
       properties:
         id:
-          type: string
+          type: [string, "null"]
         name:
-          type: string
+          type: [string, "null"]
         image:
-          type: string
+          type: [string, "null"]
         state:
-          type: string
+          type: [string, "null"]
         status:
-          type: string
+          type: [string, "null"]
         health:
-          type: string
+          type: [string, "null"]
         command:
-          type: string
+          type: [string, "null"]
         createdAt:
-          type: string
+          type: [string, "null"]
         runningFor:
-          type: string
+          type: [string, "null"]
         ports:
-          type: string
+          type: [string, "null"]
         networks:
-          type: string
+          type: [string, "null"]
         size:
-          type: string
+          type: [string, "null"]
     CreateLeaseRequest:
       type: object
-      required:
-      - slotType
-      - ownerRef
-      - spec
+      required: [slotType, ownerRef, spec]
       properties:
         slotType:
           type: string
@@ -190,9 +200,11 @@ components:
           type: string
           description: "The owner's own key for the work (a run id, a row id)"
         projectId:
-          $ref: "#/components/schemas/UUID"
+          oneOf:
+          - $ref: "#/components/schemas/UUID"
+          - type: "null"
         workKey:
-          type: string
+          type: [string, "null"]
           description: "ws-<rowId>, desk-<deskId>, or rel-<request>:\
             \ the work volume, kept between leases. Required on a RELEASE lease, and\
             \ there it must start with rel- (qits-3408)"
@@ -221,23 +233,24 @@ components:
             \ An ADHOC lease's spec (qits-4754) takes only image, env, user and limits\
             \ {memory, memorySwap, pidsLimit, cpus, oomScoreAdj}, any other key is refused,\
             \ and its image must name this platform's own registry"
-          type: array
         pinTargetId:
-          $ref: "#/components/schemas/UUID"
+          oneOf:
+          - $ref: "#/components/schemas/UUID"
+          - type: "null"
           description: Consider this target only
-          type: string
         adopt:
           type: object
           additionalProperties:
             type: string
           description: "{container, volume} of a retired runner's work to take over"
         avoidTargetId:
-          $ref: "#/components/schemas/UUID"
+          oneOf:
+          - $ref: "#/components/schemas/UUID"
+          - type: "null"
           description: Prefer any other target; this one only when no other can take
             the lease
-          type: string
         releaseMemory:
-          type: integer
+          type: [integer, "null"]
           format: int32
           description: "The MB of release memory a RELEASE lease takes (qits-3371);\
             \ required on one, refused on any other type. Its container's memory limit\
@@ -249,7 +262,9 @@ components:
             \ (4000), and the lease waits while the builder's image builds would exceed\
             \ its memory"
         repository:
-          $ref: "#/components/schemas/LeaseRepository"
+          oneOf:
+          - $ref: "#/components/schemas/LeaseRepository"
+          - type: "null"
           description: "The repository a RELEASE lease is for (qits-3545): {projectId,\
             \ name}. Refused on any other type but IMAGE_BUILD, and unless projectId\
             \ is the lease's own (403 REPOSITORY_NOT_IN_PROJECT). The runner then\
@@ -260,16 +275,14 @@ components:
             \ and QITS_IMAGE_BUILD_GIT_TOKEN, imageBuild names no worktree or outputDir,\
             \ and the work volume does not pin it: it goes to any release target with\
             \ builder room and release memory"
-          type: object
         imageBuild:
           $ref: "#/components/schemas/JsonNode"
           description: "Structured build specification of an IMAGE_BUILD lease (qits-3379):\
             \ {worktree, context, dockerfileDir, dockerfile, target, image, push,\
             \ outputDir, buildArgs, tags, cacheFrom, cacheInline}. Required on IMAGE_BUILD,\
             \ refused on every other type"
-          type: array
         holder:
-          type: string
+          type: [string, "null"]
           maxLength: 255
           description: "The person an ADHOC lease is for (qits-4754): the sub of their\
             \ token, which only they may claim the lease with. Required on an ADHOC\
@@ -281,6 +294,8 @@ components:
             \ workspaces (qits-4851), which no other WORKSPACE lease may take. Only\
             \ on a WORKSPACE lease; default false"
         requires:
+          # A capability that is not known is refused as UNKNOWN_CAPABILITY.
+          x-qits-raw: true
           type: array
           items:
             type: string
@@ -298,23 +313,23 @@ components:
             \ 409 CAPABILITY_UNSUPPORTED"
     CreateTargetRequest:
       type: object
-      required:
-      - name
+      required: [name]
       properties:
         name:
           type: string
           description: "A DNS label: [a-z]([a-z0-9-]{0,61}[a-z0-9])?, unique, not in the form of an id\
             \ and not `capacity`, `usage` or `warm-images`"
         description:
-          type: string
+          type: [string, "null"]
           description: "Free text, at most 1024 characters"
         reservations:
-          $ref: "#/components/schemas/SlotCounts"
+          oneOf:
+          - $ref: "#/components/schemas/SlotCounts"
+          - type: "null"
           description: "Slots reserved per type; absent is 0. Not a limit: a type\
             \ may use more while shared slots are free"
-          type: object
         slots:
-          type: integer
+          type: [integer, "null"]
           format: int32
           description: "The slots total the install line carries, 0..1024 and at least\
             \ the reservations' sum, recorded as the target's slots setting (qits-3696):\
@@ -323,6 +338,8 @@ components:
             \ sum"
     DiskUsage:
       type: object
+      required: [imagesBytes, containersBytes, volumesBytes, buildCacheBytes, reclaimableBytes,
+        entries]
       properties:
         imagesBytes:
           type: integer
@@ -398,6 +415,7 @@ components:
           type: string
     DockerDone:
       type: object
+      required: [name, output]
       properties:
         name:
           type: string
@@ -405,8 +423,7 @@ components:
           type: string
     DockerExecRequest:
       type: object
-      required:
-      - argv
+      required: [argv]
       properties:
         argv:
           type: array
@@ -414,33 +431,45 @@ components:
             type: string
           description: The command and its arguments; no shell is put in front
         timeoutSeconds:
-          type: integer
+          type: [integer, "null"]
           format: int32
           description: "How long it may run; default 30, at most 120"
     DockerExecResult:
       type: object
+      required: [exitCode, stderr, stdout, truncated]
       properties:
         exitCode:
           type: integer
           format: int32
-        stdout:
-          type: string
         stderr:
+          type: string
+        stdout:
           type: string
         truncated:
           type: boolean
     Entry:
       type: object
+      required: [type, totalCount, active, size, reclaimable]
       properties:
         type:
-          type: string
+          type: [string, "null"]
         totalCount:
-          type: string
+          type: [string, "null"]
         active:
-          type: string
+          type: [string, "null"]
         size:
-          type: string
+          type: [string, "null"]
         reclaimable:
+          type: [string, "null"]
+    ErrorBody:
+      type: object
+      description: "A refusal: message, and mostly code. error is a peer's own name of its refusal."
+      properties:
+        code:
+          type: string
+        error:
+          type: string
+        message:
           type: string
     HostCleanup:
       type: string
@@ -454,21 +483,24 @@ components:
       - NODE
     HostInfo:
       type: object
+      required: [hostname, dockerVersion, os, osType, osVersion, kernelVersion, architecture, cpus,
+        memoryBytes, dockerRootDir, storageDriver, cgroupDriver, cgroupVersion, loggingDriver,
+        containers, containersRunning, containersPaused, containersStopped, images, warnings]
       properties:
         hostname:
-          type: string
+          type: [string, "null"]
         dockerVersion:
-          type: string
+          type: [string, "null"]
         os:
-          type: string
+          type: [string, "null"]
         osType:
-          type: string
+          type: [string, "null"]
         osVersion:
-          type: string
+          type: [string, "null"]
         kernelVersion:
-          type: string
+          type: [string, "null"]
         architecture:
-          type: string
+          type: [string, "null"]
         cpus:
           type: integer
           format: int32
@@ -476,15 +508,15 @@ components:
           type: integer
           format: int64
         dockerRootDir:
-          type: string
+          type: [string, "null"]
         storageDriver:
-          type: string
+          type: [string, "null"]
         cgroupDriver:
-          type: string
+          type: [string, "null"]
         cgroupVersion:
-          type: string
+          type: [string, "null"]
         loggingDriver:
-          type: string
+          type: [string, "null"]
         containers:
           type: integer
           format: int32
@@ -506,32 +538,35 @@ components:
             type: string
     ImageSummary:
       type: object
+      required: [id, repository, tag, digest, size, sizeBytes, createdAt, createdSince, containers]
       properties:
         id:
-          type: string
+          type: [string, "null"]
         repository:
-          type: string
+          type: [string, "null"]
         tag:
-          type: string
+          type: [string, "null"]
         digest:
-          type: string
+          type: [string, "null"]
         size:
-          type: string
+          type: [string, "null"]
         sizeBytes:
           type: integer
           format: int64
         createdAt:
-          type: string
+          type: [string, "null"]
         createdSince:
-          type: string
+          type: [string, "null"]
         containers:
-          type: string
+          type: [string, "null"]
     Instant:
       type: string
       format: date-time
       examples:
       - 2022-03-10T16:15:50Z
     JsonNode:
+      # Any JSON.
+      x-qits-raw: true
       type: object
       properties:
         empty:
@@ -592,39 +627,51 @@ components:
       - STRING
     Lease:
       type: object
+      required: [id, slotType, ownerApp, ownerRef, projectId, projectSlug, workKey, pinTargetId,
+        pinTargetName, avoidTargetName, targetId, targetName, priority, state, spec, specHash,
+        adopt, exitCode, detail, requestedAt, grantedAt, startedAt, endedAt, oomKills, oomScope,
+        memoryPeakBytes, oomKilled, resolvers, resolversStale, generation, releaseMemory,
+        releaseMemoryRequested, memoryLimitBytes, role, repository, imageBuild, digest, holder,
+        host]
       properties:
         id:
           $ref: "#/components/schemas/UUID"
         slotType:
           $ref: "#/components/schemas/SlotType"
+        reserved:
+          type: boolean
+          description: "True on a WORKSPACE lease that asked for reserved capacity\
+            \ (qits-4851); absent otherwise"
         ownerApp:
           type: string
         ownerRef:
           type: string
         projectId:
-          $ref: "#/components/schemas/UUID"
+          oneOf:
+          - $ref: "#/components/schemas/UUID"
+          - type: "null"
         projectSlug:
-          type: string
+          type: [string, "null"]
           description: "The project's slug; null while qits-projects does not say it"
         workKey:
-          type: string
+          type: [string, "null"]
         pinTargetId:
-          $ref: "#/components/schemas/UUID"
+          oneOf:
+          - $ref: "#/components/schemas/UUID"
+          - type: "null"
         pinTargetName:
-          type: string
+          type: [string, "null"]
           description: The pinned target's name
         avoidTargetName:
-          type: string
+          type: [string, "null"]
           description: The avoided target's name
         targetId:
-          $ref: "#/components/schemas/UUID"
+          oneOf:
+          - $ref: "#/components/schemas/UUID"
+          - type: "null"
         targetName:
-          type: string
+          type: [string, "null"]
           description: The name of the target it is on
-        reserved:
-          type: boolean
-          description: "True on a WORKSPACE lease that asked for reserved capacity\
-            \ (qits-4851); absent otherwise"
         priority:
           type: integer
           format: int32
@@ -635,26 +682,28 @@ components:
           description: "LeaseSpec{image, env, user, limits}; every env value reads\
             \ \"<redacted>\", the keys are kept. specHash is the stored spec's, unredacted.\
             \ Null on an ADHOC lease (qits-4754): only a claim answers its spec"
-          type: object
         specHash:
-          type: string
+          type: [string, "null"]
         adopt:
           $ref: "#/components/schemas/JsonNode"
         exitCode:
-          type: integer
+          type: [integer, "null"]
           format: int32
         detail:
-          type: string
+          type: [string, "null"]
         requestedAt:
           $ref: "#/components/schemas/Instant"
         grantedAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
         startedAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
         endedAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
         oomKills:
-          type: integer
+          type: [integer, "null"]
           format: int64
           description: Processes of this lease killed by any OOM killer (its container's
             cgroup memory.events oom_kill); the last sample is kept after it exits.
@@ -662,7 +711,7 @@ components:
             counts as at least one kill even when its last cgroup sample showed none
             (qits-2502)
         oomScope:
-          type: string
+          type: [string, "null"]
           description: LEASE (the lease hit its own memory limit) or NODE (the node
             or kernel ran out and the killer picked a process in this lease); null
             when oomKills is null or 0
@@ -670,12 +719,12 @@ components:
           - LEASE
           - NODE
         memoryPeakBytes:
-          type: integer
+          type: [integer, "null"]
           format: int64
           description: The lease container's peak memory (memory.peak); null when
             unread
         oomKilled:
-          type: boolean
+          type: [boolean, "null"]
           description: docker's State.OOMKilled of the lease's exited container; else
             null
         resolvers:
@@ -697,57 +746,54 @@ components:
             \ runner recreates the container, keeping its work volume; 0 is never\
             \ refreshed"
         releaseMemory:
-          type: integer
+          type: [integer, "null"]
           format: int32
           description: "The MB of release memory a RELEASE lease takes (qits-3371);\
             \ 0 is a checkout or dependency step, which takes none. Null on every\
             \ other type. Since qits-3601 what it holds now: a growth waiting for\
             \ room is releaseMemoryRequested"
         releaseMemoryRequested:
-          type: integer
+          type: [integer, "null"]
           format: int32
           description: "A growth of a RUNNING RELEASE lease still waiting for room\
             \ in its target's release memory, in MB (qits-3601); null when none. The\
             \ lease keeps RUNNING with releaseMemory meanwhile"
         memoryLimitBytes:
-          type: integer
+          type: [integer, "null"]
           format: int64
           description: "The container's memory limit in bytes, as its runner last\
             \ applied and reported it (qits-3601); null until a runner reported one,\
             \ and null while the runner's report names an earlier memory generation\
             \ than the limit the lease asks for now (qits-3983)"
         role:
-          type: string
+          type: [string, "null"]
           description: PREPARER for a target's standing release preparer (qits-3601);
             else null
           enum:
           - PREPARER
         repository:
-          type: string
+          type: [string, "null"]
           description: "The name of the repository a RELEASE lease is for, in its\
             \ own project (qits-3545); else null"
         imageBuild:
           $ref: "#/components/schemas/JsonNode"
           description: Structured build specification of an IMAGE_BUILD lease (qits-3379);
             else null
-          type: object
         digest:
-          type: string
+          type: [string, "null"]
           description: Image digest built or pushed by an IMAGE_BUILD lease (qits-3379);
             else null
         holder:
-          type: string
+          type: [string, "null"]
           description: "The person an ADHOC lease is for (qits-4754), as the sub of\
             \ their token; else null"
         host:
-          type: string
+          type: [string, "null"]
           description: The machine that claimed an ADHOC lease (qits-4754); null until
             it is claimed, and on any other type
     ClaimLeaseRequest:
       type: object
-      required:
-      - claimant
-      - host
+      required: [claimant, host]
       properties:
         claimant:
           type: string
@@ -760,9 +806,7 @@ components:
           description: The name of the machine the container runs on
     ClaimedLease:
       type: object
-      required:
-      - lease
-      - spec
+      required: [lease, spec]
       properties:
         lease:
           $ref: "#/components/schemas/Lease"
@@ -774,8 +818,7 @@ components:
         \ secrets, so do not log it. Give env to the container as its environment only,\
         \ never to the docker client's own. Add no mount, privilege, device or network\
         \ because of anything in the spec: the CLI alone decides those"
-      required:
-      - image
+      required: [image]
       properties:
         image:
           type: string
@@ -804,15 +847,15 @@ components:
               format: int32
     ReportLeaseRequest:
       type: object
-      required:
-      - claimant
-      - state
+      required: [claimant, state]
       properties:
         claimant:
           type: string
           maxLength: 255
           description: The claimant of the claim
         state:
+          # The service tells what it refuses.
+          x-qits-raw: true
           type: string
           enum:
           - RUNNING
@@ -823,28 +866,24 @@ components:
             \ alive. EXITED: it ended by itself. FAILED: it could not start. ENDED:\
             \ it is removed"
         detail:
-          type: string
+          type: [string, "null"]
           description: A reason, cut to 2000 characters; ignored with RUNNING
         exitCode:
-          type: integer
+          type: [integer, "null"]
           format: int32
           description: "The container's exit code, for EXITED, FAILED and ENDED"
     LeaseExec:
       type: object
-      required:
-      - id
-      - leaseId
-      - state
-      - createdAt
+      required: [id, leaseId, workKey, argv, envKeys, workdir, key, state, exitCode, oomKilled,
+        detail, createdAt, startedAt, endedAt]
       properties:
         id:
           $ref: "#/components/schemas/UUID"
           description: The command's id
-          type: string
         leaseId:
           $ref: "#/components/schemas/UUID"
         workKey:
-          type: string
+          type: [string, "null"]
           description: "The request it works for, rel-<request>: in a preparer the\
             \ one it named, else null; in a request's lease that lease's"
         argv:
@@ -860,10 +899,10 @@ components:
           description: The keys of its environment; the values are never stored or
             shown
         workdir:
-          type: string
+          type: [string, "null"]
           description: Where it runs; null is the default for the lease
         key:
-          type: string
+          type: [string, "null"]
           description: The caller's key for its start; null for none
         state:
           type: string
@@ -876,30 +915,26 @@ components:
           - FAILED
           - CANCELLED
         exitCode:
-          type: integer
+          type: [integer, "null"]
           format: int32
         oomKilled:
-          type: boolean
+          type: [boolean, "null"]
           description: "The kernel's OOM killer ended it: exit 137 while the lease's\
             \ OOM kill count rose. Null while it runs"
         detail:
-          type: string
+          type: [string, "null"]
         createdAt:
           $ref: "#/components/schemas/Instant"
-          type: string
         startedAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
           description: When its runner started it; null while it is being started
-          type: string
         endedAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
     LeaseExecLogPage:
       type: object
-      required:
-      - execId
-      - text
-      - cursor
-      - truncated
+      required: [execId, text, cursor, truncated]
       properties:
         execId:
           $ref: "#/components/schemas/UUID"
@@ -918,10 +953,7 @@ components:
             \ end so far; a running command may write more"
     LeaseLogPage:
       type: object
-      required:
-      - leaseId
-      - text
-      - truncated
+      required: [leaseId, text, truncated, next, cursor]
       properties:
         leaseId:
           type: string
@@ -937,30 +969,28 @@ components:
           description: "More of the log is there now: ask again with cursor = cursor.\
             \ False: the page reaches the end of the log so far"
         next:
-          type: string
+          type: [string, "null"]
           description: "The `after` of the next page: the last line's timestamp, else\
             \ the instant asked (null when none was). Lines that share it with the\
             \ next page's first are lost by `after`; page by `cursor` instead"
         cursor:
-          type: string
+          type: [string, "null"]
           description: "The position after this page, to pass back as `cursor`: every\
             \ line comes once, also when many share a timestamp (qits-3497). An opaque\
             \ token; null only when the log is empty and no position was asked"
     LeaseRepository:
       type: object
-      required:
-      - projectId
-      - name
+      required: [projectId, name]
       properties:
         projectId:
           $ref: "#/components/schemas/UUID"
           description: The lease's own project
-          type: string
         name:
           type: string
           description: The repository's name in that project
     LogChunk:
       type: object
+      required: [text, truncated]
       properties:
         text:
           type: string
@@ -968,75 +998,81 @@ components:
           type: boolean
     Mount:
       type: object
+      required: [type, source, destination, mode, writable]
       properties:
         type:
-          type: string
+          type: [string, "null"]
         source:
-          type: string
+          type: [string, "null"]
         destination:
-          type: string
+          type: [string, "null"]
         mode:
-          type: string
+          type: [string, "null"]
         writable:
           type: boolean
     NetworkAttachment:
       type: object
+      required: [networkId, address]
       properties:
         networkId:
-          type: string
+          type: [string, "null"]
         address:
-          type: string
+          type: [string, "null"]
     NetworkBinding:
       type: object
+      required: [name, ipAddress]
       properties:
         name:
           type: string
         ipAddress:
-          type: string
+          type: [string, "null"]
     NetworkSummary:
       type: object
+      required: [id, name, driver, scope, internal, ipv6, createdAt, labels]
       properties:
         id:
-          type: string
+          type: [string, "null"]
         name:
-          type: string
+          type: [string, "null"]
         driver:
-          type: string
+          type: [string, "null"]
         scope:
-          type: string
+          type: [string, "null"]
         internal:
           type: boolean
         ipv6:
           type: boolean
         createdAt:
-          type: string
+          type: [string, "null"]
         labels:
           type: object
           additionalProperties:
             type: string
     NodeDetail:
       type: object
+      required: [id, hostname, role, status, availability, managerStatus, engineVersion, address,
+        os, architecture, cpus, memoryBytes, labels, createdAt, updatedAt, self]
       properties:
         id:
-          type: string
+          type: [string, "null"]
         hostname:
-          type: string
+          type: [string, "null"]
         role:
-          type: string
+          type: [string, "null"]
         status:
-          type: string
+          type: [string, "null"]
         availability:
-          type: string
+          type: [string, "null"]
         managerStatus:
-          type: string
+          type: [string, "null"]
         engineVersion:
-          type: string
+          type: [string, "null"]
         address:
-          type: string
+          type: [string, "null"]
         os:
-          type: string
+          type: [string, "null"]
         architecture:
-          type: string
+          type: [string, "null"]
         cpus:
           type: number
           format: double
@@ -1048,34 +1084,37 @@ components:
           additionalProperties:
             type: string
         createdAt:
-          type: string
+          type: [string, "null"]
         updatedAt:
-          type: string
+          type: [string, "null"]
         self:
           type: boolean
     NodeSummary:
       type: object
+      required: [id, hostname, role, status, availability, managerStatus, engineVersion, address,
+        self]
       properties:
         id:
-          type: string
+          type: [string, "null"]
         hostname:
-          type: string
+          type: [string, "null"]
         role:
           type: string
         status:
-          type: string
+          type: [string, "null"]
         availability:
-          type: string
+          type: [string, "null"]
         managerStatus:
-          type: string
+          type: [string, "null"]
         engineVersion:
-          type: string
+          type: [string, "null"]
         address:
-          type: string
+          type: [string, "null"]
         self:
           type: boolean
     Overview:
       type: object
+      required: [host, usage, swarm]
       properties:
         host:
           $ref: "#/components/schemas/HostInfo"
@@ -1084,6 +1123,8 @@ components:
         swarm:
           $ref: "#/components/schemas/SwarmInfo"
     PatchTargetRequest:
+      # A merge patch: absent, null and a value are three things.
+      x-qits-raw: true
       type: object
       description: The changes; at least one
       minProperties: 1
@@ -1182,6 +1223,8 @@ components:
             and anonymous unused volumes, for a node the platform has to itself. Left out, it is
             unchanged."
     PutReleasePreparerRequest:
+      # Taken as the spec itself too.
+      x-qits-raw: true
       type: object
       required:
       - spec
@@ -1193,29 +1236,28 @@ components:
             \ (128m), and its owner grows it for each command with PUT /leases/{id}/memory\
             \ (qits-3950). Without QITS_RELEASE_STEP the preparer is held open for\
             \ commands"
-          type: object
     RegisterTargetRequest:
       type: object
       properties:
         capabilities:
           $ref: "#/components/schemas/JsonNode"
           description: "What the runner says about itself: a JSON object"
-          type: object
     ReleasePreparer:
       type: object
+      required: [ownerApp, spec, specHash, updatedAt, leases]
       properties:
         ownerApp:
-          type: string
+          type: [string, "null"]
           description: The application that owns the preparers; null when none was
             put
         spec:
           $ref: "#/components/schemas/JsonNode"
           description: "LeaseSpec{image, env, user, limits}; env values read <redacted>"
-          type: object
         specHash:
-          type: string
+          type: [string, "null"]
         updatedAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
         leases:
           type: array
           items:
@@ -1223,6 +1265,8 @@ components:
           description: "The preparer leases that have not ENDED, one per target at\
             \ most"
     ReplaceLeaseSpecRequest:
+      # Taken as the spec itself too.
+      x-qits-raw: true
       type: object
       required:
       - spec
@@ -1231,10 +1275,11 @@ components:
           $ref: "#/components/schemas/JsonNode"
     ResetTargetNodeMirrorRequest:
       type: object
-      required:
-      - mirror
+      required: [mirror]
       properties:
         mirror:
+          # A mirror that is not known is refused as UNKNOWN_MIRROR.
+          x-qits-raw: true
           type: string
           enum: [git, artifacts, images]
           description: "The node mirror whose cache to reset: git (its clones, cloned afresh),\
@@ -1242,11 +1287,10 @@ components:
             \ builds there fetch every base layer again)"
     ResizeLeaseMemoryRequest:
       type: object
-      required:
-      - memoryMb
+      required: [memoryMb]
       properties:
         memoryMb:
-          type: integer
+          type: [integer, "null"]
           format: int32
           description: "The MB of release memory the lease takes from now on, 0 or\
             \ more"
@@ -1254,7 +1298,7 @@ components:
       type: object
       properties:
         slots:
-          type: integer
+          type: [integer, "null"]
           format: int32
           description: "The slots total the new install line carries, 0..1024 and\
             \ at least the reservations' sum, recorded as the target's slots setting\
@@ -1263,19 +1307,24 @@ components:
             \ sum when that is more"
     SecretSummary:
       type: object
+      required: [id, name, driver, createdAt, updatedAt, labels, usedBy]
       properties:
         id:
-          type: string
+          type: [string, "null"]
         name:
-          type: string
+          type: [string, "null"]
         driver:
-          type: string
+          type: [string, "null"]
         createdAt:
-          type: string
+          type: [string, "null"]
           format: date-time
+          # As docker writes it.
+          x-qits-raw: true
         updatedAt:
-          type: string
+          type: [string, "null"]
           format: date-time
+          # As docker writes it.
+          x-qits-raw: true
         labels:
           type: object
           additionalProperties:
@@ -1286,23 +1335,26 @@ components:
             type: string
     ServiceDetail:
       type: object
+      required: [id, name, image, mode, replicas, ports, createdAt, updatedAt, labels, envKeys,
+        networks, mounts, updateOrder, updateParallelism, updateFailureAction, restartCondition,
+        healthcheck, tasks]
       properties:
         id:
-          type: string
+          type: [string, "null"]
         name:
-          type: string
+          type: [string, "null"]
         image:
-          type: string
+          type: [string, "null"]
         mode:
           type: string
         replicas:
           type: string
         ports:
-          type: string
+          type: [string, "null"]
         createdAt:
-          type: string
+          type: [string, "null"]
         updatedAt:
-          type: string
+          type: [string, "null"]
         labels:
           type: object
           additionalProperties:
@@ -1320,14 +1372,14 @@ components:
           items:
             $ref: "#/components/schemas/ServiceMount"
         updateOrder:
-          type: string
+          type: [string, "null"]
         updateParallelism:
           type: integer
           format: int32
         updateFailureAction:
-          type: string
+          type: [string, "null"]
         restartCondition:
-          type: string
+          type: [string, "null"]
         healthcheck:
           type: array
           items:
@@ -1338,57 +1390,60 @@ components:
             $ref: "#/components/schemas/TaskSummary"
     ServiceMount:
       type: object
+      required: [type, source, target, readOnly]
       properties:
         type:
-          type: string
+          type: [string, "null"]
         source:
-          type: string
+          type: [string, "null"]
         target:
-          type: string
+          type: [string, "null"]
         readOnly:
           type: boolean
     ServiceSummary:
       type: object
+      required: [id, name, mode, replicas, image, ports, updatedAt]
       properties:
         id:
-          type: string
+          type: [string, "null"]
         name:
-          type: string
+          type: [string, "null"]
         mode:
-          type: string
+          type: [string, "null"]
         replicas:
-          type: string
+          type: [string, "null"]
         image:
-          type: string
+          type: [string, "null"]
         ports:
-          type: string
+          type: [string, "null"]
         updatedAt:
-          type: string
+          type: [string, "null"]
     SetLeasePriorityRequest:
       type: object
-      required:
-      - priority
+      required: [priority]
       properties:
         priority:
-          type: integer
+          type: [integer, "null"]
           format: int32
           description: "The lease's priority from now on, higher first"
     SetTargetMaintenanceRequest:
       type: object
       properties:
         startsAt:
-          type: string
+          type: [string, "null"]
           description: "When the window starts: an ISO-8601 instant, or a duration from\
             \ now such as 30m, 2h, 1d or PT2H. Absent is now"
         until:
-          type: string
+          type: [string, "null"]
           description: "When the window ends by itself: an ISO-8601 instant after its start\
             \ and after now, or a duration such as 2h, which counts from its start. Absent:\
             \ until somebody ends it"
         reason:
-          type: string
+          type: [string, "null"]
           description: "Why, at most 1024 characters; shown to whoever reads the target"
         leases:
+          # Taken in any case.
+          x-qits-raw: true
           type: string
           description: "What the window does to the target's running leases when it\
             \ starts: DRAIN, the DEFAULT when absent (they run to their end; nothing\
@@ -1400,17 +1455,18 @@ components:
           - DRAIN
           - END
         endLeases:
-          type: boolean
+          type: [boolean, "null"]
           description: "End the target's running leases when the window starts, rather\
             \ than let them finish. true is leases END, false is DRAIN"
     SlotCounts:
       type: object
+      required: [workspace, desk]
       properties:
         workspace:
-          type: integer
+          type: [integer, "null"]
           format: int32
         desk:
-          type: integer
+          type: [integer, "null"]
           format: int32
     SlotType:
       type: string
@@ -1440,23 +1496,26 @@ components:
             \ or shown: reads answer its keys. A secret variable's value is redacted\
             \ from the log"
         workdir:
-          type: string
+          type: [string, "null"]
           description: "Where it runs; default /work/<workKey>, the same directory\
             \ in a request's lease and in a preparer (a request's lease sees it at\
             \ /workspace too); /tmp in a preparer for no request"
         workKey:
-          type: string
+          type: [string, "null"]
           description: "In a preparer: the request it works for, rel-<request>; it\
             \ runs in /work/<workKey> by default, one at a time for each request.\
             \ Absent: a command for no request, in /tmp. In a request's lease: absent\
             \ or that lease's own"
         key:
-          type: string
+          type: [string, "null"]
           description: "The caller's key for this start, 1 to 128 of [A-Za-z0-9._-],\
             \ unique in the lease. A start with a key a command holds already starts\
             \ nothing and answers that command (200), whatever it asks; one that never\
             \ reached its runner (FAILED, no startedAt) gives the key up. Absent:\
             \ always a new command"
+        secretEnv:
+          type: boolean
+          description: The env holds secrets, so the command's log is withheld.
         secretFiles:
           type: boolean
           description: "qits-3510: the variables the runner names secret (QITS_TOKEN\
@@ -1467,9 +1526,7 @@ components:
     RunnerImagePins:
       type: object
       description: "The runner image tags the registry gc must keep (qits-4786)"
-      required:
-      - generatedAt
-      - pins
+      required: [generatedAt, pins]
       properties:
         generatedAt:
           type: string
@@ -1481,10 +1538,7 @@ components:
             $ref: "#/components/schemas/RunnerImagePin"
     RunnerImagePin:
       type: object
-      required:
-      - image
-      - version
-      - targets
+      required: [image, version, targets]
       properties:
         image:
           type: string
@@ -1502,9 +1556,7 @@ components:
           description: "True for the service pin itself; absent otherwise"
     RunnerImagePinTarget:
       type: object
-      required:
-      - name
-      - reason
+      required: [name, reason]
       properties:
         name:
           type: string
@@ -1522,11 +1574,10 @@ components:
           - RUNNING
     SetTargetRunnerImageRequest:
       type: object
-      required:
-      - runnerImage
+      required: [runnerImage]
       properties:
         runnerImage:
-          type: string
+          type: [string, "null"]
           description: "A full image reference of the Go runner's repository,\
             \ <registry>/qits/qits-system-runner-go:<tag>, e.g.\
             \ registry.qits.<domain>/qits/qits-system-runner-go:2026.1222.33227. A\
@@ -1534,8 +1585,7 @@ components:
             \ Java runner's (qits-4294) included"
     StartTargetSignInRequest:
       type: object
-      required:
-      - harness
+      required: [harness]
       properties:
         harness:
           type: string
@@ -1549,13 +1599,14 @@ components:
             \ has the capability renewsSignIn"
     SwarmInfo:
       type: object
+      required: [state, nodeId, nodeAddress, controlAvailable, managers, nodes, clusterId, error]
       properties:
         state:
-          type: string
+          type: [string, "null"]
         nodeId:
-          type: string
+          type: [string, "null"]
         nodeAddress:
-          type: string
+          type: [string, "null"]
         controlAvailable:
           type: boolean
         managers:
@@ -1565,18 +1616,25 @@ components:
           type: integer
           format: int32
         clusterId:
-          type: string
+          type: [string, "null"]
         error:
-          type: string
+          type: [string, "null"]
     Target:
       type: object
+      required: [id, name, description, slotsTotal, slots, reservations, maximums, used, login,
+        credentialVolume, loginCommand, kimiLoginCommand, connected, connectedSince,
+        connectionState, upgradingFrom, upgradingTo, upgradingSince, quarantined, quarantineReason,
+        quarantinedAt, runnerVersion, runnerImage, runnerPin, hostname, engineId, registered,
+        registeredAt, lastSeenAt, lastHealthCheckAt, lastHealthCheckOk, createdAt, memory,
+        gitMirror, artifactsMirror, imageMirror, mirrorResets, hostCleanup, releaseMemory,
+        unstartedLease, maintenance, maintenanceWindow, maintenanceSchedules]
       properties:
         id:
           $ref: "#/components/schemas/UUID"
         name:
           type: string
         description:
-          type: string
+          type: [string, "null"]
         slotsTotal:
           type: integer
           format: int32
@@ -1586,43 +1644,39 @@ components:
         slots:
           $ref: "#/components/schemas/TargetSlots"
           description: "The figures slotsTotal is chosen from, and which one it is"
-          type: object
         reservations:
           $ref: "#/components/schemas/SlotCounts"
           description: "Slots reserved per type. Not a limit: a type may use more\
             \ while shared (unreserved) slots are free"
-          type: object
         maximums:
           $ref: "#/components/schemas/SlotCounts"
           description: "The most leases per type the target runs at once; null is\
             \ no ceiling. The limit a reservation is not: a type at its maximum waits\
             \ however many shared slots are free"
-          type: object
         used:
           $ref: "#/components/schemas/SlotCounts"
           description: "GRANTED, RUNNING and ENDING leases per type"
-          type: object
         login:
           $ref: "#/components/schemas/TargetLogin"
         credentialVolume:
-          type: string
+          type: [string, "null"]
         loginCommand:
-          type: string
+          type: [string, "null"]
           description: "The manual fallback, run on the target's node: the sign-in\
             \ doors need no shell. Null until a loginState arrived on the current\
             \ connection, and while there is no workspace image yet"
         kimiLoginCommand:
-          type: string
+          type: [string, "null"]
         connected:
           type: boolean
           description: "Whether a connection serves the target: it takes new leases.\
             \ False while it upgrades (connectionState UPGRADING)"
         connectedSince:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
           description: "Since when the target has held a socket without a break; null\
             \ while it holds none. An upgrading runner holds one, so this keeps running\
             \ through an upgrade"
-          type: string
         connectionState:
           type: string
           description: "How the target's connection reads (qits-3630): CONNECTED when\
@@ -1635,28 +1689,29 @@ components:
           - UPGRADING
           - DISCONNECTED
         upgradingFrom:
-          type: string
+          type: [string, "null"]
           description: The runner version the upgrading connection said; null unless
             connectionState is UPGRADING
         upgradingTo:
-          type: string
+          type: [string, "null"]
           description: The pinned runner version the upgrading connection was told
             to upgrade to; null unless connectionState is UPGRADING
         upgradingSince:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
           description: When the upgrading connection was told to upgrade; null unless
             connectionState is UPGRADING
-          type: string
         quarantined:
           type: boolean
         quarantineReason:
-          type: string
+          type: [string, "null"]
         quarantinedAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
         runnerVersion:
-          type: string
+          type: [string, "null"]
         runnerImage:
-          type: string
+          type: [string, "null"]
           description: "The target's own runner image (qits-4294), a tag of the Go\
             \ runner's repository, <registry>/qits/qits-system-runner-go:<tag>; null when it\
             \ has none and follows the service pin. Set by PUT and cleared by DELETE\
@@ -1665,12 +1720,11 @@ components:
           $ref: "#/components/schemas/TargetRunnerPin"
           description: "What the target's runner is held to: a runner on another version\
             \ is drained and told to upgrade to it"
-          type: object
         hostname:
-          type: string
+          type: [string, "null"]
           description: "The runner's hostname, from its hello; null before one"
         engineId:
-          type: string
+          type: [string, "null"]
           description: "docker info's engine ID, from the runner's hello; null before\
             \ one"
         capabilities:
@@ -1683,20 +1737,22 @@ components:
         registered:
           type: boolean
         registeredAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
         lastSeenAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
         lastHealthCheckAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
         lastHealthCheckOk:
-          type: boolean
+          type: [boolean, "null"]
         createdAt:
           $ref: "#/components/schemas/Instant"
         memory:
           $ref: "#/components/schemas/TargetMemory"
           description: "The node's memory and OOM kills, as its runner last reported\
             \ them"
-          type: object
         gitMirror:
           type: boolean
           description: "Whether the target keeps a node mirror (qits-3003): its runner\
@@ -1728,30 +1784,32 @@ components:
           description: "What the target's runner may clean on its node (qits-4262),\
             \ sent in every Estate. Set by PATCH hostCleanup"
         releaseMemory:
-          $ref: "#/components/schemas/TargetReleaseMemory"
+          oneOf:
+          - $ref: "#/components/schemas/TargetReleaseMemory"
+          - type: "null"
           description: "The release memory the target offers to RELEASE leases, in\
             \ MB (qits-3371); null when it offers none. Set by PATCH releaseMemory"
-          type: object
         unstartedLease:
-          $ref: "#/components/schemas/TargetUnstartedLease"
+          oneOf:
+          - $ref: "#/components/schemas/TargetUnstartedLease"
+          - type: "null"
           description: The newest lease the target's runner did not start within the
             granted deadline and was quarantined for (qits-3565); the gating starts
             health check fails until its cool-off has passed. Null when there was
             none
-          type: object
         maintenance:
           $ref: "#/components/schemas/TargetMaintenance"
           description: "Whether a maintenance window holds the target now (qits-3705),\
             \ and which: while active it takes no new lease of any type, and being\
             \ disconnected is expected, not an outage. Asked of its windows at the\
             \ time of the read, so it is never stale. Always present"
-          type: object
         maintenanceWindow:
-          $ref: "#/components/schemas/TargetMaintenanceWindow"
+          oneOf:
+          - $ref: "#/components/schemas/TargetMaintenanceWindow"
+          - type: "null"
           description: "The target's ad hoc maintenance window as set, active or still\
             \ to start; null when it holds none (or its end has passed). Set by POST\
             \ /system/api/targets/{id}/maintenance, cleared by DELETE on that path"
-          type: object
         maintenanceSchedules:
           type: array
           items:
@@ -1760,6 +1818,8 @@ components:
             \ empty when none. Added by POST /system/api/targets/{id}/maintenance/schedules"
     TargetAuditRow:
       type: object
+      required: [id, at, actor, roles, targetName, leaseId, operation, resource, args, outcome,
+        detail]
       properties:
         id:
           $ref: "#/components/schemas/UUID"
@@ -1770,20 +1830,22 @@ components:
         roles:
           type: string
         targetName:
-          type: string
+          type: [string, "null"]
           description: The target's name; null when the target is gone
         leaseId:
-          $ref: "#/components/schemas/UUID"
+          oneOf:
+          - $ref: "#/components/schemas/UUID"
+          - type: "null"
         operation:
           type: string
         resource:
-          type: string
+          type: [string, "null"]
         args:
           $ref: "#/components/schemas/JsonNode"
         outcome:
           type: string
         detail:
-          type: string
+          type: [string, "null"]
     TargetBuildCacheGcBuilder:
       type: object
       properties:
@@ -1826,23 +1888,24 @@ components:
       type: object
       properties:
         dryRun:
-          type: boolean
+          type: [boolean, "null"]
           description: "A dry run, the default, reports what would go and removes nothing.\
             \ false (--no-dry-run) removes"
         keepStorageBytes:
-          type: integer
+          type: [integer, "null"]
           format: int64
           minimum: 0
           description: "What the host's build cache is pruned down to, at least 0;\
             \ absent or null is the runner's default"
         builderKeepStorageBytes:
-          type: integer
+          type: [integer, "null"]
           format: int64
           minimum: 0
           description: "What each builder's cache is pruned down to, at least 0;\
             \ absent or null is the runner's default"
     TargetCapacity:
       type: object
+      required: [slotType, held, queued, grantable, targets]
       properties:
         slotType:
           $ref: "#/components/schemas/SlotType"
@@ -1866,6 +1929,7 @@ components:
           description: "One per target, by name"
     TargetCapacityEntry:
       type: object
+      required: [id, name, held, grantable, detail]
       properties:
         id:
           $ref: "#/components/schemas/UUID"
@@ -1880,12 +1944,13 @@ components:
           format: int32
           description: How many more of the type it would grant now
         detail:
-          type: string
+          type: [string, "null"]
           description: "Why it grants no more: the allocator's refusal, as a queued\
             \ lease's detail reads, such as 'target ws-proof runs its maximum of 3\
             \ WORKSPACE lease(s)'"
     TargetHealthCheckRequested:
       type: object
+      required: [requestId]
       properties:
         requestId:
           type: string
@@ -1954,11 +2019,11 @@ components:
       type: object
       properties:
         dryRun:
-          type: boolean
+          type: [boolean, "null"]
           description: "A dry run, the default, reports what would go and removes nothing.\
             \ false (--no-dry-run) removes"
         minAge:
-          type: string
+          type: [string, "null"]
           description: "An ISO-8601 duration (PT2H, P1D): an image younger than it\
             \ is kept TOO_YOUNG. Absent, null or blank is the runner's default"
         keep:
@@ -1973,66 +2038,71 @@ components:
           description: Reference prefixes whose images are kept PINNED
     TargetLogin:
       type: object
+      required: [claude, kimi, checkedAt, readAt, unansweredSince]
       properties:
         claude:
-          type: string
+          type: [string, "null"]
         kimi:
-          type: string
+          type: [string, "null"]
         checkedAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
         readAt:
           description: When a probe last answered for claude (PRESENT or ABSENT); null when none ever
             did (qits-4834). A probe with no answer leaves claude and kimi as they were until the
             first such probe is 15 minutes old.
-          allOf:
-            - $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
         unansweredSince:
           description: When the probes stopped answering; null while the last one answered
-          allOf:
-            - $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
     TargetMaintenance:
       type: object
+      required: [active, kind, reason, startedAt, until, startedBy, leases, scheduleId]
       properties:
         active:
           type: boolean
           description: Whether the target is in maintenance now
         kind:
-          type: string
+          type: [string, "null"]
           description: "AD_HOC or SCHEDULED: the window that holds it, the ad hoc\
             \ one first; null when not active"
           enum:
           - AD_HOC
           - SCHEDULED
         reason:
-          type: string
+          type: [string, "null"]
           description: That window's reason; null when it gave none
         startedAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
           description: "When the maintenance began: the earliest start of the windows\
             \ active now"
-          type: string
         until:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
           description: "When it ends: the end of the last of the windows that follow\
             \ one another without a gap; null when an ad hoc window without an end\
             \ holds it (until cleared)"
-          type: string
         startedBy:
-          type: string
+          type: [string, "null"]
           description: Who set the window that holds it
         leases:
-          type: string
+          type: [string, "null"]
           description: "What the window does to running leases: DRAIN (they finish;\
             \ nothing new is granted) or END (they were ended when it started)"
           enum:
           - DRAIN
           - END
         scheduleId:
-          $ref: "#/components/schemas/UUID"
+          oneOf:
+          - $ref: "#/components/schemas/UUID"
+          - type: "null"
           description: The scheduled window's id; null for an ad hoc one
-          type: string
     TargetMaintenanceSchedule:
       type: object
+      required: [id, days, start, end, zone, reason, createdBy, createdAt, nextStartsAt]
       properties:
         id:
           $ref: "#/components/schemas/UUID"
@@ -2053,30 +2123,30 @@ components:
           type: string
           description: The IANA time zone the times are read in
         reason:
-          type: string
+          type: [string, "null"]
         createdBy:
           type: string
           description: Who added it
         createdAt:
           $ref: "#/components/schemas/Instant"
         nextStartsAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
           description: When its next window starts after now; whether one is active
             now is the target's maintenance.scheduleId
-          type: string
     TargetMaintenanceWindow:
       type: object
+      required: [startsAt, until, reason, leases, setBy, setAt, active]
       properties:
         startsAt:
           $ref: "#/components/schemas/Instant"
           description: When it starts (or started)
-          type: string
         until:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
           description: "When it ends by itself; null: until it is cleared"
-          type: string
         reason:
-          type: string
+          type: [string, "null"]
         leases:
           type: string
           description: DRAIN (the default) or END
@@ -2084,68 +2154,72 @@ components:
           - DRAIN
           - END
         setBy:
-          type: string
+          type: [string, "null"]
           description: Who set it
         setAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
           description: When it was set
-          type: string
         active:
           type: boolean
           description: Whether it is active now
     TargetMemory:
       type: object
+      required: [nodeOomKills, kernelOomKills, memoryMaxBytes, memoryTotalBytes,
+        builderMemoryBytes, builderConcurrentBuilds, memoryAvailableBytes, swapTotalBytes,
+        swapFreeBytes, memoryPressureFullAvg300, nodeMemoryReserveBytes, nodeMemoryReserveSource,
+        reportedAt]
       properties:
         nodeOomKills:
-          type: integer
+          type: [integer, "null"]
           format: int64
           description: "Processes the OOM killer took in the node's cgroup tree (its\
             \ root memory.events oom_kill); null on a bare host, whose root has none"
         kernelOomKills:
-          type: integer
+          type: [integer, "null"]
           format: int64
           description: "The kernel's own count (/proc/vmstat oom_kill): every OOM\
             \ kill on the physical host, not only this node's"
         memoryMaxBytes:
-          type: integer
+          type: [integer, "null"]
           format: int64
           description: The node's memory limit (its root memory.max); null when none
         memoryTotalBytes:
-          type: integer
+          type: [integer, "null"]
           format: int64
           description: The node's physical memory (/proc/meminfo MemTotal); null when
             unreadable. Placement sizes the node by the smaller of this and memoryMaxBytes
         builderMemoryBytes:
-          type: integer
+          type: [integer, "null"]
           format: int64
           description: "The memory cap of the target's shared buildkitd (qits-2503);\
             \ null from an older runner. Since qits-3957 it is the target's release\
             \ memory, which its IMAGE_BUILD leases share"
         builderConcurrentBuilds:
-          type: integer
+          type: [integer, "null"]
           format: int32
           description: How many image builds the target's builder gate lets onto its
             buildkitd at once (qits-2568); null from an older runner. Shown only;
             placement does not read it
         memoryAvailableBytes:
-          type: integer
+          type: [integer, "null"]
           format: int64
           description: "The host's available memory (/proc/meminfo MemAvailable, qits-2844):\
             \ the runner's container reads the host's /proc/meminfo, so this is the\
             \ physical host's figure; null from an older runner. Shown only, placement\
             \ does not read it"
         swapTotalBytes:
-          type: integer
+          type: [integer, "null"]
           format: int64
           description: "The host's swap (/proc/meminfo SwapTotal, qits-2844); null\
             \ from an older runner"
         swapFreeBytes:
-          type: integer
+          type: [integer, "null"]
           format: int64
           description: "The host's free swap (/proc/meminfo SwapFree, qits-2844);\
             \ null from an older runner"
         memoryPressureFullAvg300:
-          type: number
+          type: [number, "null"]
           format: double
           description: "The host's memory pressure (/proc/pressure/memory full avg300,\
             \ qits-2844): the percentage, 0 to 100, of the last five minutes in which\
@@ -2168,22 +2242,24 @@ components:
           - TARGET
           - GLOBAL
         reportedAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
           description: When the runner last reported these
-          type: string
     TargetMirrorReset:
       type: object
+      required: [generation, requestedAt]
       properties:
         generation:
           type: integer
           format: int64
           description: Raised by each reset; 0 while none was asked
         requestedAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
           description: When the latest reset was asked; null while never
-          type: string
     TargetRunnerPin:
       type: object
+      required: [version, image, source]
       properties:
         version:
           type: string
@@ -2202,6 +2278,7 @@ components:
           - TARGET
     TargetRegistered:
       type: object
+      required: [clientId, secret, tokenUrl, audience, socketUrl]
       properties:
         clientId:
           type: string
@@ -2215,6 +2292,7 @@ components:
           type: string
     TargetRegistration:
       type: object
+      required: [target, registrationToken, installLine]
       properties:
         target:
           $ref: "#/components/schemas/Target"
@@ -2231,6 +2309,7 @@ components:
             \ the token for the node's tunnel and then runs install.sh. Returned once"
     TargetRegistrationCheck:
       type: object
+      required: [targetId, targetName]
       properties:
         targetId:
           $ref: "#/components/schemas/UUID"
@@ -2238,14 +2317,14 @@ components:
           type: string
     TargetRegistrationCheckRequest:
       type: object
-      required:
-      - subject
+      required: [subject]
       properties:
         subject:
           type: string
           description: Compared to the target's live registration token's subject
     TargetReleaseMemory:
       type: object
+      required: [total, used, free, requestsAtOnce, provisioned, requestsFree, queued]
       properties:
         total:
           type: integer
@@ -2259,11 +2338,6 @@ components:
             \ leases hold: each the larger of its MB and its container's memory limit\
             \ (qits-3950), and the limit its runner last reported while that is still\
             \ larger, as after a shrink the runner has not applied (qits-4348)"
-        queued:
-          type: integer
-          format: int32
-          description: "The QUEUED RELEASE leases. They wait for release memory on any\
-            \ target, so each target shows the same number"
         free:
           type: integer
           format: int32
@@ -2288,8 +2362,14 @@ components:
             \ now (qits-4019): the same check that admits a request to it, asked once\
             \ more for each, so never more than requestsAtOnce less provisioned, and\
             \ fewer while its memory or its CPUs say no"
+        queued:
+          type: integer
+          format: int32
+          description: "The QUEUED RELEASE leases. They wait for release memory on any\
+            \ target, so each target shows the same number"
     TargetSignIn:
       type: object
+      required: [signInId, harness, state, url, userCode, detail, startedAt, updatedAt]
       properties:
         signInId:
           $ref: "#/components/schemas/UUID"
@@ -2302,13 +2382,13 @@ components:
             \ shows), AWAITING_BROWSER (kimi: open url, approve userCode), or the\
             \ terminal SUCCEEDED, FAILED, EXPIRED, CANCELLED"
         url:
-          type: string
+          type: [string, "null"]
           description: The browser url the CLI printed; null until it did
         userCode:
-          type: string
+          type: [string, "null"]
           description: Kimi Code's device code; null for claude
         detail:
-          type: string
+          type: [string, "null"]
           description: "Why, on a terminal state; else null"
         startedAt:
           $ref: "#/components/schemas/Instant"
@@ -2316,29 +2396,29 @@ components:
           $ref: "#/components/schemas/Instant"
     TargetSignInCodeRequest:
       type: object
-      required:
-      - code
+      required: [code]
       properties:
         code:
           type: string
           description: The code the browser showed after the sign-in
     TargetSlots:
       type: object
+      required: [setting, byMemory, reported, source]
       properties:
         setting:
-          type: integer
+          type: [integer, "null"]
           format: int32
           description: "The operator's ceiling on the total (PATCH slots, or the slots\
             \ a create or a registration token rotation named), 0..1024; null is none"
         byMemory:
-          type: integer
+          type: [integer, "null"]
           format: int32
           description: "The most leases of one type the target's memory holds at the\
             \ last recalculation: its capacity less its node memory reserve over each\
             \ type's last charge there, else the estate's newest; null when it reported\
             \ no memory or no type has a price"
         reported:
-          type: integer
+          type: [integer, "null"]
           format: int32
           description: What the runner said in its last hello (QITS_SYSTEM_RUNNER_SLOTS);
             null before one
@@ -2353,18 +2433,22 @@ components:
           - REPORTED
     TargetUnstartedLease:
       type: object
+      required: [leaseId, grantedAt, settledAt]
       properties:
         leaseId:
           $ref: "#/components/schemas/UUID"
         grantedAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
         settledAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
           description: When it was settled; the starts check's cool-off counts from
             it
-          type: string
     TargetUsage:
       type: object
+      required: [id, name, online, connectionState, quarantined, cpu, memory, storage,
+        releaseMemory, leases, sampledAt]
       properties:
         id:
           $ref: "#/components/schemas/UUID"
@@ -2382,56 +2466,56 @@ components:
         cpu:
           $ref: "#/components/schemas/TargetUsageCpu"
           description: The node's CPU
-          type: object
         memory:
           $ref: "#/components/schemas/TargetUsageBytes"
           description: "The node's memory: MemTotal, and used as MemTotal less MemAvailable"
-          type: object
         storage:
           $ref: "#/components/schemas/TargetUsageBytes"
           description: "The filesystem docker keeps its data on, under the runner's\
             \ state volume"
-          type: object
         releaseMemory:
-          $ref: "#/components/schemas/TargetReleaseMemory"
+          oneOf:
+          - $ref: "#/components/schemas/TargetReleaseMemory"
+          - type: "null"
           description: "The release memory the target offers and its RELEASE leases\
             \ hold, in MB; null when it offers none"
-          type: object
         leases:
           $ref: "#/components/schemas/TargetUsageLeases"
           description: The target's leases
-          type: object
         sampledAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
           description: "When the runner sent the figures above (its usage frame, every\
             \ 5 s); null when it sent none since qits-system started. Figures of an\
             \ offline target are its last"
-          type: string
     TargetUsageBytes:
       type: object
+      required: [usedBytes, totalBytes]
       properties:
         usedBytes:
-          type: integer
+          type: [integer, "null"]
           format: int64
           description: Bytes in use; null when unknown
         totalBytes:
-          type: integer
+          type: [integer, "null"]
           format: int64
           description: Bytes in all; null when unknown
     TargetUsageCpu:
       type: object
+      required: [busyPercent, cores]
       properties:
         busyPercent:
-          type: number
+          type: [number, "null"]
           format: double
           description: "The share of the node's CPU time that was busy since the sample\
             \ before, 0 to 100; null when unknown"
         cores:
-          type: integer
+          type: [integer, "null"]
           format: int32
           description: The node's online CPUs; null when unknown
     TargetUsageLeases:
       type: object
+      required: [running, queued]
       properties:
         running:
           type: integer
@@ -2497,15 +2581,16 @@ components:
       type: object
       properties:
         dryRun:
-          type: boolean
+          type: [boolean, "null"]
           description: "A dry run, the default, reports what would go and removes nothing.\
             \ false (--no-dry-run) removes"
         minAge:
-          type: string
+          type: [string, "null"]
           description: "An ISO-8601 duration (PT1H): a volume younger than it is\
             \ kept TOO_YOUNG. Absent, null or blank is the runner's default"
     TargetsUsage:
       type: object
+      required: [targets, unplacedQueued]
       properties:
         targets:
           type: array
@@ -2519,28 +2604,29 @@ components:
             \ one nor bound to one by their work volume"
     TaskSummary:
       type: object
+      required: [id, name, slot, nodeId, nodeHostname, state, desiredState, error, image, updatedAt]
       properties:
         id:
-          type: string
+          type: [string, "null"]
         name:
-          type: string
+          type: [string, "null"]
         slot:
-          type: integer
+          type: [integer, "null"]
           format: int32
         nodeId:
-          type: string
+          type: [string, "null"]
         nodeHostname:
-          type: string
+          type: [string, "null"]
         state:
-          type: string
+          type: [string, "null"]
         desiredState:
-          type: string
+          type: [string, "null"]
         error:
-          type: string
+          type: [string, "null"]
         image:
-          type: string
+          type: [string, "null"]
         updatedAt:
-          type: string
+          type: [string, "null"]
     TerminalKind:
       type: string
       enum:
@@ -2548,6 +2634,7 @@ components:
       - EXEC
     TerminalRequest:
       type: object
+      required: [kind]
       properties:
         kind:
           type: string
@@ -2557,15 +2644,18 @@ components:
           type: string
     TerminalView:
       type: object
+      required: [id, kind, container, shell, createdAt, createdBy, attachedClients, socketPath]
       properties:
         id:
           type: string
         kind:
           $ref: "#/components/schemas/TerminalKind"
         container:
-          $ref: "#/components/schemas/Container"
+          oneOf:
+          - $ref: "#/components/schemas/Container"
+          - type: "null"
         shell:
-          type: string
+          type: [string, "null"]
         createdAt:
           $ref: "#/components/schemas/Instant"
         createdBy:
@@ -2581,17 +2671,18 @@ components:
       pattern: "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
     VolumeSummary:
       type: object
+      required: [name, driver, scope, mountpoint, createdAt, labels, unused]
       properties:
         name:
-          type: string
+          type: [string, "null"]
         driver:
-          type: string
+          type: [string, "null"]
         scope:
-          type: string
+          type: [string, "null"]
         mountpoint:
-          type: string
+          type: [string, "null"]
         createdAt:
-          type: string
+          type: [string, "null"]
         labels:
           type: object
           additionalProperties:
@@ -2600,6 +2691,7 @@ components:
           type: boolean
     WarmImage:
       type: object
+      required: [slotType, packageName, version, image, updatedAt]
       properties:
         slotType:
           $ref: "#/components/schemas/SlotType"
@@ -2615,9 +2707,10 @@ components:
         updatedAt:
           $ref: "#/components/schemas/Instant"
           description: When the newest release moved it here
-          type: string
     WorkVolume:
       type: object
+      required: [ownerApp, workKey, targetId, targetName, volumeName, purgeRequestedAt, lostAt,
+        lostDetail]
       properties:
         ownerApp:
           type: string
@@ -2626,19 +2719,20 @@ components:
         targetId:
           $ref: "#/components/schemas/UUID"
         targetName:
-          type: string
+          type: [string, "null"]
           description: The name of the target it is on
         volumeName:
           type: string
         purgeRequestedAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
         lostAt:
-          $ref: "#/components/schemas/Instant"
+          type: [string, "null"]
+          format: date-time
           description: "When the volume was lost with its target, offline past the\
             \ grace (qits-3962); purge it and hold it again"
-          type: string
         lostDetail:
-          type: string
+          type: [string, "null"]
           description: "Why it was lost: the target and since when it is offline"
   securitySchemes:
     SecurityScheme:
@@ -2691,6 +2785,11 @@ paths:
         in: query
         schema:
           type: string
+      - name: ownerApp
+        description: Only the leases of this service. A service sees its own whatever it asks for.
+        in: query
+        schema:
+          type: string
       responses:
         "200":
           description: The leases the filter names
@@ -2702,12 +2801,28 @@ paths:
                   $ref: "#/components/schemas/Lease"
         "400":
           description: An unknown state or slotType
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: No target of that name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Controller
       security:
@@ -2743,8 +2858,16 @@ paths:
             \ because its container would see every project's session files (qits-4739).\
             \ A spec.project that is no project id, or on a RELEASE or IMAGE_BUILD lease.\
             \ Also a holder on any type but ADHOC, and an ADHOC lease without one"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "REPOSITORY_NOT_IN_PROJECT: the repository is not of the lease's own project"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "LEASE_EXISTS: a live lease for this ownerRef; WORK_VOLUME_LOST:\
             \ the work's volume was lost with its offline target (qits-3962), so purge\
@@ -2756,8 +2879,22 @@ paths:
             \ as not true (qits-4171); PROJECT_SESSIONS_UNSUPPORTED: a spec.project, and\
             \ the runner of the target its work volume or pin names does not report projectSessions\
             \ (qits-4739)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "It is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Controller
       security:
@@ -2806,10 +2943,22 @@ paths:
                 $ref: "#/components/schemas/Lease"
         "404":
           description: "NO_SUCH_LEASE: no such lease, or not the caller's"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Controller
       security:
@@ -2878,12 +3027,28 @@ paths:
                 $ref: "#/components/schemas/Lease"
         "400":
           description: A reason longer than 500 characters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "NOT_YOUR_LEASE: a qits:system caller's end of another's lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "NO_SUCH_LEASE: no such lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Controller
       security:
@@ -2926,10 +3091,22 @@ paths:
           description: "Neither or both of argv and script, a bad environment key\
             \ or value, a relative workdir, a workKey that is not rel-…, or a key\
             \ that is not a short token"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "NOT_YOUR_LEASE: a qits:system caller's command in another's lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "NO_SUCH_LEASE: no such lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "NOT_A_RELEASE_LEASE; LEASE_NOT_RUNNING; LEASE_IS_ADHOC: its holder's\
             \ machine runs it, not a target (qits-4754); EXEC_LIMIT: 4 run\
@@ -2937,13 +3114,29 @@ paths:
             \ preparer, one for the same request runs; EXEC_REFUSED: the runner refused\
             \ it; TARGET_UNAVAILABLE: the runner is not connected; RELEASE_ISOLATION_UNSUPPORTED:\
             \ secretFiles, and the lease's runner does not report releaseIsolation"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "502":
           description: "DOCKER_FAILED: the runner could not start it"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "504":
           description: "DOCKER_TIMEOUT: the runner did not answer; the command may\
             \ run, read the list"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Exec Controller
       security:
@@ -2980,15 +3173,41 @@ paths:
                   $ref: "#/components/schemas/LeaseExec"
         "400":
           description: A key that is not a short token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "NO_SUCH_LEASE: no such lease, or not the caller's"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "LEASE_IS_ADHOC: its holder's\
             \ machine runs it, not a target (qits-4754)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "The runner did not answer in time"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Exec Controller
       security:
@@ -3022,13 +3241,35 @@ paths:
                 $ref: "#/components/schemas/LeaseExec"
         "404":
           description: "NO_SUCH_EXEC, or NO_SUCH_LEASE: no such lease of the caller's"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "LEASE_IS_ADHOC: its holder's\
             \ machine runs it, not a target (qits-4754)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "The runner did not answer in time"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Exec Controller
       security:
@@ -3063,17 +3304,41 @@ paths:
                 $ref: "#/components/schemas/LeaseExec"
         "403":
           description: "NOT_YOUR_LEASE: a qits:system caller's cancel in another's lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "NO_SUCH_EXEC, or NO_SUCH_LEASE: no such lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "TARGET_UNAVAILABLE; LEASE_IS_ADHOC: its holder's\
             \ machine runs it, not a target (qits-4754)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "502":
           description: DOCKER_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "504":
           description: DOCKER_TIMEOUT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Exec Controller
       security:
@@ -3112,9 +3377,17 @@ paths:
                 $ref: "#/components/schemas/LeaseExecLogPage"
         "400":
           description: cursor is not a byte offset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "NO_SUCH_EXEC: no such command in the lease, or no such lease\
             \ of the caller's. Never for a command the lease ran, ended or not"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "LEASE_NOT_RUNNING: the log went with the container; LEASE_IS_ADHOC: its holder's\
             \ machine runs it, not a target (qits-4754); EXEC_LOG_WITHHELD:\
@@ -3122,14 +3395,34 @@ paths:
             \ it cannot be redacted; EXEC_LOG_GONE: its runner holds no log for it,\
             \ its container was recreated; TARGET_UNAVAILABLE: the runner is not connected,\
             \ or does not hold the lease running now"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "502":
           description: DOCKER_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "504":
           description: DOCKER_TIMEOUT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "NOT_YOUR_LEASE: a qits:system caller reads only its own lease's"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Exec Controller
       security:
@@ -3172,24 +3465,52 @@ paths:
         "400":
           description: "`after` is not an RFC 3339 instant, `cursor` is not a page's\
             \ cursor, or both are given"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "DOCKER_REFUSED: the runner refused the page (a runner before\
             \ qits-3372)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "NO_SUCH_LEASE: no such lease, or not the caller's; STEP_NOT_STARTED:\
             \ the lease is QUEUED, on no target, or GRANTED with no container yet\
             \ (ask again later); STEP_LOG_GONE: the lease is past running and its\
             \ container is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "NOT_A_RELEASE_LEASE: the lease is not RELEASE; LEASE_IS_ADHOC: its holder's\
             \ machine runs it, not a target (qits-4754); TARGET_UNAVAILABLE:\
             \ its target's runner is not connected"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "502":
           description: "DOCKER_FAILED: docker on the target failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "504":
           description: "DOCKER_TIMEOUT: the runner did not answer"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Log Page Controller
       security:
@@ -3202,6 +3523,7 @@ paths:
     get:
       summary: "A lease's own log: docker logs of its container on its target"
       operationId: leaseLogs
+      x-qits-raw: "plain text"
       parameters:
       - name: id
         in: path
@@ -3226,13 +3548,47 @@ paths:
               schema: {}
         "404":
           description: "No such lease, it is on no target, or its container is gone"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "TARGET_UNAVAILABLE: its target is not connected; LEASE_IS_ADHOC: its holder's\
             \ machine runs it, not a target (qits-4754)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "502":
+          description: "The runner or a peer failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "The runner did not answer in time"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Logs Controller
       security:
@@ -3271,16 +3627,36 @@ paths:
                 $ref: "#/components/schemas/Lease"
         "400":
           description: memoryMb is missing or negative
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "NOT_YOUR_LEASE: only the owner's, for an operator too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "NO_SUCH_LEASE: no such lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "NOT_A_RELEASE_LEASE; RELEASE_MEMORY_NEVER_FITS: a growth larger\
             \ than its target's whole release memory, which never runs there; LEASE_NOT_RUNNING:\
             \ the lease is past running"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Controller
       security:
@@ -3317,14 +3693,34 @@ paths:
                 $ref: "#/components/schemas/Lease"
         "400":
           description: priority is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "NOT_YOUR_LEASE: only the owner's, for an operator too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "No such lease, or it is past running: nothing to re-rank"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: NOT_A_RELEASE_LEASE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Controller
       security:
@@ -3356,15 +3752,37 @@ paths:
         "403":
           description: "NOT_YOUR_LEASE: a qits:system caller's refresh of another's\
             \ lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "NO_SUCH_LEASE: no such lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "LEASE_NOT_RUNNING: the lease is not RUNNING; LEASE_IS_ADHOC: its holder's\
             \ machine runs it, not a target (qits-4754); PROJECT_SESSIONS_UNSUPPORTED: its\
             \ spec names a project, and its target's runner no longer reports projectSessions\
             \ (qits-4739)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Controller
       security:
@@ -3402,20 +3820,44 @@ paths:
                 $ref: "#/components/schemas/ClaimedLease"
         "400":
           description: No claimant or no host
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "NOT_YOUR_LEASE: the caller is not the lease's holder with\
             \ their own sign-in token"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "NO_SUCH_LEASE: no such lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "LEASE_CLAIMED: another installation claimed it; LEASE_ENDING:\
             \ its end was asked for, so stop the container and report ENDED; LEASE_NOT_RUNNING:\
             \ its container EXITED or FAILED and is not started again; NOT_AN_ADHOC_LEASE:\
             \ a target runs it"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "410":
           description: "LEASE_ENDED: it is over; ask for a new lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Controller
       security:
@@ -3457,19 +3899,43 @@ paths:
                 $ref: "#/components/schemas/Lease"
         "400":
           description: "No claimant, an unknown state, or an exitCode out of range"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "NOT_YOUR_LEASE: the caller is not the lease's holder with\
             \ their own sign-in token"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "NO_SUCH_LEASE: no such lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "LEASE_NOT_CLAIMED: claim it first; LEASE_CLAIMED: another installation\
             \ claimed it; NOT_AN_ADHOC_LEASE: a target runs it"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "410":
           description: "LEASE_ENDED: it is over, by its owner, an operator or the grace\
             \ time; stop the container"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Controller
       security:
@@ -3508,18 +3974,38 @@ paths:
             \ null, also when the lease has none yet (qits-4739);\
             \ a spec.project that is no project id, or on a RELEASE or IMAGE_BUILD lease;\
             \ on an ADHOC lease also an unknown key or an image outside this platform's registry"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "NOT_YOUR_LEASE: only the owner's, for an operator too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "NO_SUCH_LEASE: no such lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "LEASE_ENDING: it is ending or ended; LEASE_CLAIMED: an ADHOC lease\
             \ whose holder claimed it (qits-4754); LEASE_IS_PREPARER; RELEASE_ISOLATION_UNSUPPORTED:\
             \ a mountPolicy on a lease whose target's runner does not report releaseIsolation;\
             \ PROJECT_SESSIONS_UNSUPPORTED: a spec.project on a lease whose target's runner\
             \ does not report projectSessions (qits-4739)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Controller
       security:
@@ -3573,10 +4059,28 @@ paths:
                   $ref: "#/components/schemas/ContainerSummary"
         "409":
           description: "NODE_REMOTE: not the node qits-system runs on"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Node Controller
       security:
@@ -3610,12 +4114,40 @@ paths:
                 $ref: "#/components/schemas/ContainerDetail"
         "404":
           description: no such container
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "NODE_REMOTE: not the node qits-system runs on"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Node Controller
       security:
@@ -3674,6 +4206,10 @@ paths:
       responses:
         "400":
           description: A tail that is not a positive number, or a malformed container name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "200":
           description: OK
           content:
@@ -3682,12 +4218,34 @@ paths:
                 $ref: "#/components/schemas/LogChunk"
         "404":
           description: no such container
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "NODE_REMOTE: not the node qits-system runs on"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Node Controller
       security:
@@ -3733,10 +4291,28 @@ paths:
                   $ref: "#/components/schemas/ImageSummary"
         "409":
           description: "NODE_REMOTE: not the node this service runs on"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Node Controller
       security:
@@ -3782,10 +4358,28 @@ paths:
                   $ref: "#/components/schemas/NetworkSummary"
         "409":
           description: "NODE_REMOTE: not the node this service runs on"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Node Controller
       security:
@@ -3831,10 +4425,28 @@ paths:
                   $ref: "#/components/schemas/VolumeSummary"
         "409":
           description: "NODE_REMOTE: not the node this service runs on"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Node Controller
       security:
@@ -3857,8 +4469,22 @@ paths:
                 $ref: "#/components/schemas/Overview"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Overview Controller
       security:
@@ -3888,10 +4514,28 @@ paths:
                 $ref: "#/components/schemas/ReleasePreparer"
         "400":
           description: A spec a RELEASE lease cannot have
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "PREPARER_NOT_OWNED: another owns it; for an operator too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "It is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Release Preparer Controller
       security:
@@ -3912,8 +4556,16 @@ paths:
                 $ref: "#/components/schemas/ReleasePreparer"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Release Preparer Controller
       security:
@@ -3936,8 +4588,28 @@ paths:
                 $ref: "#/components/schemas/ReleasePreparer"
         "403":
           description: "PREPARER_NOT_OWNED: a qits:system caller's delete of another's"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "It is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Release Preparer Controller
       security:
@@ -3971,8 +4643,22 @@ paths:
                   $ref: "#/components/schemas/ConfigSummary"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Swarm Controller
       security:
@@ -4017,10 +4703,34 @@ paths:
                 $ref: "#/components/schemas/ConfigDetail"
         "404":
           description: No such config
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Swarm Controller
       security:
@@ -4058,8 +4768,22 @@ paths:
                   $ref: "#/components/schemas/NodeSummary"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Swarm Controller
       security:
@@ -4105,10 +4829,34 @@ paths:
                 $ref: "#/components/schemas/NodeDetail"
         "404":
           description: No such node
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Swarm Controller
       security:
@@ -4154,10 +4902,34 @@ paths:
                   $ref: "#/components/schemas/TaskSummary"
         "404":
           description: No such node
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Swarm Controller
       security:
@@ -4193,8 +4965,22 @@ paths:
                   $ref: "#/components/schemas/SecretSummary"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Swarm Controller
       security:
@@ -4235,8 +5021,22 @@ paths:
                   $ref: "#/components/schemas/ServiceSummary"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Swarm Controller
       security:
@@ -4285,10 +5085,34 @@ paths:
                 $ref: "#/components/schemas/ServiceDetail"
         "404":
           description: No such service
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Swarm Controller
       security:
@@ -4316,8 +5140,22 @@ paths:
                 $ref: "#/components/schemas/RunnerImagePins"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -4360,8 +5198,22 @@ paths:
                   $ref: "#/components/schemas/Target"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -4391,19 +5243,43 @@ paths:
         "400":
           description: "A malformed name, description or reservation, or slots outside\
             \ 0..1024 or below the reservations' sum"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: TARGET_NAME_TAKEN
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "502":
           description: qits-idp refused the registration token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "503":
           description: "Commissioning is off, RUNNER_PLANE_UNCONFIGURED, or no runner\
             \ version is pinned; or ONBOARDING_UNAVAILABLE (error onboarding-unavailable):\
             \ qits-onboarding could not mint the line's token, the target stays declared\
             \ and a rotation gives a line"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -4433,10 +5309,22 @@ paths:
                 $ref: "#/components/schemas/TargetCapacity"
         "400":
           description: "No slotType, an unknown one, or ADHOC, which no target runs"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -4450,6 +5338,7 @@ paths:
     get:
       summary: The generic install script the install line pipes to sh
       operationId: getTargetInstallScript
+      x-qits-raw: "plain text"
       responses:
         "200":
           description: "A POSIX sh script, carrying no secret. Fetched with a target's\
@@ -4461,10 +5350,28 @@ paths:
                 type: string
         "503":
           description: "RUNNER_PLANE_UNCONFIGURED, no runner version pinned, or unrenderable"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -4512,8 +5419,16 @@ paths:
                 $ref: "#/components/schemas/TargetsUsage"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -4539,8 +5454,16 @@ paths:
                   $ref: "#/components/schemas/WarmImage"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -4656,24 +5579,52 @@ paths:
             \ reported memory can never hold the maximum or the reservations, and\
             \ the message names the limit; RELEASE_MEMORY_EXCEEDS_MEMORY: the release\
             \ memory is above the target's memory less its node memory reserve"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "TARGET_NAME_TAKEN: another target has the new name; RESERVATIONS_EXCEED_TOTAL: their sum is above the target's\
             \ effective slots total as the patch leaves it; MAXIMUM_BELOW_RESERVATION:\
             \ a type's maximum is below its reservation; RELEASE_NEEDS_MIRRORS: the\
             \ patch turns the git or artifacts node mirror off while the target offers\
             \ release memory"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "502":
           description: "IDP_REFUSED: qits-idp did not commission the node mirror's\
             \ client"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "503":
           description: "COMMISSIONING_OFF: gitMirror, artifactsMirror or imageMirror\
             \ turned on, and this service commissions nothing"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -4739,10 +5690,28 @@ paths:
                 $ref: "#/components/schemas/Target"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -4778,12 +5747,28 @@ paths:
           description: Gone
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "TARGET_BUSY: it holds a lease that has not ended"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -4837,10 +5822,22 @@ paths:
                   $ref: "#/components/schemas/TargetAuditRow"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Docker Controller
       security:
@@ -4882,13 +5879,47 @@ paths:
           content:
             application/json:
               schema:
+                # docker's own rows, their secrets masked.
+                x-qits-raw: true
                 type: array
                 items:
                   $ref: "#/components/schemas/DockerContainerRow"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "It is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "It cannot be done now"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "502":
+          description: "The runner or a peer failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "The runner did not answer in time"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Docker Controller
       security:
@@ -4941,8 +5972,40 @@ paths:
                 $ref: "#/components/schemas/DockerDone"
         "403":
           description: "DOCKER_REFUSED: the runner's own container; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "It is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "It cannot be done now"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "502":
+          description: "The runner or a peer failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "The runner did not answer in time"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Docker Controller
       security:
@@ -4994,10 +6057,40 @@ paths:
                 additionalProperties: true
         "404":
           description: "No such target, or no such container of its runner"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "It cannot be done now"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "502":
+          description: "The runner or a peer failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "The runner did not answer in time"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Docker Controller
       security:
@@ -5036,10 +6129,46 @@ paths:
                 $ref: "#/components/schemas/DockerExecResult"
         "400":
           description: No argv
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "It is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "It cannot be done now"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "502":
+          description: "The runner or a peer failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "The runner did not answer in time"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Docker Controller
       security:
@@ -5051,6 +6180,7 @@ paths:
     get:
       summary: docker logs of one of the runner's containers
       operationId: targetContainerLogs
+      x-qits-raw: "plain text"
       parameters:
       - name: id
         description: The target's name.
@@ -5081,8 +6211,46 @@ paths:
               schema: {}
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "It is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "It cannot be done now"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "502":
+          description: "The runner or a peer failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "The runner did not answer in time"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Docker Controller
       security:
@@ -5135,8 +6303,40 @@ paths:
                 $ref: "#/components/schemas/DockerDone"
         "403":
           description: "DOCKER_REFUSED: the runner's own container; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "It is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "It cannot be done now"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "502":
+          description: "The runner or a peer failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "The runner did not answer in time"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Docker Controller
       security:
@@ -5192,20 +6392,48 @@ paths:
           content:
             application/json:
               schema:
+                # docker's own rows, their secrets masked.
+                x-qits-raw: true
                 $ref: "#/components/schemas/DockerDiskUsage"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "502":
           description: "DOCKER_FAILED: docker failed or timed out on the runner (120\
             \ s). After a timeout the runner answers this at once, without asking docker,\
             \ for its backoff window (1 h by default; \"backing off since <time>\",\
             \ qits-4367)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "504":
           description: "DOCKER_TIMEOUT: no answer within 135 s"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "It cannot be done now"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Docker Controller
       security:
@@ -5218,6 +6446,7 @@ paths:
     post:
       summary: "Prune the target's build cache (host cleanup, qits-4262)"
       operationId: gcTargetBuildCache
+      x-qits-raw: "the runner's report goes out as it sent it"
       x-qits-action:
         version: 1
         command: targets docker gc build-cache
@@ -5265,21 +6494,49 @@ paths:
                 $ref: "#/components/schemas/TargetBuildCacheGcReport"
         "400":
           description: "A negative keepStorageBytes or builderKeepStorageBytes, or a malformed body"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "TARGET_OFFLINE: the target's runner is not connected; RUNNER_TOO_OLD:\
             \ the runner refused the op (the runner on <target> is too old for host\
             \ cleanup)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "502":
           description: "DOCKER_FAILED: the runner answered FAILED, its detail as the\
             \ message, or no JSON report"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "504":
           description: "DOCKER_TIMEOUT: no answer within 615 s"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Docker Controller
       security:
@@ -5292,6 +6549,7 @@ paths:
     post:
       summary: "Remove the target's unused images within its host cleanup scope (qits-4262)"
       operationId: gcTargetImages
+      x-qits-raw: "the runner's report goes out as it sent it"
       x-qits-action:
         version: 1
         command: targets docker gc images
@@ -5342,21 +6600,49 @@ paths:
                 $ref: "#/components/schemas/TargetImageGcReport"
         "400":
           description: "A minAge that is not an ISO-8601 duration of at least zero, or a malformed body"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "TARGET_OFFLINE: the target's runner is not connected; RUNNER_TOO_OLD:\
             \ the runner refused the op (the runner on <target> is too old for host\
             \ cleanup)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "502":
           description: "DOCKER_FAILED: the runner answered FAILED, its detail as the\
             \ message, or no JSON report"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "504":
           description: "DOCKER_TIMEOUT: no answer within 615 s"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Docker Controller
       security:
@@ -5369,6 +6655,7 @@ paths:
     post:
       summary: "Remove the target's anonymous unused volumes within its host cleanup scope (qits-4262)"
       operationId: gcTargetVolumes
+      x-qits-raw: "the runner's report goes out as it sent it"
       x-qits-action:
         version: 1
         command: targets docker gc volumes
@@ -5414,21 +6701,49 @@ paths:
                 $ref: "#/components/schemas/TargetVolumeGcReport"
         "400":
           description: "A minAge that is not an ISO-8601 duration of at least zero, or a malformed body"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "TARGET_OFFLINE: the target's runner is not connected; RUNNER_TOO_OLD:\
             \ the runner refused the op (the runner on <target> is too old for host\
             \ cleanup)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "502":
           description: "DOCKER_FAILED: the runner answered FAILED, its detail as the\
             \ message, or no JSON report"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "504":
           description: "DOCKER_TIMEOUT: no answer within 615 s"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Docker Controller
       security:
@@ -5459,12 +6774,40 @@ paths:
                 $ref: "#/components/schemas/JsonNode"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "504":
           description: "DOCKER_TIMEOUT: no answer within 135 s"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "It cannot be done now"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "502":
+          description: "The runner or a peer failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Docker Controller
       security:
@@ -5492,8 +6835,40 @@ paths:
                 $ref: "#/components/schemas/JsonNode"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "It is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "It cannot be done now"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "502":
+          description: "The runner or a peer failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "The runner did not answer in time"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Docker Controller
       security:
@@ -5548,10 +6923,40 @@ paths:
                 additionalProperties: true
         "404":
           description: "No such target, or no such volume of its runner"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "It cannot be done now"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "502":
+          description: "The runner or a peer failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "The runner did not answer in time"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Docker Controller
       security:
@@ -5590,10 +6995,28 @@ paths:
                 $ref: "#/components/schemas/Target"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -5615,18 +7038,28 @@ paths:
           type: string
       responses:
         "200":
-          description: "{at, ok, detail, requestId, checks[]}"
+          description: "{at, ok, detail, requestId, checks[]}; only ok, detail and an empty checks while no health check has settled"
           content:
             application/json:
               schema: {}
-        "204":
-          description: No health check has settled yet
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -5669,12 +7102,28 @@ paths:
                 $ref: "#/components/schemas/TargetHealthCheckRequested"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "TARGET_UNAVAILABLE: the target is not connected"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -5710,12 +7159,28 @@ paths:
           description: Sent
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "TARGET_UNAVAILABLE: the target is not connected"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -5782,12 +7247,28 @@ paths:
         "400":
           description: "A malformed startsAt or until, an until not after the start\
             \ and now, a leases other than DRAIN or END, or a reason over 1024 characters"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Maintenance Controller
       security:
@@ -5833,10 +7314,28 @@ paths:
                 $ref: "#/components/schemas/Target"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Maintenance Controller
       security:
@@ -5880,10 +7379,22 @@ paths:
                   $ref: "#/components/schemas/TargetMaintenanceSchedule"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Maintenance Controller
       security:
@@ -5945,12 +7456,28 @@ paths:
           description: "An unknown day, a start or end that is not HH:mm, an unknown\
             \ zone, a reason over 1024 characters, or a target that holds 32 schedules\
             \ already"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Maintenance Controller
       security:
@@ -5996,10 +7523,28 @@ paths:
           description: Removed
         "404":
           description: "No such target, or no such schedule on it"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Maintenance Controller
       security:
@@ -6065,12 +7610,28 @@ paths:
         "400":
           description: "UNKNOWN_MIRROR: the body names no option there is a reset\
             \ of (git, artifacts, images)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -6105,19 +7666,47 @@ paths:
                 $ref: "#/components/schemas/TargetRegistered"
         "400":
           description: Capabilities that are not a JSON object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: The token is not this target's; for every other role too
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "ALREADY_REGISTERED: registered, and its token spent; rotate\
             \ it to register again"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "502":
           description: qits-idp refused the runner's client
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "503":
           description: "Commissioning is off, or RUNNER_PLANE_UNCONFIGURED"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -6156,12 +7745,28 @@ paths:
                 $ref: "#/components/schemas/TargetRegistrationCheck"
         "403":
           description: "subject differs, or no token is live"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "400":
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -6202,21 +7807,49 @@ paths:
           description: "slots outside 0..1024 or below the target's reservations'\
             \ sum, or SLOTS_EXCEED_MEMORY: the target's memory can never hold its\
             \ slot settings with them"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "RESERVATIONS_EXCEED_TOTAL: the reservations' sum is above\
             \ the effective total the slots result in"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "502":
           description: qits-idp refused the registration token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "503":
           description: "Commissioning is off, or RUNNER_PLANE_UNCONFIGURED; or ONBOARDING_UNAVAILABLE\
             \ (error onboarding-unavailable): qits-onboarding could not revoke the previous\
             \ line's token or mint the new one, and the target keeps its registration token"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -6274,18 +7907,42 @@ paths:
           description: "No runnerImage, or one that is not a tag of the Go runner's\
             \ <registry>/qits/qits-system-runner-go repository (the archived Java runner's\
             \ <registry>/qits/qits-system-runner is refused too, qits-4294)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "422":
           description: "RUNNER_IMAGE_NOT_IN_REGISTRY: qits-artifacts holds no such tag\
             \ of the image (qits-4786). Nothing is stored and no runner is told"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "503":
           description: "REGISTRY_UNAVAILABLE: qits-artifacts could not be asked whether\
             \ it holds the tag. Nothing is stored and no runner is told"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -6332,10 +7989,28 @@ paths:
                 $ref: "#/components/schemas/Target"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -6374,18 +8049,38 @@ paths:
                 $ref: "#/components/schemas/TargetSignIn"
         "400":
           description: A harness other than claude or kimi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "TARGET_UNAVAILABLE: the target is not connected; SIGN_IN_RUNNING:\
             \ a sign-in for that harness has not settled, and the message names it; NO_WORKSPACE_IMAGE:\
             \ no workspace image was released yet, and a sign-in runs in it; RUNNER_CANNOT_RENEW:\
             \ renew was asked and the target's runner cannot, so its runner must be upgraded\
             \ first, and nothing was started"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -6418,10 +8113,22 @@ paths:
                 $ref: "#/components/schemas/TargetSignIn"
         "404":
           description: "No such target, or SIGN_IN_NOT_FOUND"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -6453,10 +8160,22 @@ paths:
                 $ref: "#/components/schemas/TargetSignIn"
         "404":
           description: "No such target, or SIGN_IN_NOT_FOUND"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -6496,15 +8215,35 @@ paths:
                 $ref: "#/components/schemas/TargetSignIn"
         "400":
           description: A blank code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "No such target, or SIGN_IN_NOT_FOUND"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "SIGN_IN_NOT_AWAITING_CODE: the sign-in is not AWAITING_CODE;\
             \ TARGET_UNAVAILABLE: its runner is gone"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -6568,10 +8307,28 @@ paths:
                 $ref: "#/components/schemas/Target"
         "404":
           description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Target Controller
       security:
@@ -6604,15 +8361,41 @@ paths:
                 $ref: "#/components/schemas/TerminalView"
         "400":
           description: Not one of the two request shapes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "EXEC: no such container"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "EXEC: the container is not running; or the terminal limit\
             \ is reached"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "A service this one needs is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Terminal Controller
       security:
@@ -6635,8 +8418,16 @@ paths:
                   $ref: "#/components/schemas/TerminalView"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Terminal Controller
       security:
@@ -6650,6 +8441,7 @@ paths:
     get:
       summary: Get
       operationId: getTerminal
+      x-qits-raw: "the same route is the terminal's web socket"
       parameters:
       - name: id
         in: path
@@ -6665,10 +8457,22 @@ paths:
                 $ref: "#/components/schemas/TerminalView"
         "404":
           description: No such terminal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed. The WebSocket of this path refuses qits:system and qits:agent"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Terminal Controller
       security:
@@ -6692,10 +8496,22 @@ paths:
           description: Ended
         "404":
           description: No such terminal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Terminal Controller
       security:
@@ -6745,10 +8561,22 @@ paths:
                   $ref: "#/components/schemas/WorkVolume"
         "404":
           description: No target of that name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Work Volume Controller
       security:
@@ -6818,13 +8646,35 @@ paths:
           description: The volume was lost with its target (qits-3962), so it is gone at once
         "404":
           description: "NO_SUCH_WORK_VOLUME: that owner has no such work volume"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "WORK_VOLUME_IN_USE: a lease of that work is GRANTED, RUNNING,\
             \ EXITED, FAILED or ENDING; a QUEUED one does not hold it"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Work Volume Controller
       security:
@@ -6854,13 +8704,35 @@ paths:
           description: The volume was lost with its target (qits-3962), so it is gone at once
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "404":
           description: "NO_SUCH_WORK_VOLUME: the caller has no such work volume"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "WORK_VOLUME_IN_USE: a lease of that work is GRANTED, RUNNING,\
             \ EXITED, FAILED or ENDING; a QUEUED one does not hold it"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Work Volume Controller
       security:
@@ -6923,8 +8795,16 @@ paths:
         "400":
           description: "A malformed work key, or NOT_A_RELEASE_WORK_KEY: it does not\
             \ start with rel- (qits-3408); a targetId that is not a UUID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "403":
           description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "409":
           description: "WORK_VOLUME_PURGING: the volume is being purged; WORK_VOLUME_LOST:\
             \ it was lost with its offline target (qits-3962), so purge it and hold\
@@ -6938,8 +8818,22 @@ paths:
             \ RELEASE_TARGETS_BUSY as well while no connected release target reports\
             \ the required capabilities: \"Waits for a target with kvm (connected:\
             \ <name>=no, ...)\""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "It is not there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Work Volume Controller
       security:

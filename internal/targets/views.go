@@ -6,186 +6,69 @@ import (
 	"strings"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/runner"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
 
 // Wire view structs matching TargetViews.java and TargetUsageViews.java verbatim.
 
-type SlotCounts struct {
-	Workspace *int `json:"workspace"`
-	Desk      *int `json:"desk"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	SlotCounts                    = apigen.SlotCounts
+	TargetLoginView               = apigen.TargetLogin
+	TargetMemoryView              = apigen.TargetMemory
+	TargetSlotsView               = apigen.TargetSlots
+	TargetMirrorResetView         = apigen.TargetMirrorReset
+	TargetReleaseMemoryView       = apigen.TargetReleaseMemory
+	TargetUnstartedLeaseView      = apigen.TargetUnstartedLease
+	TargetView                    = apigen.Target
+	TargetMaintenanceView         = apigen.TargetMaintenance
+	TargetMaintenanceWindowView   = apigen.TargetMaintenanceWindow
+	TargetMaintenanceScheduleView = apigen.TargetMaintenanceSchedule
+	TargetRegistrationView        = apigen.TargetRegistration
+	TargetRegisteredView          = apigen.TargetRegistered
+	HealthCheckRequestedView      = apigen.TargetHealthCheckRequested
+	RegistrationCheckView         = apigen.TargetRegistrationCheck
+	LeaseView                     = apigen.Lease
+	LeaseExecView                 = apigen.LeaseExec
+	LeaseExecLogPageView          = apigen.LeaseExecLogPage
+	ReleasePreparerView           = apigen.ReleasePreparer
+	WorkVolumeView                = apigen.WorkVolume
+	WarmImageView                 = apigen.WarmImage
+	CapacityView                  = apigen.TargetCapacity
+	TargetCapacityView            = apigen.TargetCapacityEntry
+	TargetAuditView               = apigen.TargetAuditRow
+	TargetsUsageView              = apigen.TargetsUsage
+	TargetUsageView               = apigen.TargetUsage
+	TargetUsageCPUView            = apigen.TargetUsageCpu
+	TargetUsageBytesView          = apigen.TargetUsageBytes
+	TargetUsageLeasesView         = apigen.TargetUsageLeases
+	LeaseLogPageView              = apigen.LeaseLogPage
+)
 
 func slotCountsOf(m map[SlotType]int) SlotCounts {
-	ws, dk := m[SlotWorkspace], m[SlotDesk]
+	ws, dk := int32(m[SlotWorkspace]), int32(m[SlotDesk])
 	return SlotCounts{Workspace: &ws, Desk: &dk}
 }
 
 func slotCountsNullable(m map[SlotType]*int) SlotCounts {
 	return SlotCounts{
-		Workspace: m[SlotWorkspace],
-		Desk:      m[SlotDesk],
+		Workspace: int32Ptr(m[SlotWorkspace]),
+		Desk:      int32Ptr(m[SlotDesk]),
 	}
-}
-
-type TargetLoginView struct {
-	Claude    *string    `json:"claude"`
-	Kimi      *string    `json:"kimi"`
-	CheckedAt *time.Time `json:"checkedAt"`
-	// ReadAt is when a probe last answered for claude (qits-4834), null when none ever did.
-	ReadAt *time.Time `json:"readAt"`
-	// UnansweredSince is when the probes stopped answering, null while the last one answered.
-	UnansweredSince *time.Time `json:"unansweredSince"`
-}
-
-type TargetMemoryView struct {
-	NodeOomKills             *int64     `json:"nodeOomKills"`
-	KernelOomKills           *int64     `json:"kernelOomKills"`
-	MemoryMaxBytes           *int64     `json:"memoryMaxBytes"`
-	MemoryTotalBytes         *int64     `json:"memoryTotalBytes"`
-	BuilderMemoryBytes       *int64     `json:"builderMemoryBytes"`
-	BuilderConcurrentBuilds  *int32     `json:"builderConcurrentBuilds"`
-	MemoryAvailableBytes     *int64     `json:"memoryAvailableBytes"`
-	SwapTotalBytes           *int64     `json:"swapTotalBytes"`
-	SwapFreeBytes            *int64     `json:"swapFreeBytes"`
-	MemoryPressureFullAvg300 *float64   `json:"memoryPressureFullAvg300"`
-	NodeMemoryReserveBytes   int64      `json:"nodeMemoryReserveBytes"`
-	NodeMemoryReserveSource  string     `json:"nodeMemoryReserveSource"`
-	ReportedAt               *time.Time `json:"reportedAt"`
-}
-
-type TargetSlotsView struct {
-	Setting  *int32 `json:"setting"`
-	ByMemory *int32 `json:"byMemory"`
-	Reported *int32 `json:"reported"`
-	Source   string `json:"source"`
-}
-
-type TargetMirrorResetView struct {
-	Generation  int64      `json:"generation"`
-	RequestedAt *time.Time `json:"requestedAt"`
-}
-
-type TargetReleaseMemoryView struct {
-	Total          int `json:"total"`
-	Used           int `json:"used"`
-	Free           int `json:"free"`
-	RequestsAtOnce int `json:"requestsAtOnce"`
-	Provisioned    int `json:"provisioned"`
-	RequestsFree   int `json:"requestsFree"`
-	// Queued are the release leases that wait for release memory, on any target.
-	Queued int `json:"queued"`
-}
-
-type TargetUnstartedLeaseView struct {
-	LeaseID   string     `json:"leaseId"`
-	GrantedAt *time.Time `json:"grantedAt"`
-	SettledAt *time.Time `json:"settledAt"`
-}
-
-type TargetView struct {
-	ID                string                           `json:"id"`
-	Name              string                           `json:"name"`
-	Description       *string                          `json:"description"`
-	SlotsTotal        int32                            `json:"slotsTotal"`
-	Slots             TargetSlotsView                  `json:"slots"`
-	Reservations      SlotCounts                       `json:"reservations"`
-	Maximums          SlotCounts                       `json:"maximums"`
-	Used              SlotCounts                       `json:"used"`
-	Login             TargetLoginView                  `json:"login"`
-	CredentialVolume  *string                          `json:"credentialVolume"`
-	LoginCommand      *string                          `json:"loginCommand"`
-	KimiLoginCommand  *string                          `json:"kimiLoginCommand"`
-	Connected         bool                             `json:"connected"`
-	ConnectedSince    *time.Time                       `json:"connectedSince"`
-	ConnectionState   string                           `json:"connectionState"`
-	UpgradingFrom     *string                          `json:"upgradingFrom"`
-	UpgradingTo       *string                          `json:"upgradingTo"`
-	UpgradingSince    *time.Time                       `json:"upgradingSince"`
-	Quarantined       bool                             `json:"quarantined"`
-	QuarantineReason  *string                          `json:"quarantineReason"`
-	QuarantinedAt     *time.Time                       `json:"quarantinedAt"`
-	RunnerVersion     *string                          `json:"runnerVersion"`
-	RunnerImage       *string                          `json:"runnerImage"` // the target's own runner image (qits-4294); nil: it follows the service pin
-	RunnerPin         runner.Pin                       `json:"runnerPin"`   // what its runner is held to: RunnerImage's (TARGET) or the service pin (SERVICE)
-	Hostname          *string                          `json:"hostname"`
-	EngineID          *string                          `json:"engineId"`
-	Capabilities      map[string]any                   `json:"capabilities,omitempty"` // the runner's hello's (qits-4171); absent before one
-	Registered        bool                             `json:"registered"`
-	RegisteredAt      *time.Time                       `json:"registeredAt"`
-	LastSeenAt        *time.Time                       `json:"lastSeenAt"`
-	LastHealthCheckAt *time.Time                       `json:"lastHealthCheckAt"`
-	LastHealthCheckOk *bool                            `json:"lastHealthCheckOk"`
-	CreatedAt         time.Time                        `json:"createdAt"`
-	Memory            TargetMemoryView                 `json:"memory"`
-	GitMirror         bool                             `json:"gitMirror"`
-	ArtifactsMirror   bool                             `json:"artifactsMirror"`
-	ImageMirror       bool                             `json:"imageMirror"`
-	MirrorResets      map[string]TargetMirrorResetView `json:"mirrorResets"`
-	// HostCleanup is what the target's runner may clean on its node (qits-4262): OWN, the default,
-	// only dangling images and build cache; NODE also unused unpinned images and anonymous unused
-	// volumes. Set by PATCH hostCleanup, sent in every Estate.
-	HostCleanup    string                    `json:"hostCleanup"`
-	ReleaseMemory  *TargetReleaseMemoryView  `json:"releaseMemory"`
-	UnstartedLease *TargetUnstartedLeaseView `json:"unstartedLease"`
-	// Maintenance says whether a maintenance window holds the target now (qits-3705), asked of its
-	// windows at the time of the read. Always present.
-	Maintenance TargetMaintenanceView `json:"maintenance"`
-	// MaintenanceWindow is the ad hoc window as set, active or still to start; nil when it holds
-	// none (or its end has passed).
-	MaintenanceWindow *TargetMaintenanceWindowView `json:"maintenanceWindow"`
-	// MaintenanceSchedules are its recurring windows, oldest first; empty when none.
-	MaintenanceSchedules []TargetMaintenanceScheduleView `json:"maintenanceSchedules"`
-}
-
-// TargetMaintenanceView is what holds a target in maintenance now (qits-3705); Active false and
-// every other member null when nothing does.
-type TargetMaintenanceView struct {
-	Active     bool       `json:"active"`
-	Kind       *string    `json:"kind"`
-	Reason     *string    `json:"reason"`
-	StartedAt  *time.Time `json:"startedAt"`
-	Until      *time.Time `json:"until"`
-	StartedBy  *string    `json:"startedBy"`
-	Leases     *string    `json:"leases"`
-	ScheduleID *string    `json:"scheduleId"`
-}
-
-// TargetMaintenanceWindowView is a target's ad hoc maintenance window as set (qits-3705).
-type TargetMaintenanceWindowView struct {
-	StartsAt time.Time  `json:"startsAt"`
-	Until    *time.Time `json:"until"`
-	Reason   *string    `json:"reason"`
-	Leases   string     `json:"leases"`
-	SetBy    *string    `json:"setBy"`
-	SetAt    *time.Time `json:"setAt"`
-	Active   bool       `json:"active"`
-}
-
-// TargetMaintenanceScheduleView is one recurring maintenance window (qits-3705).
-type TargetMaintenanceScheduleView struct {
-	ID           string     `json:"id"`
-	Days         []string   `json:"days"`
-	Start        string     `json:"start"`
-	End          string     `json:"end"`
-	Zone         string     `json:"zone"`
-	Reason       *string    `json:"reason"`
-	CreatedBy    string     `json:"createdBy"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	NextStartsAt *time.Time `json:"nextStartsAt"`
 }
 
 // MaintenanceToView is status as a read shows it.
 func MaintenanceToView(status MaintenanceStatus) TargetMaintenanceView {
 	return TargetMaintenanceView{
 		Active:     status.Active,
-		Kind:       strOrNil(status.Kind),
+		Kind:       enumPtr(apigen.ParseTargetMaintenanceKind, strOrNil(status.Kind)),
 		Reason:     strOrNil(status.Reason),
 		StartedAt:  utcPtr(status.StartedAt),
 		Until:      utcPtr(status.Until),
 		StartedBy:  strOrNil(status.StartedBy),
-		Leases:     strOrNil(status.Leases),
+		Leases:     enumPtr(apigen.ParseTargetMaintenanceLeases, strOrNil(status.Leases)),
 		ScheduleID: strOrNil(status.ScheduleID),
 	}
 }
@@ -201,7 +84,7 @@ func MaintenanceWindowToView(t store.Target, now time.Time) *TargetMaintenanceWi
 		StartsAt: adHoc.StartsAt.UTC(),
 		Until:    utcPtr(adHoc.Until),
 		Reason:   strOrNil(adHoc.Reason),
-		Leases:   adHoc.Leases,
+		Leases:   enum(apigen.ParseTargetMaintenanceWindowLeases, adHoc.Leases),
 		SetBy:    strOrNil(adHoc.SetBy),
 		SetAt:    utcPtr(adHoc.SetAt),
 		Active:   adHoc.ActiveAt(now),
@@ -227,198 +110,59 @@ func MaintenanceScheduleToView(row store.TargetMaintenanceSchedule, now time.Tim
 	}
 }
 
-type TargetRegistrationView struct {
-	Target            TargetView `json:"target"`
-	RegistrationToken string     `json:"registrationToken"`
-	InstallLine       string     `json:"installLine"`
-}
-
-type TargetRegisteredView struct {
-	ClientID  string `json:"clientId"`
-	Secret    string `json:"secret"`
-	TokenURL  string `json:"tokenUrl"`
-	Audience  string `json:"audience"`
-	SocketURL string `json:"socketUrl"`
-}
-
-type HealthCheckRequestedView struct {
-	RequestID string `json:"requestId"`
-}
-
-type RegistrationCheckView struct {
-	TargetID   string `json:"targetId"`
-	TargetName string `json:"targetName"`
-}
-
-type LeaseView struct {
-	ID                     string         `json:"id"`
-	SlotType               string         `json:"slotType"`
-	Reserved               bool           `json:"reserved,omitempty"`
-	OwnerApp               string         `json:"ownerApp"`
-	OwnerRef               string         `json:"ownerRef"`
-	ProjectID              *string        `json:"projectId"`
-	ProjectSlug            *string        `json:"projectSlug"`
-	WorkKey                *string        `json:"workKey"`
-	PinTargetID            *string        `json:"pinTargetId"`
-	PinTargetName          *string        `json:"pinTargetName"`
-	AvoidTargetName        *string        `json:"avoidTargetName"`
-	TargetID               *string        `json:"targetId"`
-	TargetName             *string        `json:"targetName"`
-	Priority               int32          `json:"priority"`
-	State                  string         `json:"state"`
-	Spec                   map[string]any `json:"spec"`
-	SpecHash               *string        `json:"specHash"`
-	Adopt                  any            `json:"adopt"`
-	ExitCode               *int32         `json:"exitCode"`
-	Detail                 *string        `json:"detail"`
-	RequestedAt            time.Time      `json:"requestedAt"`
-	GrantedAt              *time.Time     `json:"grantedAt"`
-	StartedAt              *time.Time     `json:"startedAt"`
-	EndedAt                *time.Time     `json:"endedAt"`
-	OomKills               *int64         `json:"oomKills"`
-	OomScope               *string        `json:"oomScope"`
-	MemoryPeakBytes        *int64         `json:"memoryPeakBytes"`
-	OomKilled              *bool          `json:"oomKilled"`
-	Resolvers              []string       `json:"resolvers"`
-	ResolversStale         bool           `json:"resolversStale"`
-	Generation             int64          `json:"generation"`
-	ReleaseMemory          *int32         `json:"releaseMemory"`
-	ReleaseMemoryRequested *int32         `json:"releaseMemoryRequested"`
-	MemoryLimitBytes       *int64         `json:"memoryLimitBytes"`
-	Role                   *string        `json:"role"`
-	Repository             *string        `json:"repository"`
-	ImageBuild             any            `json:"imageBuild"`
-	Digest                 *string        `json:"digest"`
-	// Holder is the person an ADHOC lease is for, Host the machine that claimed it (qits-4754).
-	Holder *string `json:"holder"`
-	Host   *string `json:"host"`
-}
-
-type LeaseExecView struct {
-	ID        string     `json:"id"`
-	LeaseID   string     `json:"leaseId"`
-	WorkKey   *string    `json:"workKey"`
-	Argv      []string   `json:"argv"`
-	EnvKeys   []string   `json:"envKeys"`
-	Workdir   *string    `json:"workdir"`
-	Key       *string    `json:"key"`
-	State     string     `json:"state"`
-	ExitCode  *int32     `json:"exitCode"`
-	OomKilled *bool      `json:"oomKilled"`
-	Detail    *string    `json:"detail"`
-	CreatedAt time.Time  `json:"createdAt"`
-	StartedAt *time.Time `json:"startedAt"`
-	EndedAt   *time.Time `json:"endedAt"`
-}
-
-type LeaseExecLogPageView struct {
-	ExecID    string `json:"execId"`
-	Text      string `json:"text"`
-	Cursor    int64  `json:"cursor"`
-	Truncated bool   `json:"truncated"`
-}
-
-type ReleasePreparerView struct {
-	OwnerApp  *string        `json:"ownerApp"`
-	Spec      map[string]any `json:"spec"`
-	SpecHash  *string        `json:"specHash"`
-	UpdatedAt *time.Time     `json:"updatedAt"`
-	Leases    []LeaseView    `json:"leases"`
-}
-
-type WorkVolumeView struct {
-	OwnerApp         string     `json:"ownerApp"`
-	WorkKey          string     `json:"workKey"`
-	TargetID         string     `json:"targetId"`
-	TargetName       *string    `json:"targetName"`
-	VolumeName       string     `json:"volumeName"`
-	PurgeRequestedAt *time.Time `json:"purgeRequestedAt"`
-	LostAt           *time.Time `json:"lostAt"`
-	LostDetail       *string    `json:"lostDetail"`
-}
-
-type WarmImageView struct {
-	SlotType    string    `json:"slotType"`
-	PackageName string    `json:"packageName"`
-	Version     string    `json:"version"`
-	Image       string    `json:"image"`
-	UpdatedAt   time.Time `json:"updatedAt"`
-}
-
-type CapacityView struct {
-	SlotType  string               `json:"slotType"`
-	Held      int                  `json:"held"`
-	Queued    int                  `json:"queued"`
-	Grantable int                  `json:"grantable"`
-	Targets   []TargetCapacityView `json:"targets"`
-}
-
-type TargetCapacityView struct {
-	ID        string  `json:"id"`
-	Name      string  `json:"name"`
-	Held      int     `json:"held"`
-	Grantable int     `json:"grantable"`
-	Detail    *string `json:"detail"`
-}
-
-type TargetAuditView struct {
-	ID    string    `json:"id"`
-	At    time.Time `json:"at"`
-	Actor string    `json:"actor"`
-	Roles string    `json:"roles"`
-	// TargetName is null for a target that is gone.
-	TargetName *string `json:"targetName"`
-	LeaseID    *string `json:"leaseId"`
-	Operation  string  `json:"operation"`
-	Resource   *string `json:"resource"`
-	Args       any     `json:"args"`
-	Outcome    string  `json:"outcome"`
-	Detail     *string `json:"detail"`
-}
-
-type TargetsUsageView struct {
-	Targets        []TargetUsageView `json:"targets"`
-	UnplacedQueued int               `json:"unplacedQueued"`
-}
-
-type TargetUsageView struct {
-	ID              string                   `json:"id"`
-	Name            string                   `json:"name"`
-	Online          bool                     `json:"online"`
-	ConnectionState string                   `json:"connectionState"`
-	Quarantined     bool                     `json:"quarantined"`
-	CPU             TargetUsageCPUView       `json:"cpu"`
-	Memory          TargetUsageBytesView     `json:"memory"`
-	Storage         TargetUsageBytesView     `json:"storage"`
-	ReleaseMemory   *TargetReleaseMemoryView `json:"releaseMemory"`
-	Leases          TargetUsageLeasesView    `json:"leases"`
-	SampledAt       *time.Time               `json:"sampledAt"`
-}
-
-type TargetUsageCPUView struct {
-	BusyPercent *float64 `json:"busyPercent"`
-	Cores       *int     `json:"cores"`
-}
-
-type TargetUsageBytesView struct {
-	UsedBytes  *int64 `json:"usedBytes"`
-	TotalBytes *int64 `json:"totalBytes"`
-}
-
-type TargetUsageLeasesView struct {
-	Running int `json:"running"`
-	Queued  int `json:"queued"`
-}
-
-type LeaseLogPageView struct {
-	LeaseID   string  `json:"leaseId"`
-	Text      string  `json:"text"`
-	Truncated bool    `json:"truncated"`
-	Next      *string `json:"next"`
-	Cursor    *string `json:"cursor"`
-}
-
 // --- View mappers ---
+
+// enum is the value of the document's enum that a stored or a counted text names. The database's
+// constraints let no other in; one that came all the same is no value, and an answer with it is a
+// 500, not a word the document lacks.
+func enum[E any](parse func(string) (E, error), text string) E {
+	e, _ := parse(text)
+	return e
+}
+
+func enumPtr[E any](parse func(string) (E, error), text *string) *E {
+	if text == nil {
+		return nil
+	}
+	e := enum(parse, *text)
+	return &e
+}
+
+// rawJSON is v where the document has any JSON.
+func rawJSON(v any) json.RawMessage {
+	raw, err := json.Marshal(v)
+	if err != nil { // v was read from JSON
+		return nil
+	}
+	return raw
+}
+
+// rawObject is m, left out when it is empty.
+func rawObject(m map[string]any) json.RawMessage {
+	if len(m) == 0 {
+		return nil
+	}
+	return rawJSON(m)
+}
+
+func trueOrNil(b bool) *bool {
+	if !b {
+		return nil
+	}
+	return &b
+}
+
+func int32Ptr(n *int) *int32 {
+	if n == nil {
+		return nil
+	}
+	v := int32(*n)
+	return &v
+}
+
+func runnerPinView(p runner.Pin) apigen.TargetRunnerPin {
+	return apigen.TargetRunnerPin{Version: p.Version, Image: p.Image, Source: enum(apigen.ParseTargetRunnerPinSource, p.Source)}
+}
 
 // LeaseToView never shows an ADHOC lease's spec, not even redacted, and never its claimant
 // (qits-4754): only the holder's claim answers the spec.
@@ -441,8 +185,8 @@ func LeaseToView(l store.Lease) LeaseView {
 	}
 	return LeaseView{
 		ID:                     l.ID,
-		SlotType:               l.SlotType,
-		Reserved:               l.Reserved,
+		SlotType:               enum(apigen.ParseSlotType, l.SlotType),
+		Reserved:               trueOrNil(l.Reserved),
 		OwnerApp:               l.OwnerApp,
 		OwnerRef:               l.OwnerRef,
 		ProjectID:              l.ProjectID,
@@ -451,9 +195,9 @@ func LeaseToView(l store.Lease) LeaseView {
 		TargetID:               l.TargetID,
 		Priority:               l.Priority,
 		State:                  l.State,
-		Spec:                   spec,
+		Spec:                   rawJSON(spec),
 		SpecHash:               l.SpecHash,
-		Adopt:                  adopt,
+		Adopt:                  rawJSON(adopt),
 		ExitCode:               l.ExitCode,
 		Detail:                 l.Detail,
 		RequestedAt:            l.RequestedAt,
@@ -461,7 +205,7 @@ func LeaseToView(l store.Lease) LeaseView {
 		StartedAt:              l.StartedAt,
 		EndedAt:                l.EndedAt,
 		OomKills:               l.OomKills,
-		OomScope:               OomScope(l),
+		OomScope:               enumPtr(apigen.ParseLeaseOomScope, OomScope(l)),
 		MemoryPeakBytes:        l.MemoryPeakBytes,
 		OomKilled:              l.OomKilled,
 		Resolvers:              resolvers,
@@ -470,12 +214,13 @@ func LeaseToView(l store.Lease) LeaseView {
 		ReleaseMemory:          l.ReleaseMemory,
 		ReleaseMemoryRequested: l.ReleaseMemoryRequested,
 		MemoryLimitBytes:       AppliedMemoryLimitBytes(l),
-		Role:                   l.Role,
+		Role:                   enumPtr(apigen.ParseLeaseRole, l.Role),
 		Repository:             l.Repository,
-		ImageBuild:             imageBuild,
+		ImageBuild:             rawJSON(imageBuild),
 		Digest:                 l.Digest,
 		Holder:                 l.Holder,
 		Host:                   l.Host,
+		ProjectSlug:            nil, PinTargetName: nil, AvoidTargetName: nil, TargetName: nil,
 	}
 }
 
@@ -510,7 +255,7 @@ func LeaseExecToView(e store.LeaseExec) LeaseExecView {
 		EnvKeys:   envKeys,
 		Workdir:   e.Workdir,
 		Key:       e.StartKey,
-		State:     e.State,
+		State:     enum(apigen.ParseLeaseExecState, e.State),
 		ExitCode:  e.ExitCode,
 		OomKilled: e.OomKilled,
 		Detail:    e.Detail,
@@ -529,12 +274,13 @@ func WorkVolumeToView(v store.WorkVolume) WorkVolumeView {
 		PurgeRequestedAt: v.PurgeRequestedAt,
 		LostAt:           v.LostAt,
 		LostDetail:       v.LostDetail,
+		TargetName:       nil,
 	}
 }
 
 func WarmImageToView(w store.WarmImage) WarmImageView {
 	return WarmImageView{
-		SlotType:    w.SlotType,
+		SlotType:    enum(apigen.ParseSlotType, w.SlotType),
 		PackageName: w.PackageName,
 		Version:     w.Version,
 		Image:       w.Image,
@@ -548,16 +294,17 @@ func AuditToView(a store.TargetAudit) TargetAuditView {
 		_ = json.Unmarshal(a.Args, &args)
 	}
 	return TargetAuditView{
-		ID:        a.ID,
-		At:        a.At,
-		Actor:     a.Actor,
-		Roles:     a.Roles,
-		LeaseID:   a.LeaseID,
-		Operation: a.Operation,
-		Resource:  a.Resource,
-		Args:      args,
-		Outcome:   a.Outcome,
-		Detail:    a.Detail,
+		ID:         a.ID,
+		At:         a.At,
+		Actor:      a.Actor,
+		Roles:      a.Roles,
+		LeaseID:    a.LeaseID,
+		Operation:  a.Operation,
+		Resource:   a.Resource,
+		Args:       rawJSON(args),
+		Outcome:    a.Outcome,
+		Detail:     a.Detail,
+		TargetName: nil,
 	}
 }
 
@@ -707,7 +454,7 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 			Setting:  t.SlotsSetting,
 			ByMemory: t.SlotsByMemory,
 			Reported: t.SlotsReported,
-			Source:   slotsSource(t),
+			Source:   enum(apigen.ParseTargetSlotsSource, slotsSource(t)),
 		},
 		Reservations: slotCountsOf(targetReservations(t)),
 		Maximums:     slotCountsNullable(targetMaximums(t)),
@@ -724,7 +471,7 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 		KimiLoginCommand:  kimiCmd,
 		Connected:         connState == runner.ConnConnected,
 		ConnectedSince:    connectedSince,
-		ConnectionState:   string(connState),
+		ConnectionState:   enum(apigen.ParseTargetConnectionState, string(connState)),
 		UpgradingFrom:     upFrom,
 		UpgradingTo:       upTo,
 		UpgradingSince:    upSince,
@@ -733,10 +480,10 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 		QuarantinedAt:     t.QuarantinedAt,
 		RunnerVersion:     t.RunnerVersion,
 		RunnerImage:       t.RunnerImage,
-		RunnerPin:         s.RunnerPin(t),
+		RunnerPin:         runnerPinView(s.RunnerPin(t)),
 		Hostname:          capabilityText(t.Capabilities, "hostname"),
 		EngineID:          capabilityText(t.Capabilities, "engineId"),
-		Capabilities:      CapabilitiesOf(t.Capabilities),
+		Capabilities:      rawObject(CapabilitiesOf(t.Capabilities)),
 		Registered:        targetRegistered(t),
 		RegisteredAt:      t.RegisteredAt,
 		LastSeenAt:        t.LastSeenAt,
@@ -755,7 +502,7 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 			SwapFreeBytes:            t.SwapFreeBytes,
 			MemoryPressureFullAvg300: t.MemoryPressureFullAvg300,
 			NodeMemoryReserveBytes:   reserveBytes,
-			NodeMemoryReserveSource:  reserveSource,
+			NodeMemoryReserveSource:  enum(apigen.ParseTargetMemoryNodeMemoryReserveSource, reserveSource),
 			ReportedAt:               t.MemoryReportedAt,
 		},
 		GitMirror:       t.GitMirror,
@@ -766,7 +513,7 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 			"artifacts": {Generation: t.NodeMirrorArtifactsResetGeneration, RequestedAt: t.NodeMirrorArtifactsResetAt},
 			"images":    {Generation: t.NodeMirrorImagesResetGeneration, RequestedAt: t.NodeMirrorImagesResetAt},
 		},
-		HostCleanup:          HostCleanupOf(t),
+		HostCleanup:          enum(apigen.ParseHostCleanup, HostCleanupOf(t)),
 		ReleaseMemory:        relMem,
 		UnstartedLease:       unstarted,
 		Maintenance:          MaintenanceToView(maintenanceStatusOf(t, scheduleRows, now)),

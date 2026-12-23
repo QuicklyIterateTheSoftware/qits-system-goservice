@@ -1,11 +1,13 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
@@ -84,20 +86,20 @@ func writePlainLog(w http.ResponseWriter, body *string, truncated bool) {
 	}
 }
 
-func parseJSONLinesRedacted(body *string) (any, error) {
+func parseJSONLinesRedacted(body *string) (json.RawMessage, error) {
 	text := ""
 	if body != nil {
 		text = strings.TrimSpace(*body)
 	}
 	if text == "" {
-		return []any{}, nil
+		return json.Marshal([]any{})
 	}
 	if strings.HasPrefix(text, "[") {
 		var arr []any
 		if err := json.Unmarshal([]byte(text), &arr); err != nil {
 			return nil, syserr.BadGateway(syserr.DockerFailed, "runner returned invalid JSON")
 		}
-		return redactValue(arr), nil
+		return json.Marshal(redactValue(arr))
 	}
 	out := []any{}
 	for _, line := range strings.Split(text, "\n") {
@@ -111,25 +113,25 @@ func parseJSONLinesRedacted(body *string) (any, error) {
 		}
 		out = append(out, redactValue(obj))
 	}
-	return out, nil
+	return json.Marshal(out)
 }
 
-func parseJSONObjectRedacted(body *string) (any, error) {
+func parseJSONObjectRedacted(body *string) (json.RawMessage, error) {
 	text := ""
 	if body != nil {
 		text = strings.TrimSpace(*body)
 	}
 	if text == "" {
-		return map[string]any{}, nil
+		return json.Marshal(map[string]any{})
 	}
 	var obj any
 	if err := json.Unmarshal([]byte(text), &obj); err != nil {
 		return nil, syserr.BadGateway(syserr.DockerFailed, "runner returned invalid JSON")
 	}
 	if arr, ok := obj.([]any); ok && len(arr) > 0 {
-		return redactValue(arr[0]), nil
+		return json.Marshal(redactValue(arr[0]))
 	}
-	return redactValue(obj), nil
+	return json.Marshal(redactValue(obj))
 }
 
 func redactValue(v any) any {
@@ -194,7 +196,7 @@ func redactLabelString(labels string) string {
 // parseJSONMemberObject is the runner's answer when it is a JSON object whose member is an array
 // (disk usage's "types", volume sizes' "volumes"); any other shape is the runner's failure, as Java's
 // DockerRedaction.diskUsage / volumeSizes refused it.
-func parseJSONMemberObject(body *string, member string) (any, error) {
+func parseJSONMemberObject(body *string, member string) (json.RawMessage, error) {
 	text := ""
 	if body != nil {
 		text = strings.TrimSpace(*body)
@@ -206,51 +208,46 @@ func parseJSONMemberObject(body *string, member string) (any, error) {
 	if _, ok := obj[member].([]any); !ok {
 		return nil, syserr.BadGateway(syserr.DockerFailed, "runner returned no JSON object with a "+member+" array")
 	}
-	return redactValue(obj), nil
+	return json.Marshal(redactValue(obj))
 }
 
 // --- Handlers ---
 
-func (s *Server) handleTargetDockerContainers(w http.ResponseWriter, r *http.Request) {
-	tid, err := s.resolveTargetID(r, r.PathValue("id"))
+func (s *Server) handleTargetDockerContainers(ctx context.Context, call apigen.ListTargetContainersCall) (none apigen.ListTargetContainersAnswer, _ error) {
+	tid, err := s.resolveTargetID(requestOf(ctx), call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	res, err := s.runTargetDocker(r, tid, nil, "LIST_CONTAINERS", nil, nil, nil, nil, nil)
+	res, err := s.runTargetDocker(requestOf(ctx), tid, nil, "LIST_CONTAINERS", nil, nil, nil, nil, nil)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	doc, err := parseJSONLinesRedacted(res.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, doc)
+	return apigen.ListTargetContainers200(doc), nil
 }
 
-func (s *Server) handleTargetDockerInspectContainer(w http.ResponseWriter, r *http.Request) {
-	tid, err := s.resolveTargetID(r, r.PathValue("id"))
+func (s *Server) handleTargetDockerInspectContainer(ctx context.Context, call apigen.InspectTargetContainerCall) (none apigen.InspectTargetContainerAnswer, _ error) {
+	tid, err := s.resolveTargetID(requestOf(ctx), call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	name := r.PathValue("name")
-	res, err := s.runTargetDocker(r, tid, nil, "INSPECT_CONTAINER", &name, nil, nil, nil, nil)
+	name := call.Name()
+	res, err := s.runTargetDocker(requestOf(ctx), tid, nil, "INSPECT_CONTAINER", &name, nil, nil, nil, nil)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	doc, err := parseJSONObjectRedacted(res.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, doc)
+	return apigen.InspectTargetContainer200(doc), nil
 }
 
-func (s *Server) handleTargetDockerContainerLogs(w http.ResponseWriter, r *http.Request) {
+// TargetContainerLogs is a container's log as docker wrote it.
+func (s *Server) TargetContainerLogs(w http.ResponseWriter, r *http.Request) {
 	tid, err := s.resolveTargetID(r, r.PathValue("id"))
 	if err != nil {
 		syserr.WriteError(w, err)
@@ -278,33 +275,25 @@ func (s *Server) handleTargetDockerContainerLogs(w http.ResponseWriter, r *http.
 	writePlainLog(w, res.Body, res.Truncated)
 }
 
-func (s *Server) handleTargetDockerContainerExec(w http.ResponseWriter, r *http.Request) {
-	tid, err := s.resolveTargetID(r, r.PathValue("id"))
+func (s *Server) handleTargetDockerContainerExec(ctx context.Context, call apigen.ExecInTargetContainerCall) (none apigen.ExecInTargetContainerAnswer, _ error) {
+	tid, err := s.resolveTargetID(requestOf(ctx), call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	var body struct {
-		Argv           []string `json:"argv"`
-		TimeoutSeconds *int     `json:"timeoutSeconds"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		syserr.WriteError(w, err)
-		return
+	body, err := bodyOf(call.Body)
+	if err != nil {
+		return none, err
 	}
 	if len(body.Argv) == 0 {
-		syserr.WriteError(w, syserr.BadRequest("An exec needs an argv of at least one string"))
-		return
+		return none, syserr.BadRequest("An exec needs an argv of at least one string")
 	}
 	if body.TimeoutSeconds != nil && *body.TimeoutSeconds <= 0 {
-		syserr.WriteError(w, syserr.BadRequest("timeoutSeconds is positive"))
-		return
+		return none, syserr.BadRequest("timeoutSeconds is positive")
 	}
-	name := r.PathValue("name")
-	res, err := s.runTargetDocker(r, tid, nil, "EXEC", &name, nil, nil, body.Argv, body.TimeoutSeconds)
+	name := call.Name()
+	res, err := s.runTargetDocker(requestOf(ctx), tid, nil, "EXEC", &name, nil, nil, body.Argv, intPtr(body.TimeoutSeconds))
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	exitCode := -1
 	if res.ExitCode != nil {
@@ -318,148 +307,123 @@ func (s *Server) handleTargetDockerContainerExec(w http.ResponseWriter, r *http.
 	if res.Stderr != nil {
 		stderr = *res.Stderr
 	}
-	syserr.WriteJSON(w, http.StatusOK, map[string]any{
-		"exitCode":  exitCode,
-		"stdout":    stdout,
-		"stderr":    stderr,
-		"truncated": res.Truncated,
-	})
+	return apigen.ExecInTargetContainer200(apigen.DockerExecResult{ExitCode: int32(exitCode), Stderr: stderr, Stdout: stdout, Truncated: res.Truncated}), nil
 }
 
-func (s *Server) handleTargetDockerContainerStop(w http.ResponseWriter, r *http.Request) {
-	tid, err := s.resolveTargetID(r, r.PathValue("id"))
+func (s *Server) handleTargetDockerContainerStop(ctx context.Context, call apigen.StopTargetContainerCall) (none apigen.StopTargetContainerAnswer, _ error) {
+	tid, err := s.resolveTargetID(requestOf(ctx), call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	name := r.PathValue("name")
-	res, err := s.runTargetDocker(r, tid, nil, "STOP", &name, nil, nil, nil, nil)
+	name := call.Name()
+	res, err := s.runTargetDocker(requestOf(ctx), tid, nil, "STOP", &name, nil, nil, nil, nil)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	out := ""
 	if res.Body != nil {
 		out = strings.TrimSpace(*res.Body)
 	}
-	syserr.WriteJSON(w, http.StatusOK, map[string]string{"name": name, "output": out})
+	return apigen.StopTargetContainer200(apigen.DockerDone{Name: name, Output: out}), nil
 }
 
-func (s *Server) handleTargetDockerContainerRemove(w http.ResponseWriter, r *http.Request) {
-	tid, err := s.resolveTargetID(r, r.PathValue("id"))
+func (s *Server) handleTargetDockerContainerRemove(ctx context.Context, call apigen.RemoveTargetContainerCall) (none apigen.RemoveTargetContainerAnswer, _ error) {
+	tid, err := s.resolveTargetID(requestOf(ctx), call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	name := r.PathValue("name")
-	res, err := s.runTargetDocker(r, tid, nil, "REMOVE", &name, nil, nil, nil, nil)
+	name := call.Name()
+	res, err := s.runTargetDocker(requestOf(ctx), tid, nil, "REMOVE", &name, nil, nil, nil, nil)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	out := ""
 	if res.Body != nil {
 		out = strings.TrimSpace(*res.Body)
 	}
-	syserr.WriteJSON(w, http.StatusOK, map[string]string{"name": name, "output": out})
+	return apigen.RemoveTargetContainer200(apigen.DockerDone{Name: name, Output: out}), nil
 }
 
-func (s *Server) handleTargetDockerVolumes(w http.ResponseWriter, r *http.Request) {
-	tid, err := s.resolveTargetID(r, r.PathValue("id"))
+func (s *Server) handleTargetDockerVolumes(ctx context.Context, call apigen.ListTargetVolumesCall) (none apigen.ListTargetVolumesAnswer, _ error) {
+	tid, err := s.resolveTargetID(requestOf(ctx), call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	res, err := s.runTargetDocker(r, tid, nil, "LIST_VOLUMES", nil, nil, nil, nil, nil)
+	res, err := s.runTargetDocker(requestOf(ctx), tid, nil, "LIST_VOLUMES", nil, nil, nil, nil, nil)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	doc, err := parseJSONLinesRedacted(res.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, doc)
+	return apigen.ListTargetVolumes200(doc), nil
 }
 
-func (s *Server) handleTargetDockerInspectVolume(w http.ResponseWriter, r *http.Request) {
-	tid, err := s.resolveTargetID(r, r.PathValue("id"))
+func (s *Server) handleTargetDockerInspectVolume(ctx context.Context, call apigen.InspectTargetVolumeCall) (none apigen.InspectTargetVolumeAnswer, _ error) {
+	tid, err := s.resolveTargetID(requestOf(ctx), call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	name := r.PathValue("name")
-	res, err := s.runTargetDocker(r, tid, nil, "INSPECT_VOLUME", &name, nil, nil, nil, nil)
+	name := call.Name()
+	res, err := s.runTargetDocker(requestOf(ctx), tid, nil, "INSPECT_VOLUME", &name, nil, nil, nil, nil)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	doc, err := parseJSONObjectRedacted(res.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, doc)
+	return apigen.InspectTargetVolume200(doc), nil
 }
 
-func (s *Server) handleTargetDockerDiskUsage(w http.ResponseWriter, r *http.Request) {
-	tid, err := s.resolveTargetID(r, r.PathValue("id"))
+func (s *Server) handleTargetDockerDiskUsage(ctx context.Context, call apigen.TargetDiskUsageCall) (none apigen.TargetDiskUsageAnswer, _ error) {
+	tid, err := s.resolveTargetID(requestOf(ctx), call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	res, err := s.runTargetDocker(r, tid, nil, "DISK_USAGE", nil, nil, nil, nil, nil)
+	res, err := s.runTargetDocker(requestOf(ctx), tid, nil, "DISK_USAGE", nil, nil, nil, nil, nil)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	doc, err := parseJSONMemberObject(res.Body, "types")
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, doc)
+	return apigen.TargetDiskUsage200(doc), nil
 }
 
-func (s *Server) handleTargetDockerVolumeSizes(w http.ResponseWriter, r *http.Request) {
-	tid, err := s.resolveTargetID(r, r.PathValue("id"))
+func (s *Server) handleTargetDockerVolumeSizes(ctx context.Context, call apigen.TargetVolumeSizesCall) (none apigen.TargetVolumeSizesAnswer, _ error) {
+	tid, err := s.resolveTargetID(requestOf(ctx), call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	res, err := s.runTargetDocker(r, tid, nil, "VOLUME_SIZES", nil, nil, nil, nil, nil)
+	res, err := s.runTargetDocker(requestOf(ctx), tid, nil, "VOLUME_SIZES", nil, nil, nil, nil, nil)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	doc, err := parseJSONMemberObject(res.Body, "volumes")
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, doc)
+	return apigen.TargetVolumeSizes200(doc), nil
 }
 
-func (s *Server) handleTargetDockerAudit(w http.ResponseWriter, r *http.Request) {
-	tid, err := s.resolveTargetID(r, r.PathValue("id"))
+func (s *Server) handleTargetDockerAudit(ctx context.Context, call apigen.TargetAuditCall) (none apigen.TargetAuditAnswer, _ error) {
+	tid, err := s.resolveTargetID(requestOf(ctx), call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	limit := 100
-	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-		if n, perr := strconv.Atoi(raw); perr == nil && n > 0 {
-			limit = n
-		}
+	if n, err := call.Limit(); err == nil && n != nil && *n > 0 { // any other limit is the default
+		limit = int(*n)
 	}
 	if limit > 500 {
 		limit = 500
 	}
-	rows, err := s.deps.Targets.ListAudit(r.Context(), &tid, nil, limit)
+	rows, err := s.deps.Targets.ListAudit(ctx, &tid, nil, limit)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.TargetAudit200(rows), nil
 }

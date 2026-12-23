@@ -380,18 +380,20 @@ func TestPortCallerHelpers(t *testing.T) {
 		t.Errorf("ownerApp = %q", s.ownerApp(agent))
 	}
 
-	// decodeJSON: no body, an empty body, a body past what JSON reads, and an unreadable one.
-	var dst map[string]any
-	if err := decodeJSON(&http.Request{}, &dst); err != nil || dst != nil {
-		t.Errorf("no body: %v %v", err, dst)
+	// decode: no body, an empty body, a body past what JSON reads, and an unreadable one.
+	read := func(body io.Reader) (map[string]any, error) {
+		return decode[map[string]any](httptest.NewRecorder(), httptest.NewRequest("POST", "/", body))
 	}
-	if err := decodeJSON(httptest.NewRequest("POST", "/", strings.NewReader("  ")), &dst); err != nil {
+	if got, err := read(nil); err != nil || got != nil {
+		t.Errorf("no body: %v %v", err, got)
+	}
+	if _, err := read(strings.NewReader("  ")); err != nil {
 		t.Errorf("empty body: %v", err)
 	}
-	if err := decodeJSON(httptest.NewRequest("POST", "/", strings.NewReader("[1]")), &dst); err == nil || statusOf(t, err) != 400 {
+	if _, err := read(strings.NewReader("[1]")); err == nil || statusOf(t, err) != 400 {
 		t.Errorf("wrong shape: %v", err)
 	}
-	if err := decodeJSON(httptest.NewRequest("POST", "/", io.NopCloser(failingReader{})), &dst); err == nil || statusOf(t, err) != 400 {
+	if _, err := read(io.NopCloser(failingReader{})); err == nil || statusOf(t, err) != 400 {
 		t.Errorf("unreadable body: %v", err)
 	}
 }

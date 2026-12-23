@@ -113,7 +113,7 @@ func TestAllocAGrowthIsGrantedWhenItFitsAndSaysWhyWhenItDoesNot(t *testing.T) {
 
 	// The capacity read counts a growth that fits the offer and leaves out one that never does.
 	c, err := f.svc.Capacity(f.ctx, targets.SlotRelease)
-	if err != nil || c.SlotType != "RELEASE" || len(c.Targets) != 2 {
+	if err != nil || c.SlotType.String() != "RELEASE" || len(c.Targets) != 2 {
 		t.Fatalf("capacity %+v %v", c, err)
 	}
 	for _, e := range c.Targets {
@@ -263,7 +263,7 @@ func TestAllocTheCapacityReadOfASlotType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.SlotType != "DESK" || c.Held != 1 || c.Queued != 1 || c.Grantable != 2 {
+	if c.SlotType.String() != "DESK" || c.Held != 1 || c.Queued != 1 || c.Grantable != 2 {
 		t.Fatalf("capacity %+v", c)
 	}
 	for _, e := range c.Targets {

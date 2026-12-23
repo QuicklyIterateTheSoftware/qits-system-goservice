@@ -91,7 +91,7 @@ func TestAdhocCreateChecksWhatALeaseNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.State != "QUEUED" || v.TargetID != nil || v.Spec != nil || v.Host != nil || v.Holder == nil || *v.Holder != adhocHolder {
+	if v.State != "QUEUED" || v.TargetID != nil || string(v.Spec) != "null" || v.Host != nil || v.Holder == nil || *v.Holder != adhocHolder {
 		t.Fatalf("created = %+v", v)
 	}
 	_, err = r.svc.CreateLease(r.ctx, adhocOwner, adhocInput("1"))
@@ -186,7 +186,7 @@ func TestAdhocClaim(t *testing.T) {
 	leaseWant(t, err, 409, syserr.NotAnAdhocLease)
 
 	first := r.claim(id)
-	if first.Lease.State != "GRANTED" || first.Lease.GrantedAt == nil || *first.Lease.Host != "laptop" || first.Lease.Spec != nil {
+	if first.Lease.State != "GRANTED" || first.Lease.GrantedAt == nil || *first.Lease.Host != "laptop" || string(first.Lease.Spec) != "null" {
 		t.Fatalf("claimed = %+v", first.Lease)
 	}
 	if first.Spec.Image != adhocImage || first.Spec.Env["QITS_TOKEN"] != adhocToken {

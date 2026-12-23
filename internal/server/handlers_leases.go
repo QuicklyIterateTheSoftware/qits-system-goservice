@@ -1,176 +1,193 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"qits.wohlben.eu/qits-integrations-golib/auth"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
 
 // --- Leases ---
 
-func (s *Server) handleListLeases(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
+func (s *Server) handleListLeases(ctx context.Context, call apigen.ListLeasesCall) (none apigen.ListLeasesAnswer, _ error) {
+	r := requestOf(ctx)
 	var filter targets.LeaseFilter
-	if v := strings.TrimSpace(q.Get("state")); v != "" {
+	if v := strings.TrimSpace(given(call.State())); v != "" {
 		st, ok := targets.ParseLeaseState(v)
 		if !ok {
-			syserr.WriteError(w, syserr.BadRequest("unknown lease state: "+v))
-			return
+			return none, syserr.BadRequest("unknown lease state: " + v)
 		}
 		str := string(st)
 		filter.State = &str
 	}
-	if v := strings.TrimSpace(q.Get("slotType")); v != "" {
+	if v := strings.TrimSpace(given(call.SlotType())); v != "" {
 		st, ok := targets.ParseSlotType(v)
 		if !ok {
-			syserr.WriteError(w, syserr.BadRequest("unknown slotType: "+v))
-			return
+			return none, syserr.BadRequest("unknown slotType: " + v)
 		}
 		str := string(st)
 		filter.SlotType = &str
 	}
-	target := q.Get("targetId")
+	target := call.TargetID()
 	targetID, err := s.optionalTargetRef(r, &target)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	filter.TargetID = targetID
 	if !isOperator(r) && !s.hasAnyRole(r, []string{roleAgent}) {
 		owner := s.ownerApp(r)
 		filter.OwnerApp = &owner
-	} else if v := strings.TrimSpace(q.Get("ownerApp")); v != "" {
+	} else if v := strings.TrimSpace(call.OwnerApp()); v != "" {
 		filter.OwnerApp = &v
 	}
-	rows, err := s.deps.Targets.ListLeases(r.Context(), filter)
+	rows, err := s.deps.Targets.ListLeases(ctx, filter)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListLeases200(rows), nil
 }
 
-func (s *Server) handleCreateLease(w http.ResponseWriter, r *http.Request) {
-	var in targets.CreateLeaseInput
-	if err := decodeJSON(r, &in); err != nil {
-		syserr.WriteError(w, err)
-		return
+func leaseInput(b apigen.CreateLeaseRequest) (in targets.CreateLeaseInput, err error) {
+	const name = "CreateLeaseInput"
+	in = targets.CreateLeaseInput{
+		SlotType: b.SlotType, OwnerRef: b.OwnerRef, ProjectID: b.ProjectID, WorkKey: b.WorkKey, Priority: int(orZero(b.Priority)),
+		PinTargetID: b.PinTargetID, Adopt: b.Adopt, AvoidTargetID: b.AvoidTargetID, ReleaseMemory: intPtr(b.ReleaseMemory),
+		Holder: b.Holder, Reserved: orZero(b.Reserved),
+	}
+	if b.Repository != nil {
+		in.Repository = &targets.RepositoryInput{ProjectID: b.Repository.ProjectID, Name: b.Repository.Name}
+	}
+	if in.Spec, err = member[map[string]any](b.Spec, name, "spec"); err != nil {
+		return in, err
+	}
+	if in.ImageBuild, err = member[map[string]any](b.ImageBuild, name, "imageBuild"); err != nil {
+		return in, err
+	}
+	in.Requires, err = member[[]string](b.Requires, name, "requires")
+	return in, err
+}
+
+func (s *Server) handleCreateLease(ctx context.Context, call apigen.CreateLeaseCall) (none apigen.CreateLeaseAnswer, _ error) {
+	r := requestOf(ctx)
+	body, err := bodyOf(call.Body)
+	if err != nil {
+		return none, err
+	}
+	in, err := leaseInput(body)
+	if err != nil {
+		return none, err
 	}
 	for _, ref := range []**string{&in.PinTargetID, &in.AvoidTargetID} {
 		id, err := s.optionalTargetRef(r, *ref)
 		if err != nil {
-			syserr.WriteError(w, err)
-			return
+			return none, err
 		}
 		*ref = id
 	}
-	v, err := s.deps.Targets.CreateLease(r.Context(), s.ownerApp(r), in)
+	v, err := s.deps.Targets.CreateLease(ctx, s.ownerApp(r), in)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusCreated, v)
+	return apigen.CreateLease201(v), nil
 }
 
-func (s *Server) handleGetLease(w http.ResponseWriter, r *http.Request) {
-	v, err := s.deps.Targets.GetLeaseView(r.Context(), r.PathValue("id"))
+func (s *Server) handleGetLease(ctx context.Context, call apigen.GetLeaseCall) (none apigen.GetLeaseAnswer, _ error) {
+	r := requestOf(ctx)
+	v, err := s.deps.Targets.GetLeaseView(ctx, call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	if !isOperator(r) && !s.hasAnyRole(r, []string{roleAgent}) && v.OwnerApp != s.ownerApp(r) {
-		syserr.WriteError(w, syserr.LeaseNotFound(r.PathValue("id")))
-		return
+		return none, syserr.LeaseNotFound(call.ID())
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.GetLease200(v), nil
 }
 
-func (s *Server) handleEndLease(w http.ResponseWriter, r *http.Request) {
-	reason := strings.TrimSpace(r.URL.Query().Get("reason"))
+func (s *Server) handleEndLease(ctx context.Context, call apigen.EndLeaseCall) (none apigen.EndLeaseAnswer, _ error) {
+	r := requestOf(ctx)
+	reason := strings.TrimSpace(call.Reason())
 	var v targets.LeaseView
 	var err error
 	if isOperator(r) {
-		v, err = s.deps.Targets.EndLeaseByOperator(r.Context(), r.PathValue("id"), callerOperator(r), reason)
+		v, err = s.deps.Targets.EndLeaseByOperator(ctx, call.ID(), callerOperator(r), reason)
 	} else {
-		v, err = s.deps.Targets.EndLeaseByOwner(r.Context(), r.PathValue("id"), s.ownerApp(r), reason)
+		v, err = s.deps.Targets.EndLeaseByOwner(ctx, call.ID(), s.ownerApp(r), reason)
 	}
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.EndLease200(v), nil
 }
 
-func (s *Server) handleReplaceLeaseSpec(w http.ResponseWriter, r *http.Request) {
-	var raw map[string]any
-	if err := decodeJSON(r, &raw); err != nil {
-		syserr.WriteError(w, err)
-		return
+func (s *Server) handleReplaceLeaseSpec(ctx context.Context, call apigen.ReplaceLeaseSpecCall) (none apigen.ReplaceLeaseSpecAnswer, _ error) {
+	r := requestOf(ctx)
+	given, err := bodyOf(call.Body)
+	if err != nil {
+		return none, err
+	}
+	raw, err := member[map[string]any](given, "", "")
+	if err != nil {
+		return none, err
 	}
 	spec := raw
 	if inner, ok := raw["spec"].(map[string]any); ok {
 		spec = inner
 	}
-	v, err := s.deps.Targets.ReplaceLeaseSpec(r.Context(), r.PathValue("id"), s.ownerApp(r), spec)
+	v, err := s.deps.Targets.ReplaceLeaseSpec(ctx, call.ID(), s.ownerApp(r), spec)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.ReplaceLeaseSpec200(v), nil
 }
 
-func (s *Server) handleResizeLease(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		MemoryMB *int `json:"memoryMb"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		syserr.WriteError(w, err)
-		return
-	}
-	v, err := s.deps.Targets.ResizeLease(r.Context(), r.PathValue("id"), s.ownerApp(r), body.MemoryMB)
+func (s *Server) handleResizeLease(ctx context.Context, call apigen.ResizeLeaseMemoryCall) (none apigen.ResizeLeaseMemoryAnswer, _ error) {
+	r := requestOf(ctx)
+	body, err := bodyOf(call.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	v, err := s.deps.Targets.ResizeLease(ctx, call.ID(), s.ownerApp(r), intPtr(body.MemoryMb))
+	if err != nil {
+		return none, err
+	}
+	return apigen.ResizeLeaseMemory200(v), nil
 }
 
-func (s *Server) handleReprioritizeLease(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Priority *int `json:"priority"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		syserr.WriteError(w, err)
-		return
-	}
-	v, err := s.deps.Targets.ReprioritizeLease(r.Context(), r.PathValue("id"), s.ownerApp(r), body.Priority)
+func (s *Server) handleReprioritizeLease(ctx context.Context, call apigen.SetLeasePriorityCall) (none apigen.SetLeasePriorityAnswer, _ error) {
+	r := requestOf(ctx)
+	body, err := bodyOf(call.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	v, err := s.deps.Targets.ReprioritizeLease(ctx, call.ID(), s.ownerApp(r), intPtr(body.Priority))
+	if err != nil {
+		return none, err
+	}
+	return apigen.SetLeasePriority200(v), nil
 }
 
-func (s *Server) handleRefreshLease(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleRefreshLease(ctx context.Context, call apigen.RefreshLeaseCall) (none apigen.RefreshLeaseAnswer, _ error) {
+	r := requestOf(ctx)
 	var v targets.LeaseView
 	var err error
 	if isOperator(r) {
-		v, err = s.deps.Targets.RefreshLeaseByOperator(r.Context(), r.PathValue("id"), callerOperator(r))
+		v, err = s.deps.Targets.RefreshLeaseByOperator(ctx, call.ID(), callerOperator(r))
 	} else {
-		v, err = s.deps.Targets.RefreshLeaseByOwner(r.Context(), r.PathValue("id"), s.ownerApp(r))
+		v, err = s.deps.Targets.RefreshLeaseByOwner(ctx, call.ID(), s.ownerApp(r))
 	}
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.RefreshLease200(v), nil
 }
 
 // --- ADHOC leases (qits-4754) ---
@@ -191,197 +208,204 @@ func holderSubject(r *http.Request) string {
 	return strings.TrimSpace(c.Subject)
 }
 
-func (s *Server) handleClaimLease(w http.ResponseWriter, r *http.Request) {
-	var in targets.ClaimInput
-	if err := decodeJSON(r, &in); err != nil {
-		syserr.WriteError(w, err)
-		return
-	}
-	v, err := s.deps.Targets.ClaimLease(r.Context(), r.PathValue("id"), holderSubject(r), in)
+func (s *Server) handleClaimLease(ctx context.Context, call apigen.ClaimLeaseCall) (none apigen.ClaimLeaseAnswer, _ error) {
+	r := requestOf(ctx)
+	in, err := bodyOf(call.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
+	}
+	v, err := s.deps.Targets.ClaimLease(ctx, call.ID(), holderSubject(r), targets.ClaimInput{Claimant: in.Claimant, Host: in.Host})
+	if err != nil {
+		return none, err
 	}
 	// The spec carries secrets.
-	w.Header().Set("Cache-Control", "no-store")
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.ClaimLease200(v).With("Cache-Control", "no-store"), nil
 }
 
-func (s *Server) handleReportLease(w http.ResponseWriter, r *http.Request) {
-	var in targets.ReportInput
-	if err := decodeJSON(r, &in); err != nil {
-		syserr.WriteError(w, err)
-		return
-	}
-	v, err := s.deps.Targets.ReportLease(r.Context(), r.PathValue("id"), holderSubject(r), in)
+func (s *Server) handleReportLease(ctx context.Context, call apigen.ReportLeaseCall) (none apigen.ReportLeaseAnswer, _ error) {
+	r := requestOf(ctx)
+	in, err := bodyOf(call.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	state, err := member[string](in.State, "ReportInput", "state")
+	if err != nil {
+		return none, err
+	}
+	v, err := s.deps.Targets.ReportLease(ctx, call.ID(), holderSubject(r), targets.ReportInput{Claimant: in.Claimant, State: state, Detail: in.Detail, ExitCode: intPtr(in.ExitCode)})
+	if err != nil {
+		return none, err
+	}
+	return apigen.ReportLease200(v), nil
 }
 
 // --- Lease Execs ---
 
-func (s *Server) handleListLeaseExecs(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleListLeaseExecs(ctx context.Context, call apigen.ListLeaseExecsCall) (none apigen.ListLeaseExecsAnswer, _ error) {
 	var keyPtr *string
-	if k := strings.TrimSpace(r.URL.Query().Get("key")); k != "" {
+	if k := strings.TrimSpace(call.Key()); k != "" {
 		keyPtr = &k
 	}
-	rows, err := s.deps.Targets.ListLeaseExecs(r.Context(), r.PathValue("id"), keyPtr)
+	rows, err := s.deps.Targets.ListLeaseExecs(ctx, call.ID(), keyPtr)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListLeaseExecs200(rows), nil
 }
 
-func (s *Server) handleStartLeaseExec(w http.ResponseWriter, r *http.Request) {
-	var in targets.StartExecInput
-	if err := decodeJSON(r, &in); err != nil {
-		syserr.WriteError(w, err)
-		return
-	}
-	v, created, err := s.deps.Targets.StartLeaseExec(r.Context(), r.PathValue("id"), s.ownerApp(r), isOperator(r), in)
+func (s *Server) handleStartLeaseExec(ctx context.Context, call apigen.StartLeaseExecCall) (none apigen.StartLeaseExecAnswer, _ error) {
+	r := requestOf(ctx)
+	b, err := bodyOf(call.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	status := http.StatusOK
+	in := targets.StartExecInput{Argv: b.Argv, Script: b.Script, Env: b.Env, Workdir: b.Workdir, WorkKey: b.WorkKey, Key: b.Key,
+		SecretEnv: orZero(b.SecretEnv), SecretFiles: orZero(b.SecretFiles),
+	}
+	v, created, err := s.deps.Targets.StartLeaseExec(ctx, call.ID(), s.ownerApp(r), isOperator(r), in)
+	if err != nil {
+		return none, err
+	}
 	if created {
-		status = http.StatusCreated
+		return apigen.StartLeaseExec201(v), nil
 	}
-	syserr.WriteJSON(w, status, v)
+	return apigen.StartLeaseExec200(v), nil
 }
 
-func (s *Server) handleGetLeaseExec(w http.ResponseWriter, r *http.Request) {
-	v, err := s.deps.Targets.GetLeaseExecView(r.Context(), r.PathValue("id"), r.PathValue("execId"))
+func (s *Server) handleGetLeaseExec(ctx context.Context, call apigen.GetLeaseExecCall) (none apigen.GetLeaseExecAnswer, _ error) {
+	v, err := s.deps.Targets.GetLeaseExecView(ctx, call.ID(), call.ExecID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.GetLeaseExec200(v), nil
 }
 
-func (s *Server) handleLeaseExecLogPage(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleLeaseExecLogPage(ctx context.Context, call apigen.LeaseExecLogPageCall) (none apigen.LeaseExecLogPageAnswer, _ error) {
+	r := requestOf(ctx)
 	var cursor int64
-	if raw := strings.TrimSpace(r.URL.Query().Get("cursor")); raw != "" {
+	if raw := strings.TrimSpace(call.Cursor()); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 0 {
-			syserr.WriteError(w, syserr.BadRequest("cursor must be a non-negative integer"))
-			return
+			return none, syserr.BadRequest("cursor must be a non-negative integer")
 		}
 		cursor = n
 	}
-	page, err := s.deps.Targets.ReadLeaseExecLog(r.Context(), r.PathValue("id"), r.PathValue("execId"), s.ownerApp(r), isOperator(r), cursor)
+	page, err := s.deps.Targets.ReadLeaseExecLog(ctx, call.ID(), call.ExecID(), s.ownerApp(r), isOperator(r), cursor)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, page)
+	return apigen.LeaseExecLogPage200(page), nil
 }
 
-func (s *Server) handleCancelLeaseExec(w http.ResponseWriter, r *http.Request) {
-	v, err := s.deps.Targets.CancelLeaseExec(r.Context(), r.PathValue("id"), r.PathValue("execId"), s.ownerApp(r), isOperator(r))
+func (s *Server) handleCancelLeaseExec(ctx context.Context, call apigen.CancelLeaseExecCall) (none apigen.CancelLeaseExecAnswer, _ error) {
+	r := requestOf(ctx)
+	v, err := s.deps.Targets.CancelLeaseExec(ctx, call.ID(), call.ExecID(), s.ownerApp(r), isOperator(r))
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.CancelLeaseExec200(v), nil
 }
 
 // --- Release Preparer ---
 
-func (s *Server) handleGetReleasePreparer(w http.ResponseWriter, r *http.Request) {
-	v, err := s.deps.Targets.GetReleasePreparer(r.Context())
+func (s *Server) handleGetReleasePreparer(ctx context.Context, call apigen.GetReleasePreparerCall) (none apigen.GetReleasePreparerAnswer, _ error) {
+	v, err := s.deps.Targets.GetReleasePreparer(ctx)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.GetReleasePreparer200(v), nil
 }
 
-func (s *Server) handlePutReleasePreparer(w http.ResponseWriter, r *http.Request) {
-	var raw map[string]any
-	if err := decodeJSON(r, &raw); err != nil {
-		syserr.WriteError(w, err)
-		return
+func (s *Server) handlePutReleasePreparer(ctx context.Context, call apigen.PutReleasePreparerCall) (none apigen.PutReleasePreparerAnswer, _ error) {
+	r := requestOf(ctx)
+	given, err := bodyOf(call.Body)
+	if err != nil {
+		return none, err
+	}
+	raw, err := member[map[string]any](given, "", "")
+	if err != nil {
+		return none, err
 	}
 	spec := raw
 	if inner, ok := raw["spec"].(map[string]any); ok {
 		spec = inner
 	}
-	v, err := s.deps.Targets.PutReleasePreparer(r.Context(), s.ownerApp(r), spec)
+	v, err := s.deps.Targets.PutReleasePreparer(ctx, s.ownerApp(r), spec)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.PutReleasePreparer200(v), nil
 }
 
-func (s *Server) handleDeleteReleasePreparer(w http.ResponseWriter, r *http.Request) {
-	if err := s.deps.Targets.DeleteReleasePreparer(r.Context(), s.ownerApp(r), isOperator(r)); err != nil {
-		syserr.WriteError(w, err)
-		return
+func (s *Server) handleDeleteReleasePreparer(ctx context.Context, call apigen.DeleteReleasePreparerCall) (none apigen.DeleteReleasePreparerAnswer, _ error) {
+	r := requestOf(ctx)
+	if err := s.deps.Targets.DeleteReleasePreparer(ctx, s.ownerApp(r), isOperator(r)); err != nil {
+		return none, err
 	}
-	v, err := s.deps.Targets.GetReleasePreparer(r.Context())
+	v, err := s.deps.Targets.GetReleasePreparer(ctx)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.DeleteReleasePreparer200(v), nil
 }
 
 // --- Work Volumes ---
 
-func (s *Server) handleListWorkVolumes(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
+func (s *Server) handleListWorkVolumes(ctx context.Context, call apigen.ListWorkVolumesCall) (none apigen.ListWorkVolumesAnswer, _ error) {
+	r := requestOf(ctx)
 	var ownerPtr *string
-	target := q.Get("targetId")
+	target := call.TargetID()
 	targetPtr, err := s.optionalTargetRef(r, &target)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	if !isOperator(r) && !s.hasAnyRole(r, []string{roleAgent}) {
 		own := s.ownerApp(r)
 		ownerPtr = &own
-	} else if v := strings.TrimSpace(q.Get("ownerApp")); v != "" {
+	} else if v := strings.TrimSpace(call.OwnerApp()); v != "" {
 		ownerPtr = &v
 	}
-	rows, err := s.deps.Targets.ListWorkVolumes(r.Context(), ownerPtr, targetPtr)
+	rows, err := s.deps.Targets.ListWorkVolumes(ctx, ownerPtr, targetPtr)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListWorkVolumes200(rows), nil
 }
 
-func (s *Server) handleHoldWorkVolume(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		TargetID *string  `json:"targetId"`
-		Force    bool     `json:"force"`
-		Requires []string `json:"requires"`
+// workVolumeBody is what older callers send in the body of a hold instead of its query. The document
+// has no body, so the handler reads it itself.
+type workVolumeBody struct {
+	TargetID *string  `json:"targetId"`
+	Force    bool     `json:"force"`
+	Requires []string `json:"requires"`
+}
+
+func (s *Server) handleHoldWorkVolume(ctx context.Context, call apigen.HoldWorkVolumeCall) (none apigen.HoldWorkVolumeAnswer, _ error) {
+	r := requestOf(ctx)
+	var body workVolumeBody
+	raw, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxBody))
+	if err == nil && len(strings.TrimSpace(string(raw))) > 0 {
+		err = json.Unmarshal(raw, &body)
 	}
-	if err := decodeJSON(r, &body); err != nil {
-		syserr.WriteError(w, err)
-		return
+	if err := unreadable(err); err != nil {
+		return none, err
 	}
 	// The documented door takes targetId and force as query parameters (qits-system-service's
 	// WorkVolumeController); the body is still read for callers that sent them there.
 	if q := r.URL.Query(); q.Has("targetId") || q.Has("force") {
-		if v := strings.TrimSpace(q.Get("targetId")); v != "" {
+		if v := strings.TrimSpace(call.TargetID()); v != "" {
 			body.TargetID = &v
 		}
 		if q.Has("force") {
-			body.Force = strings.EqualFold(q.Get("force"), "true")
+			force, _ := call.Force() // what is neither true nor false is false
+			body.Force = orZero(force)
 		}
 	}
 	// qits-4171: requires, repeated or comma separated, puts a new volume only on a target that
 	// reports those capabilities.
 	if q := r.URL.Query(); q.Has("requires") {
 		body.Requires = nil
-		for _, v := range q["requires"] {
+		for _, v := range call.Requires() {
 			for _, c := range strings.Split(v, ",") {
 				if c = strings.TrimSpace(c); c != "" {
 					body.Requires = append(body.Requires, c)
@@ -391,50 +415,45 @@ func (s *Server) handleHoldWorkVolume(w http.ResponseWriter, r *http.Request) {
 	}
 	targetID, err := s.optionalTargetRef(r, body.TargetID)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	v, created, err := s.deps.Targets.HoldWorkVolume(r.Context(), s.ownerApp(r), r.PathValue("workKey"), targetID, body.Force, body.Requires)
+	v, created, err := s.deps.Targets.HoldWorkVolume(ctx, s.ownerApp(r), call.WorkKey(), targetID, body.Force, body.Requires)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	status := http.StatusOK
 	if created {
-		status = http.StatusCreated
+		return apigen.HoldWorkVolume201(v), nil
 	}
-	syserr.WriteJSON(w, status, v)
+	return apigen.HoldWorkVolume200(v), nil
 }
 
-func (s *Server) handlePurgeOwnWorkVolume(w http.ResponseWriter, r *http.Request) {
-	v, deleted, err := s.deps.Targets.PurgeWorkVolume(r.Context(), s.ownerApp(r), r.PathValue("workKey"), false)
+func (s *Server) handlePurgeOwnWorkVolume(ctx context.Context, call apigen.PurgeWorkVolumeCall) (none apigen.PurgeWorkVolumeAnswer, _ error) {
+	r := requestOf(ctx)
+	v, deleted, err := s.deps.Targets.PurgeWorkVolume(ctx, s.ownerApp(r), call.WorkKey(), false)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	if deleted {
-		w.WriteHeader(http.StatusNoContent)
-		return
+		return apigen.PurgeWorkVolume204(), nil
 	}
-	syserr.WriteJSON(w, http.StatusAccepted, v)
+	return apigen.PurgeWorkVolume202(v), nil
 }
 
-func (s *Server) handlePurgeOperatorWorkVolume(w http.ResponseWriter, r *http.Request) {
-	v, deleted, err := s.deps.Targets.PurgeWorkVolume(r.Context(), r.PathValue("ownerApp"), r.PathValue("workKey"), true)
+func (s *Server) handlePurgeOperatorWorkVolume(ctx context.Context, call apigen.PurgeWorkVolumeAsOperatorCall) (none apigen.PurgeWorkVolumeAsOperatorAnswer, _ error) {
+	v, deleted, err := s.deps.Targets.PurgeWorkVolume(ctx, call.OwnerApp(), call.WorkKey(), true)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	if deleted {
-		w.WriteHeader(http.StatusNoContent)
-		return
+		return apigen.PurgeWorkVolumeAsOperator204(), nil
 	}
-	syserr.WriteJSON(w, http.StatusAccepted, v)
+	return apigen.PurgeWorkVolumeAsOperator202(v), nil
 }
 
 // --- Lease Logs & Log Page ---
 
-func (s *Server) handleLeaseLogs(w http.ResponseWriter, r *http.Request) {
+// LeaseLogs is the log of a lease's container as docker wrote it.
+func (s *Server) LeaseLogs(w http.ResponseWriter, r *http.Request) {
 	leaseID := r.PathValue("id")
 	op := callerOperator(r)
 	var tail *int
@@ -490,31 +509,27 @@ func (s *Server) handleLeaseLogs(w http.ResponseWriter, r *http.Request) {
 	writePlainLog(w, res.Body, res.Truncated)
 }
 
-func (s *Server) handleLeaseLogPage(w http.ResponseWriter, r *http.Request) {
-	leaseID := r.PathValue("id")
-	l, err := s.deps.Targets.GetLease(r.Context(), leaseID)
+func (s *Server) handleLeaseLogPage(ctx context.Context, call apigen.LeaseLogPageCall) (none apigen.LeaseLogPageAnswer, _ error) {
+	r := requestOf(ctx)
+	leaseID := call.ID()
+	l, err := s.deps.Targets.GetLease(ctx, leaseID)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	if !isOperator(r) && l.OwnerApp != s.ownerApp(r) {
-		syserr.WriteError(w, syserr.LeaseNotFound(leaseID))
-		return
+		return none, syserr.LeaseNotFound(leaseID)
 	}
 	if err := targets.RefuseAdhocLogs(l); err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	st, _ := targets.ParseSlotType(l.SlotType)
 	if !st.UsesReleaseMemory() {
-		syserr.WriteError(w, syserr.Conflict(syserr.NotAReleaseLease, "Lease "+leaseID+" is "+l.SlotType+"; only a RELEASE or IMAGE_BUILD lease has a step log page"))
-		return
+		return none, syserr.Conflict(syserr.NotAReleaseLease, "Lease "+leaseID+" is "+l.SlotType+"; only a RELEASE or IMAGE_BUILD lease has a step log page")
 	}
-	afterStr := strings.TrimSpace(r.URL.Query().Get("after"))
-	cursorStr := strings.TrimSpace(r.URL.Query().Get("cursor"))
+	afterStr := strings.TrimSpace(call.After())
+	cursorStr := strings.TrimSpace(call.Cursor())
 	if afterStr != "" && cursorStr != "" {
-		syserr.WriteError(w, syserr.BadRequest("ask with after or with cursor, not both"))
-		return
+		return none, syserr.BadRequest("ask with after or with cursor, not both")
 	}
 	var since *string
 	var fromTime *time.Time
@@ -522,14 +537,12 @@ func (s *Server) handleLeaseLogPage(w http.ResponseWriter, r *http.Request) {
 	if cursorStr != "" {
 		idx := strings.LastIndexByte(cursorStr, '~')
 		if idx <= 0 {
-			syserr.WriteError(w, syserr.BadRequest("cursor is the cursor of a page before, not "+cursorStr))
-			return
+			return none, syserr.BadRequest("cursor is the cursor of a page before, not " + cursorStr)
 		}
 		seen, perr := strconv.ParseInt(cursorStr[idx+1:], 10, 64)
 		ts, terr := time.Parse(time.RFC3339Nano, cursorStr[:idx])
 		if perr != nil || seen < 0 || terr != nil {
-			syserr.WriteError(w, syserr.BadRequest("cursor is the cursor of a page before, not "+cursorStr))
-			return
+			return none, syserr.BadRequest("cursor is the cursor of a page before, not " + cursorStr)
 		}
 		fromTime = &ts
 		fromSeen = seen
@@ -538,8 +551,7 @@ func (s *Server) handleLeaseLogPage(w http.ResponseWriter, r *http.Request) {
 	} else if afterStr != "" {
 		ts, terr := time.Parse(time.RFC3339Nano, afterStr)
 		if terr != nil {
-			syserr.WriteError(w, syserr.BadRequest("after is an RFC 3339 instant, not "+afterStr))
-			return
+			return none, syserr.BadRequest("after is an RFC 3339 instant, not " + afterStr)
 		}
 		fromTime = &ts
 		fromSeen = 1<<62 - 1
@@ -552,27 +564,23 @@ func (s *Server) handleLeaseLogPage(w http.ResponseWriter, r *http.Request) {
 		if l.State == string(targets.LeaseQueued) || l.State == string(targets.LeaseGranted) {
 			code = "STEP_NOT_STARTED"
 		}
-		syserr.WriteError(w, syserr.New(http.StatusNotFound, code, "Lease "+leaseID+" is on no target ("+l.State+")"))
-		return
+		return none, syserr.New(http.StatusNotFound, code, "Lease "+leaseID+" is on no target ("+l.State+")")
 	}
 
 	container, err := s.findLeaseContainer(r, *l.TargetID, leaseID)
 	if err != nil {
-		syserr.WriteError(w, logPageCallRefusal(err, leaseID))
-		return
+		return none, logPageCallRefusal(err, leaseID)
 	}
 	if container == "" {
 		code := "STEP_LOG_GONE"
 		if l.State == string(targets.LeaseQueued) || l.State == string(targets.LeaseGranted) {
 			code = "STEP_NOT_STARTED"
 		}
-		syserr.WriteError(w, syserr.New(http.StatusNotFound, code, noLeaseContainer(leaseID)))
-		return
+		return none, syserr.New(http.StatusNotFound, code, noLeaseContainer(leaseID))
 	}
 	res, err := s.runTargetDocker(r, *l.TargetID, &leaseID, "LOG_PAGE", &container, nil, since, nil, nil)
 	if err != nil {
-		syserr.WriteError(w, logPageCallRefusal(err, leaseID))
-		return
+		return none, logPageCallRefusal(err, leaseID)
 	}
 
 	body := ""
@@ -580,7 +588,7 @@ func (s *Server) handleLeaseLogPage(w http.ResponseWriter, r *http.Request) {
 		body = *res.Body
 	}
 	page := buildLogPage(leaseID, body, res.Truncated, fromTime, fromSeen)
-	syserr.WriteJSON(w, http.StatusOK, page)
+	return apigen.LeaseLogPage200(page), nil
 }
 
 func buildLogPage(leaseID, body string, truncated bool, fromTime *time.Time, fromSeen int64) targets.LeaseLogPageView {

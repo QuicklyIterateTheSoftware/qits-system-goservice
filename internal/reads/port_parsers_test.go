@@ -55,6 +55,13 @@ func object(t *testing.T, s string) map[string]any {
 	return m
 }
 
+// written is a text that is handed on as docker wrote it.
+func written(raw json.RawMessage) string {
+	var p *string
+	_ = json.Unmarshal(raw, &p)
+	return s(p)
+}
+
 func s(p *string) string {
 	if p == nil {
 		return "<nil>"
@@ -232,7 +239,7 @@ func TestReadsImagesVolumesAndNetworks(t *testing.T) {
 	bridge := nets[0]
 	eq(t, "bridge", s(bridge.Name), "bridge")
 	eq(t, "internal", bridge.Internal, false)
-	eq(t, "ipv6", bridge.IPv6, false)
+	eq(t, "ipv6", bridge.Ipv6, false)
 	var platform *NetworkSummary
 	for i := range nets {
 		if s(nets[i].Name) == "qits-platform" {
@@ -248,7 +255,7 @@ func TestReadsImagesVolumesAndNetworks(t *testing.T) {
 
 	// The CLI prints booleans as the strings "true"/"false".
 	internal := networkSummaryFrom(object(t, `{"Internal":"true","IPv6":"TRUE"}`))
-	if !internal.Internal || !internal.IPv6 {
+	if !internal.Internal || !internal.Ipv6 {
 		t.Fatal("string booleans misread")
 	}
 }
@@ -285,8 +292,8 @@ func TestReadsANodeDocument(t *testing.T) {
 	eq(t, "address", s(n.Address), "192.168.152.4")
 	eq(t, "engine", s(n.EngineVersion), "29.7.2")
 	eq(t, "arch", s(n.Architecture), "x86_64")
-	eq(t, "os", s(n.OS), "linux")
-	eq(t, "cpus", n.CPUs, 24.0)
+	eq(t, "os", s(n.Os), "linux")
+	eq(t, "cpus", n.Cpus, 24.0)
 	if n.MemoryBytes <= 0 {
 		t.Fatal("memory")
 	}
@@ -410,8 +417,8 @@ func TestReadsConfigsAndDecodesTheirData(t *testing.T) {
 	}
 	eq(t, "len", len(cs), 2)
 	eq(t, "name", s(cs[0].Name), "qits-edge-vhosts")
-	eq(t, "created", s(cs[0].CreatedAt), "2026-08-18T04:31:02.113044212Z")
-	eq(t, "updated", s(cs[0].UpdatedAt), "2026-08-18T04:31:02.113044212Z")
+	eq(t, "created", written(cs[0].CreatedAt), "2026-08-18T04:31:02.113044212Z")
+	eq(t, "updated", written(cs[0].UpdatedAt), "2026-08-18T04:31:02.113044212Z")
 	eq(t, "label", cs[0].Labels["qits.platform.deployments.target"], "platform")
 	if cs[1].Labels == nil || len(cs[1].Labels) != 0 {
 		t.Fatalf("an unlabelled config has no labels, not a null: %v", cs[1].Labels)
@@ -442,7 +449,7 @@ func TestReadsSecretsAsMetadataOnly(t *testing.T) {
 	sec := secretSummaryFrom(rows[0], nil)
 	eq(t, "name", s(sec.Name), "qits-platform-idp-signing-key")
 	eq(t, "driver", s(sec.Driver), "")
-	eq(t, "created", s(sec.CreatedAt), "2026-08-18T04:31:09.552009133Z")
+	eq(t, "created", written(sec.CreatedAt), "2026-08-18T04:31:09.552009133Z")
 	if !reflect.DeepEqual(sec.Labels, map[string]string{"qits.platform.deployments.target": "platform"}) {
 		t.Fatalf("labels %v", sec.Labels)
 	}
@@ -497,7 +504,7 @@ func TestHostInfoSwarmAndDiskUsageFromCapturedOutput(t *testing.T) {
 	}
 	h := hostInfoFrom(info)
 	eq(t, "hostname", s(h.Hostname), "DESKTOP-3630IEI")
-	eq(t, "cpus", h.CPUs, 24)
+	eq(t, "cpus", h.Cpus, 24)
 	if h.MemoryBytes <= 0 || s(h.DockerVersion) == "<nil>" || h.Warnings == nil {
 		t.Fatalf("host %+v", h)
 	}

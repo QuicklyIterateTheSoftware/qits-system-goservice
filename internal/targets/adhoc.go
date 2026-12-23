@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
@@ -31,25 +32,23 @@ const (
 // ClaimInput is the body of a claim.
 type ClaimInput struct {
 	// Claimant is the id of the CLI installation. It is never shown.
-	Claimant string `json:"claimant"`
+	Claimant string
 	// Host is the name of its machine.
-	Host string `json:"host"`
+	Host string
 }
 
 // ReportInput is the body of a report.
 type ReportInput struct {
-	Claimant string  `json:"claimant"`
-	State    string  `json:"state"`
-	Detail   *string `json:"detail"`
-	ExitCode *int    `json:"exitCode"`
+	Claimant string
+	State    string
+	Detail   *string
+	ExitCode *int
 }
 
-// ClaimedLeaseView answers a claim. Spec is the only place the unredacted spec leaves this service
-// over REST: the holder's CLI starts the container from it.
-type ClaimedLeaseView struct {
-	Lease LeaseView `json:"lease"`
-	Spec  AdhocSpec `json:"spec"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	ClaimedLeaseView = apigen.ClaimedLease
+)
 
 func isAdhoc(l store.Lease) bool { return l.SlotType == string(SlotAdhoc) }
 

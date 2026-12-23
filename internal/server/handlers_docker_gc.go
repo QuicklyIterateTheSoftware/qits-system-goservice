@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
@@ -17,30 +18,9 @@ import (
 // gc carries the request JSON, and answers the runner's report without its targetId. What the runner may remove
 // is the target's hostCleanup scope, which reaches it in every Estate, never this request.
 
-// gcImagesRequest is GC_IMAGES' body and gc, the shape qits-containers-service's gc/images took.
-type gcImagesRequest struct {
-	DryRun       *bool    `json:"dryRun"`
-	MinAge       *string  `json:"minAge"`
-	Keep         []string `json:"keep"`
-	KeepPrefixes []string `json:"keepPrefixes"`
-}
-
-// gcVolumesRequest is GC_VOLUMES' body and gc.
-type gcVolumesRequest struct {
-	DryRun *bool   `json:"dryRun"`
-	MinAge *string `json:"minAge"`
-}
-
-// gcBuildCacheRequest is GC_BUILD_CACHE's body and gc.
-type gcBuildCacheRequest struct {
-	DryRun                  *bool  `json:"dryRun"`
-	KeepStorageBytes        *int64 `json:"keepStorageBytes"`
-	BuilderKeepStorageBytes *int64 `json:"builderKeepStorageBytes"`
-}
-
-func (s *Server) handleTargetDockerGCImages(w http.ResponseWriter, r *http.Request) {
-	var body gcImagesRequest
-	if err := decodeJSON(r, &body); err != nil {
+func (s *Server) GcTargetImages(w http.ResponseWriter, r *http.Request) {
+	body, err := decode[apigen.TargetImageGcRequest](w, r)
+	if err != nil {
 		syserr.WriteError(w, err)
 		return
 	}
@@ -65,9 +45,9 @@ func (s *Server) handleTargetDockerGCImages(w http.ResponseWriter, r *http.Reque
 	}{gcDryRun(body.DryRun), minAge, keep, keepPrefixes})
 }
 
-func (s *Server) handleTargetDockerGCVolumes(w http.ResponseWriter, r *http.Request) {
-	var body gcVolumesRequest
-	if err := decodeJSON(r, &body); err != nil {
+func (s *Server) GcTargetVolumes(w http.ResponseWriter, r *http.Request) {
+	body, err := decode[apigen.TargetVolumeGcRequest](w, r)
+	if err != nil {
 		syserr.WriteError(w, err)
 		return
 	}
@@ -82,9 +62,9 @@ func (s *Server) handleTargetDockerGCVolumes(w http.ResponseWriter, r *http.Requ
 	}{gcDryRun(body.DryRun), minAge})
 }
 
-func (s *Server) handleTargetDockerGCBuildCache(w http.ResponseWriter, r *http.Request) {
-	var body gcBuildCacheRequest
-	if err := decodeJSON(r, &body); err != nil {
+func (s *Server) GcTargetBuildCache(w http.ResponseWriter, r *http.Request) {
+	body, err := decode[apigen.TargetBuildCacheGcRequest](w, r)
+	if err != nil {
 		syserr.WriteError(w, err)
 		return
 	}

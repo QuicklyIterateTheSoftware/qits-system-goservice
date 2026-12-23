@@ -1,73 +1,76 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
+	"qits.wohlben.eu/qits-system-goservice/internal/runner"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
 
-func (s *Server) handleListTargets(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.deps.Targets.ListTargets(r.Context())
+func (s *Server) handleListTargets(ctx context.Context, call apigen.ListTargetsCall) (none apigen.ListTargetsAnswer, _ error) {
+	rows, err := s.deps.Targets.ListTargets(ctx)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListTargets200(rows), nil
 }
 
 // handleRunnerImagePins answers the runner image tags every target is held to or last ran, and the
 // service pin (qits-4786): what the registry gc keeps.
-func (s *Server) handleRunnerImagePins(w http.ResponseWriter, r *http.Request) {
-	v, err := s.deps.Targets.RunnerImagePins(r.Context())
+func (s *Server) handleRunnerImagePins(ctx context.Context, call apigen.ListRunnerImagePinsCall) (none apigen.ListRunnerImagePinsAnswer, _ error) {
+	v, err := s.deps.Targets.RunnerImagePins(ctx)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.ListRunnerImagePins200(v), nil
 }
 
-func (s *Server) handleGetTarget(w http.ResponseWriter, r *http.Request) {
-	v, err := s.deps.Targets.GetTargetView(r.Context(), r.PathValue("id"))
+func (s *Server) handleGetTarget(ctx context.Context, call apigen.GetTargetCall) (none apigen.GetTargetAnswer, _ error) {
+	v, err := s.deps.Targets.GetTargetView(ctx, call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.GetTarget200(v), nil
 }
 
-func (s *Server) handleCreateTarget(w http.ResponseWriter, r *http.Request) {
-	var in targets.CreateTargetInput
-	if err := decodeJSON(r, &in); err != nil {
-		syserr.WriteError(w, err)
-		return
-	}
-	res, err := s.deps.Targets.CreateTarget(r.Context(), in)
+func (s *Server) handleCreateTarget(ctx context.Context, call apigen.CreateTargetCall) (none apigen.CreateTargetAnswer, _ error) {
+	body, err := bodyOf(call.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusCreated, res)
+	in := targets.CreateTargetInput{Name: body.Name, Description: body.Description, Slots: intPtr(body.Slots)}
+	if r := body.Reservations; r != nil {
+		in.Reservations = &targets.ReservationsInput{Workspace: intPtr(r.Workspace), Desk: intPtr(r.Desk)}
+	}
+	res, err := s.deps.Targets.CreateTarget(ctx, in)
+	if err != nil {
+		return none, err
+	}
+	return apigen.CreateTarget201(res), nil
 }
 
-func (s *Server) handlePatchTarget(w http.ResponseWriter, r *http.Request) {
-	var raw map[string]json.RawMessage
-	if err := decodeJSON(r, &raw); err != nil {
-		syserr.WriteError(w, err)
-		return
+func (s *Server) handlePatchTarget(ctx context.Context, call apigen.PatchTargetCall) (none apigen.PatchTargetAnswer, _ error) {
+	given, err := bodyOf(call.Body)
+	if err != nil {
+		return none, err
+	}
+	raw, err := member[map[string]json.RawMessage](given, "", "")
+	if err != nil {
+		return none, err
 	}
 	if len(raw) == 0 {
-		syserr.WriteError(w, syserr.BadRequest("Nothing to change: give at least one field"))
-		return
+		return none, syserr.BadRequest("Nothing to change: give at least one field")
 	}
 	in := targets.PatchTargetInput{}
 	if b, ok := raw["name"]; ok && string(b) != "null" {
 		var v string
 		if err := json.Unmarshal(b, &v); err != nil {
-			syserr.WriteError(w, syserr.BadRequest("A target's name is a text, not "+string(b)))
-			return
+			return none, syserr.BadRequest("A target's name is a text, not " + string(b))
 		}
 		in.Name = &v
 	}
@@ -76,8 +79,7 @@ func (s *Server) handlePatchTarget(w http.ResponseWriter, r *http.Request) {
 		if string(b) != "null" {
 			var v string
 			if err := json.Unmarshal(b, &v); err != nil {
-				syserr.WriteError(w, syserr.BadRequest("invalid description"))
-				return
+				return none, syserr.BadRequest("invalid description")
 			}
 			in.Description = &v
 		}
@@ -85,16 +87,14 @@ func (s *Server) handlePatchTarget(w http.ResponseWriter, r *http.Request) {
 	if b, ok := raw["reservations"]; ok && string(b) != "null" {
 		var res targets.ReservationsInput
 		if err := json.Unmarshal(b, &res); err != nil {
-			syserr.WriteError(w, syserr.BadRequest("invalid reservations"))
-			return
+			return none, syserr.BadRequest("invalid reservations")
 		}
 		in.Reservations = &res
 	}
 	if b, ok := raw["maximums"]; ok && string(b) != "null" {
 		var mRaw map[string]json.RawMessage
 		if err := json.Unmarshal(b, &mRaw); err != nil {
-			syserr.WriteError(w, syserr.BadRequest("invalid maximums"))
-			return
+			return none, syserr.BadRequest("invalid maximums")
 		}
 		in.HasMaximums = true
 		in.Maximums = map[targets.SlotType]*int{}
@@ -108,8 +108,7 @@ func (s *Server) handlePatchTarget(w http.ResponseWriter, r *http.Request) {
 			} else {
 				var n int
 				if err := json.Unmarshal(vb, &n); err != nil {
-					syserr.WriteError(w, syserr.BadRequest("invalid maximum value"))
-					return
+					return none, syserr.BadRequest("invalid maximum value")
 				}
 				in.Maximums[st] = &n
 			}
@@ -120,14 +119,12 @@ func (s *Server) handlePatchTarget(w http.ResponseWriter, r *http.Request) {
 		if string(b) != "null" {
 			var str string
 			if err := json.Unmarshal(b, &str); err != nil {
-				syserr.WriteError(w, syserr.BadRequest("invalid nodeMemoryReserve"))
-				return
+				return none, syserr.BadRequest("invalid nodeMemoryReserve")
 			}
 			if strings.TrimSpace(str) != "" {
 				bytesVal, valid := targets.ParseDockerSize(str)
 				if !valid {
-					syserr.WriteError(w, syserr.BadRequest("nodeMemoryReserve is not a docker size: "+str))
-					return
+					return none, syserr.BadRequest("nodeMemoryReserve is not a docker size: " + str)
 				}
 				in.NodeMemoryReserveBytes = &bytesVal
 			}
@@ -138,8 +135,7 @@ func (s *Server) handlePatchTarget(w http.ResponseWriter, r *http.Request) {
 		if string(b) != "null" {
 			var v int64
 			if err := json.Unmarshal(b, &v); err != nil {
-				syserr.WriteError(w, syserr.BadRequest("invalid nodeMemoryReserveBytes"))
-				return
+				return none, syserr.BadRequest("invalid nodeMemoryReserveBytes")
 			}
 			in.NodeMemoryReserveBytes = &v
 		}
@@ -149,8 +145,7 @@ func (s *Server) handlePatchTarget(w http.ResponseWriter, r *http.Request) {
 		if string(b) != "null" {
 			var v int
 			if err := json.Unmarshal(b, &v); err != nil {
-				syserr.WriteError(w, syserr.BadRequest("invalid slots"))
-				return
+				return none, syserr.BadRequest("invalid slots")
 			}
 			in.Slots = &v
 		}
@@ -178,8 +173,7 @@ func (s *Server) handlePatchTarget(w http.ResponseWriter, r *http.Request) {
 		if string(b) != "null" {
 			var v int
 			if err := json.Unmarshal(b, &v); err != nil {
-				syserr.WriteError(w, syserr.BadRequest("invalid releaseMemory"))
-				return
+				return none, syserr.BadRequest("invalid releaseMemory")
 			}
 			in.ReleaseMemory = &v
 		}
@@ -188,28 +182,26 @@ func (s *Server) handlePatchTarget(w http.ResponseWriter, r *http.Request) {
 	if b, ok := raw["hostCleanup"]; ok && string(b) != "null" {
 		var v string
 		if err := json.Unmarshal(b, &v); err != nil {
-			syserr.WriteError(w, syserr.BadRequest("A target's hostCleanup is OWN or NODE, not "+string(b)))
-			return
+			return none, syserr.BadRequest("A target's hostCleanup is OWN or NODE, not " + string(b))
 		}
 		in.HostCleanup = &v
 	}
-	v, err := s.deps.Targets.PatchTarget(r.Context(), r.PathValue("id"), in)
+	v, err := s.deps.Targets.PatchTarget(ctx, call.ID(), in)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.PatchTarget200(v), nil
 }
 
-func (s *Server) handleDeleteTarget(w http.ResponseWriter, r *http.Request) {
-	if err := s.deps.Targets.DeleteTarget(r.Context(), r.PathValue("id")); err != nil {
-		syserr.WriteError(w, err)
-		return
+func (s *Server) handleDeleteTarget(ctx context.Context, call apigen.DeleteTargetCall) (none apigen.DeleteTargetAnswer, _ error) {
+	if err := s.deps.Targets.DeleteTarget(ctx, call.ID()); err != nil {
+		return none, err
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return apigen.DeleteTarget204(), nil
 }
 
-func (s *Server) handleInstallScript(w http.ResponseWriter, r *http.Request) {
+// GetTargetInstallScript is the shell script a new target runs.
+func (s *Server) GetTargetInstallScript(w http.ResponseWriter, r *http.Request) {
 	// A runner's own registration token gets its target's effective pin (qits-4294).
 	script, err := s.deps.Targets.InstallScriptFor(r.Context(), callerSubject(r))
 	if err != nil {
@@ -221,256 +213,224 @@ func (s *Server) handleInstallScript(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(script))
 }
 
-func (s *Server) handleTargetsCapacity(w http.ResponseWriter, r *http.Request) {
-	rawType := strings.TrimSpace(r.URL.Query().Get("slotType"))
+func (s *Server) handleTargetsCapacity(ctx context.Context, call apigen.GetTargetCapacityCall) (none apigen.GetTargetCapacityAnswer, _ error) {
+	rawType := strings.TrimSpace(call.SlotType())
 	if rawType == "" {
-		syserr.WriteError(w, syserr.BadRequest("slotType query parameter is required"))
-		return
+		return none, syserr.BadRequest("slotType query parameter is required")
 	}
 	st, ok := targets.ParseSlotType(rawType)
 	if !ok {
-		syserr.WriteError(w, syserr.BadRequest("unknown slotType: "+rawType))
-		return
+		return none, syserr.BadRequest("unknown slotType: " + rawType)
 	}
 	if !st.OnTarget() {
-		syserr.WriteError(w, syserr.BadRequest("an "+string(st)+" lease runs on its holder's machine; no target has capacity for it"))
-		return
+		return none, syserr.BadRequest("an " + string(st) + " lease runs on its holder's machine; no target has capacity for it")
 	}
-	capView, err := s.deps.Targets.Capacity(r.Context(), st)
+	capView, err := s.deps.Targets.Capacity(ctx, st)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, capView)
+	return apigen.GetTargetCapacity200(capView), nil
 }
 
-func (s *Server) handleTargetsUsage(w http.ResponseWriter, r *http.Request) {
-	u, err := s.deps.Targets.TargetsUsage(r.Context())
+func (s *Server) handleTargetsUsage(ctx context.Context, call apigen.GetTargetsUsageCall) (none apigen.GetTargetsUsageAnswer, _ error) {
+	u, err := s.deps.Targets.TargetsUsage(ctx)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, u)
+	return apigen.GetTargetsUsage200(u), nil
 }
 
-func (s *Server) handleWarmImages(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.deps.Targets.ListWarmImages(r.Context())
+func (s *Server) handleWarmImages(ctx context.Context, call apigen.ListWarmImagesCall) (none apigen.ListWarmImagesAnswer, _ error) {
+	rows, err := s.deps.Targets.ListWarmImages(ctx)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListWarmImages200(rows), nil
 }
 
-func (s *Server) handleRotateRegistrationToken(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Slots *int `json:"slots"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		syserr.WriteError(w, err)
-		return
-	}
-	res, err := s.deps.Targets.RotateRegistrationToken(r.Context(), r.PathValue("id"), body.Slots)
+func (s *Server) handleRotateRegistrationToken(ctx context.Context, call apigen.RotateTargetRegistrationTokenCall) (none apigen.RotateTargetRegistrationTokenAnswer, _ error) {
+	body, err := optionalBodyOf(call.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, res)
+	res, err := s.deps.Targets.RotateRegistrationToken(ctx, call.ID(), intPtr(body.Slots))
+	if err != nil {
+		return none, err
+	}
+	return apigen.RotateTargetRegistrationToken200(res), nil
 }
 
-func (s *Server) handleRegisterTarget(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Capabilities map[string]any `json:"capabilities"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		syserr.WriteError(w, err)
-		return
-	}
-	res, err := s.deps.Targets.RegisterTarget(r.Context(), r.PathValue("id"), callerSubject(r), body.Capabilities)
+func (s *Server) handleRegisterTarget(ctx context.Context, call apigen.RegisterTargetCall) (none apigen.RegisterTargetAnswer, _ error) {
+	r := requestOf(ctx)
+	body, err := bodyOf(call.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, res)
+	capabilities, err := member[map[string]any](body.Capabilities, "", "capabilities")
+	if err != nil {
+		return none, err
+	}
+	res, err := s.deps.Targets.RegisterTarget(ctx, call.ID(), callerSubject(r), capabilities)
+	if err != nil {
+		return none, err
+	}
+	return apigen.RegisterTarget200(res), nil
 }
 
-func (s *Server) handleRegistrationCheck(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Subject string `json:"subject"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		syserr.WriteError(w, err)
-		return
-	}
-	res, err := s.deps.Targets.CheckRegistrationToken(r.Context(), r.PathValue("id"), body.Subject)
+func (s *Server) handleRegistrationCheck(ctx context.Context, call apigen.CheckTargetRegistrationCall) (none apigen.CheckTargetRegistrationAnswer, _ error) {
+	body, err := bodyOf(call.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, res)
+	res, err := s.deps.Targets.CheckRegistrationToken(ctx, call.ID(), body.Subject)
+	if err != nil {
+		return none, err
+	}
+	return apigen.CheckTargetRegistration200(res), nil
 }
 
-func (s *Server) handleGreenlightTarget(w http.ResponseWriter, r *http.Request) {
-	v, err := s.deps.Targets.GreenlightTarget(r.Context(), r.PathValue("id"), callerSubject(r))
+func (s *Server) handleGreenlightTarget(ctx context.Context, call apigen.GreenlightTargetCall) (none apigen.GreenlightTargetAnswer, _ error) {
+	r := requestOf(ctx)
+	v, err := s.deps.Targets.GreenlightTarget(ctx, call.ID(), callerSubject(r))
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.GreenlightTarget200(v), nil
 }
 
-func (s *Server) handleGetTargetHealth(w http.ResponseWriter, r *http.Request) {
-	h, err := s.deps.Targets.GetTargetHealth(r.Context(), r.PathValue("id"))
+func (s *Server) handleGetTargetHealth(ctx context.Context, call apigen.GetTargetHealthCall) (none apigen.GetTargetHealthAnswer, _ error) {
+	h, err := s.deps.Targets.GetTargetHealth(ctx, call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, h)
+	raw, err := json.Marshal(h)
+	return apigen.GetTargetHealth200(raw), err
 }
 
-func (s *Server) handleTriggerHealthCheck(w http.ResponseWriter, r *http.Request) {
-	res, err := s.deps.Targets.TriggerHealthCheck(r.Context(), r.PathValue("id"))
+func (s *Server) handleTriggerHealthCheck(ctx context.Context, call apigen.RequestTargetHealthCheckCall) (none apigen.RequestTargetHealthCheckAnswer, _ error) {
+	res, err := s.deps.Targets.TriggerHealthCheck(ctx, call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusAccepted, res)
+	return apigen.RequestTargetHealthCheck202(res), nil
 }
 
-func (s *Server) handleLoginCheck(w http.ResponseWriter, r *http.Request) {
-	if err := s.deps.Targets.ProbeLogin(r.Context(), r.PathValue("id")); err != nil {
-		syserr.WriteError(w, err)
-		return
+func (s *Server) handleLoginCheck(ctx context.Context, call apigen.RequestTargetLoginCheckCall) (none apigen.RequestTargetLoginCheckAnswer, _ error) {
+	if err := s.deps.Targets.ProbeLogin(ctx, call.ID()); err != nil {
+		return none, err
 	}
-	w.WriteHeader(http.StatusAccepted)
+	return apigen.RequestTargetLoginCheck202(), nil
 }
 
-func (s *Server) handleResetNodeMirror(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Mirror string `json:"mirror"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		syserr.WriteError(w, err)
-		return
-	}
-	v, err := s.deps.Targets.ResetNodeMirror(r.Context(), r.PathValue("id"), body.Mirror)
+func (s *Server) handleResetNodeMirror(ctx context.Context, call apigen.ResetTargetNodeMirrorCall) (none apigen.ResetTargetNodeMirrorAnswer, _ error) {
+	body, err := bodyOf(call.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusAccepted, v)
+	mirror, err := member[string](body.Mirror, "", "mirror")
+	if err != nil {
+		return none, err
+	}
+	v, err := s.deps.Targets.ResetNodeMirror(ctx, call.ID(), mirror)
+	if err != nil {
+		return none, err
+	}
+	return apigen.ResetTargetNodeMirror202(v), nil
 }
 
-func (s *Server) handleRecalculateSlots(w http.ResponseWriter, r *http.Request) {
-	v, err := s.deps.Targets.RecalculateTarget(r.Context(), r.PathValue("id"))
+func (s *Server) handleRecalculateSlots(ctx context.Context, call apigen.RecalculateTargetSlotsCall) (none apigen.RecalculateTargetSlotsAnswer, _ error) {
+	v, err := s.deps.Targets.RecalculateTarget(ctx, call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.RecalculateTargetSlots200(v), nil
 }
 
 // --- Target Sign-Ins ---
 
-func (s *Server) handleStartSignIn(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Harness string `json:"harness"`
-		Renew   bool   `json:"renew"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		syserr.WriteError(w, err)
-		return
+func (s *Server) handleStartSignIn(ctx context.Context, call apigen.StartTargetSignInCall) (none apigen.StartTargetSignInAnswer, _ error) {
+	body, err := bodyOf(call.Body)
+	if err != nil {
+		return none, err
 	}
 	h := strings.ToLower(strings.TrimSpace(body.Harness))
 	if h != "claude" && h != "kimi" {
-		syserr.WriteError(w, syserr.BadRequest("harness must be claude or kimi"))
-		return
+		return none, syserr.BadRequest("harness must be claude or kimi")
 	}
-	if _, err := s.deps.Targets.GetTargetView(r.Context(), r.PathValue("id")); err != nil {
-		syserr.WriteError(w, err)
-		return
+	if _, err := s.deps.Targets.GetTargetView(ctx, call.ID()); err != nil {
+		return none, err
 	}
 	if err := s.deps.Targets.RequireWorkspaceImage(); err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	v, err := s.deps.Targets.SignInManager().Start(r.PathValue("id"), h, body.Renew)
+	v, err := s.deps.Targets.SignInManager().Start(call.ID(), h, orZero(body.Renew))
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusAccepted, v)
+	return apigen.StartTargetSignIn202(signInView(v)), nil
 }
 
-func (s *Server) handleGetSignIn(w http.ResponseWriter, r *http.Request) {
-	v, err := s.deps.Targets.SignInManager().Get(r.PathValue("id"), r.PathValue("signInId"))
+func (s *Server) handleGetSignIn(ctx context.Context, call apigen.GetTargetSignInCall) (none apigen.GetTargetSignInAnswer, _ error) {
+	v, err := s.deps.Targets.SignInManager().Get(call.ID(), call.SignInID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.GetTargetSignIn200(signInView(v)), nil
 }
 
-func (s *Server) handleSignInCode(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Code string `json:"code"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		syserr.WriteError(w, err)
-		return
+func (s *Server) handleSignInCode(ctx context.Context, call apigen.SubmitTargetSignInCodeCall) (none apigen.SubmitTargetSignInCodeAnswer, _ error) {
+	body, err := bodyOf(call.Body)
+	if err != nil {
+		return none, err
 	}
 	if strings.TrimSpace(body.Code) == "" {
-		syserr.WriteError(w, syserr.BadRequest("code is required"))
-		return
+		return none, syserr.BadRequest("code is required")
 	}
-	v, err := s.deps.Targets.SignInManager().SubmitCode(r.PathValue("id"), r.PathValue("signInId"), body.Code)
+	v, err := s.deps.Targets.SignInManager().SubmitCode(call.ID(), call.SignInID(), body.Code)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusAccepted, v)
+	return apigen.SubmitTargetSignInCode202(signInView(v)), nil
 }
 
-func (s *Server) handleCancelSignIn(w http.ResponseWriter, r *http.Request) {
-	v, err := s.deps.Targets.SignInManager().Cancel(r.PathValue("id"), r.PathValue("signInId"))
+func (s *Server) handleCancelSignIn(ctx context.Context, call apigen.CancelTargetSignInCall) (none apigen.CancelTargetSignInAnswer, _ error) {
+	v, err := s.deps.Targets.SignInManager().Cancel(call.ID(), call.SignInID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusAccepted, v)
+	return apigen.CancelTargetSignIn202(signInView(v)), nil
+}
+
+func signInView(v *runner.SignInView) apigen.TargetSignIn {
+	return apigen.TargetSignIn{SignInID: v.SignInID, Harness: v.Harness, State: v.State, URL: v.URL, UserCode: v.UserCode, Detail: v.Detail,
+		StartedAt: v.StartedAt, UpdatedAt: v.UpdatedAt}
 }
 
 // --- Target runner image (qits-4294) ---
 
-type setTargetRunnerImageRequest struct {
-	RunnerImage *string `json:"runnerImage"`
-}
-
 // handleSetTargetRunnerImage pins one target's runner to its own image: PUT {"runnerImage": "<ref>"}.
-func (s *Server) handleSetTargetRunnerImage(w http.ResponseWriter, r *http.Request) {
-	var req setTargetRunnerImageRequest
-	if err := decodeJSON(r, &req); err != nil {
-		syserr.WriteError(w, err)
-		return
+func (s *Server) handleSetTargetRunnerImage(ctx context.Context, call apigen.SetTargetRunnerImageCall) (none apigen.SetTargetRunnerImageAnswer, _ error) {
+	r := requestOf(ctx)
+	req, err := bodyOf(call.Body)
+	if err != nil {
+		return none, err
 	}
 	if req.RunnerImage == nil {
-		syserr.WriteError(w, syserr.BadRequest("A runner image is set with {\"runnerImage\": \"<registry>/qits/qits-system-runner-go:<tag>\"}; DELETE clears it"))
-		return
+		return none, syserr.BadRequest("A runner image is set with {\"runnerImage\": \"<registry>/qits/qits-system-runner-go:<tag>\"}; DELETE clears it")
 	}
-	v, err := s.deps.Targets.SetRunnerImage(r.Context(), r.PathValue("id"), *req.RunnerImage, callerOperator(r))
+	v, err := s.deps.Targets.SetRunnerImage(ctx, call.ID(), *req.RunnerImage, callerOperator(r))
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.SetTargetRunnerImage200(v), nil
 }
 
 // handleClearTargetRunnerImage drops one target's own runner image: it follows the service pin again.
-func (s *Server) handleClearTargetRunnerImage(w http.ResponseWriter, r *http.Request) {
-	v, err := s.deps.Targets.ClearRunnerImage(r.Context(), r.PathValue("id"), callerOperator(r))
+func (s *Server) handleClearTargetRunnerImage(ctx context.Context, call apigen.ClearTargetRunnerImageCall) (none apigen.ClearTargetRunnerImageAnswer, _ error) {
+	r := requestOf(ctx)
+	v, err := s.deps.Targets.ClearRunnerImage(ctx, call.ID(), callerOperator(r))
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.ClearTargetRunnerImage200(v), nil
 }

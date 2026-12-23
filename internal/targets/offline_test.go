@@ -400,13 +400,13 @@ func TestOfflineTargetGivesUpItsReleaseWork(t *testing.T) {
 		}
 		switch r.Operation {
 		case targets.AuditWorkVolumeLost:
-			args, _ := r.Args.(map[string]any)
+			args := object(r.Args)
 			if r.Resource == nil || *r.Resource != held.VolumeName || r.Outcome != "LOST" ||
 				args["ownerApp"] != admitRelease || args["workKey"] != wk {
 				t.Fatalf("WORK_VOLUME_LOST row = %+v", r)
 			}
 		case targets.AuditLeaseLost:
-			args, _ := r.Args.(map[string]any)
+			args := object(r.Args)
 			if r.LeaseID == nil || r.Outcome != "ENDED" || args["to"] != "ENDED" ||
 				(*r.LeaseID == step && args["from"] != "RUNNING") || (*r.LeaseID == queued && args["from"] != "QUEUED") {
 				t.Fatalf("LEASE_LOST row = %+v", r)

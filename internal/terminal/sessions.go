@@ -17,17 +17,18 @@ import (
 	"github.com/google/uuid"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/dockercli"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
 // Kind identifies whether a terminal runs glances or docker exec.
-type Kind string
+type Kind = apigen.TerminalKind
 
-const (
-	KindGlances Kind = "GLANCES"
-	KindExec    Kind = "EXEC"
+var (
+	KindGlances = apigen.TerminalKindGlances
+	KindExec    = apigen.TerminalKindExec
 )
 
 // Launch describes how a terminal session was started.
@@ -38,30 +39,11 @@ type Launch struct {
 	Shell         string // "bash" or "sh"
 }
 
-// View is the REST representation of a live terminal session (TerminalView.java).
-type View struct {
-	ID              string         `json:"id"`
-	Kind            Kind           `json:"kind"`
-	Container       *ContainerView `json:"container"`
-	Shell           *string        `json:"shell"`
-	CreatedAt       time.Time      `json:"createdAt"`
-	CreatedBy       string         `json:"createdBy"`
-	AttachedClients int            `json:"attachedClients"`
-	SocketPath      string         `json:"socketPath"`
-}
-
-// ContainerView identifies the target container for an EXEC terminal.
-type ContainerView struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
-// Request is the POST /system/api/terminals request payload.
-type Request struct {
-	Kind      string `json:"kind"`
-	Container string `json:"container,omitempty"`
-	Shell     string `json:"shell,omitempty"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	View          = apigen.TerminalView
+	ContainerView = apigen.Container
+)
 
 // OutputSink receives terminal output frames.
 type OutputSink interface {
@@ -120,7 +102,7 @@ func (s *Session) View() View {
 		Shell:           sh,
 		CreatedAt:       s.createdAt,
 		CreatedBy:       s.createdBy,
-		AttachedClients: attached,
+		AttachedClients: int32(attached),
 		SocketPath:      SocketPathPrefix + s.id.String(),
 	}
 }
@@ -471,7 +453,7 @@ func (m *Sessions) Create(launch Launch, createdBy string) (Created, error) {
 	default:
 		_ = pty.Close()
 		settle(nil)
-		return Created{}, syserr.BadRequest("unsupported terminal kind: " + string(launch.Kind))
+		return Created{}, syserr.BadRequest("unsupported terminal kind: " + launch.Kind.String())
 	}
 
 	env := append(m.docker.Env(), "TERM=xterm-256color")

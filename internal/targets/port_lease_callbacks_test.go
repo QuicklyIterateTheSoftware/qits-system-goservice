@@ -30,7 +30,7 @@ func leaseConnectionEvents(o *leaseOutbox, targetID string) []map[string]any {
 func TestLeaseConnectionChangesAreAnnouncedOnce(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
 	lab := r.target("lab", 0)
-	if v, _ := r.svc.GetTargetView(r.ctx, lab); v.Connected || v.ConnectionState != "DISCONNECTED" || v.ConnectedSince != nil {
+	if v, _ := r.svc.GetTargetView(r.ctx, lab); v.Connected || v.ConnectionState.String() != "DISCONNECTED" || v.ConnectedSince != nil {
 		t.Fatalf("a target never connected reads %+v", v)
 	}
 
@@ -47,7 +47,7 @@ func TestLeaseConnectionChangesAreAnnouncedOnce(t *testing.T) {
 	if ack := stale.last(protocol.TypeAck); ack == nil || ack["slots"] != 0 {
 		t.Fatalf("a draining runner's Ack = %v, want 0 slots", ack)
 	}
-	if v, _ := r.svc.GetTargetView(r.ctx, lab); v.ConnectionState != "UPGRADING" || v.UpgradingTo == nil || *v.UpgradingTo != leasePin {
+	if v, _ := r.svc.GetTargetView(r.ctx, lab); v.ConnectionState.String() != "UPGRADING" || v.UpgradingTo == nil || *v.UpgradingTo != leasePin {
 		t.Fatalf("an upgrading target reads %+v", v)
 	}
 
@@ -354,7 +354,7 @@ func TestLeaseAProbeWithNoAnswerKeepsTheLastAnsweredLoginForAWhile(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return c.Grantable
+		return int(c.Grantable)
 	}
 	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "PRESENT", Kimi: "ABSENT", CheckedAt: at(0)})
 	announced := len(r.outbox.named("TargetLoginChanged"))

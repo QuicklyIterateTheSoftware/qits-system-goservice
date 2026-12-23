@@ -20,7 +20,7 @@ func (f *offlineFleet) workspace(ref string, reserved bool) string {
 	if err != nil {
 		f.t.Fatalf("create workspace lease %s: %v", ref, err)
 	}
-	if v.Reserved != reserved || v.SlotType != "WORKSPACE" {
+	if (v.Reserved != nil && *v.Reserved) != reserved || v.SlotType.String() != "WORKSPACE" {
 		f.t.Fatalf("lease %s reads reserved %v, slot type %s", ref, v.Reserved, v.SlotType)
 	}
 	return v.ID
@@ -66,7 +66,7 @@ func TestADeskAndAReservedWorkspaceShareTheReservation(t *testing.T) {
 		held int
 	}{{targets.SlotWorkspace, 1}, {targets.SlotDesk, 1}} {
 		v, err := f.svc.Capacity(f.ctx, c.slot)
-		if err != nil || v.Held != c.held {
+		if err != nil || int(v.Held) != c.held {
 			t.Fatalf("%s holds %d (%v), want %d", c.slot, v.Held, err, c.held)
 		}
 	}

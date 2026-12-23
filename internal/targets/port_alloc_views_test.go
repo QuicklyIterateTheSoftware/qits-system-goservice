@@ -1,6 +1,7 @@
 package targets
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/noop"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
 
@@ -21,19 +23,18 @@ func TestAllocALeaseViewCarriesItsAdoptionAndItsImageBuild(t *testing.T) {
 		ImageBuild: []byte(`{"commit":"abc","context":"docker"}`),
 		Resolvers:  []byte(`["10.0.0.2"]`),
 	})
-	adopt, ok := v.Adopt.(map[string]any)
-	if !ok || adopt["volume"] != "qits-rel-1" {
+	var adopt, ib map[string]any
+	if err := json.Unmarshal(v.Adopt, &adopt); err != nil || adopt["volume"] != "qits-rel-1" {
 		t.Fatalf("adopt %#v", v.Adopt)
 	}
-	ib, ok := v.ImageBuild.(map[string]any)
-	if !ok || ib["commit"] != "abc" || ib["context"] != "docker" {
+	if err := json.Unmarshal(v.ImageBuild, &ib); err != nil || ib["commit"] != "abc" || ib["context"] != "docker" {
 		t.Fatalf("imageBuild %#v", v.ImageBuild)
 	}
 	if len(v.Resolvers) != 1 || v.Resolvers[0] != "10.0.0.2" {
 		t.Fatalf("resolvers %v", v.Resolvers)
 	}
 	// Without either, both are null on the wire.
-	if bare := LeaseToView(store.Lease{ID: "l2"}); bare.Adopt != nil || bare.ImageBuild != nil || bare.Resolvers == nil {
+	if bare := LeaseToView(store.Lease{ID: "l2"}); string(bare.Adopt) != "null" || string(bare.ImageBuild) != "null" || bare.Resolvers == nil {
 		t.Fatalf("bare %+v", bare)
 	}
 }
@@ -48,7 +49,7 @@ func TestAllocACommandViewNamesItsArgvAndItsEnvKeysNeverItsValues(t *testing.T) 
 		CreatedAt: now, StartedAt: &now, EndedAt: &now,
 	})
 	if v.ID != "e1" || v.LeaseID != "l1" || *v.WorkKey != wk || len(v.Argv) != 3 || v.Argv[2] != "verify" ||
-		len(v.EnvKeys) != 1 || v.EnvKeys[0] != "TOKEN" || *v.Workdir != dir || *v.Key != key || v.State != "EXITED" ||
+		len(v.EnvKeys) != 1 || v.EnvKeys[0] != "TOKEN" || *v.Workdir != dir || *v.Key != key || v.State != apigen.LeaseExecStateExited ||
 		*v.ExitCode != 1 || !*v.OomKilled || *v.Detail != det || !v.CreatedAt.Equal(now) || !v.StartedAt.Equal(now) || !v.EndedAt.Equal(now) {
 		t.Fatalf("%+v", v)
 	}

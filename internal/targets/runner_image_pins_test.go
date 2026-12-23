@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/runner"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
@@ -41,12 +42,12 @@ func TestRunnerImagePins(t *testing.T) {
 	}
 	got := targets.BuildRunnerImagePins(pinsFor(svc), rows, now, nil)
 	want := targets.RunnerImagePins{GeneratedAt: now, Pins: []targets.RunnerImagePin{
-		{Image: "qits/qits-system-runner", Version: "2026.1222.100000", Targets: []targets.RunnerImagePinTarget{{Name: "ws-proof", Reason: "RUNNING"}}},
-		{Image: "qits/qits-system-runner-go", Version: "2026.1222.100000", Targets: []targets.RunnerImagePinTarget{{Name: "ws-proof", Reason: "RUNNING"}}},
-		{Image: "qits/qits-system-runner-go", Version: "2026.1222.191349", Targets: []targets.RunnerImagePinTarget{{Name: "qits-laptop", Reason: "PINNED"}}},
-		{Image: "qits/qits-system-runner-go", Version: "2026.1222.203357", Targets: []targets.RunnerImagePinTarget{{Name: "ws-proof", Reason: "PINNED"}}},
-		{Image: "qits/qits-system-runner-go", Version: svc, Service: true, Targets: []targets.RunnerImagePinTarget{
-			{Name: "java", Reason: "PINNED"}, {Name: "lab", Reason: "PINNED"}, {Name: "lab", Reason: "RUNNING"}, {Name: "odd", Reason: "PINNED"},
+		{Image: "qits/qits-system-runner", Version: "2026.1222.100000", Targets: []targets.RunnerImagePinTarget{{Name: "ws-proof", Reason: apigen.RunnerImagePinTargetReasonRunning}}},
+		{Image: "qits/qits-system-runner-go", Version: "2026.1222.100000", Targets: []targets.RunnerImagePinTarget{{Name: "ws-proof", Reason: apigen.RunnerImagePinTargetReasonRunning}}},
+		{Image: "qits/qits-system-runner-go", Version: "2026.1222.191349", Targets: []targets.RunnerImagePinTarget{{Name: "qits-laptop", Reason: apigen.RunnerImagePinTargetReasonPinned}}},
+		{Image: "qits/qits-system-runner-go", Version: "2026.1222.203357", Targets: []targets.RunnerImagePinTarget{{Name: "ws-proof", Reason: apigen.RunnerImagePinTargetReasonPinned}}},
+		{Image: "qits/qits-system-runner-go", Version: svc, Service: new(true), Targets: []targets.RunnerImagePinTarget{
+			{Name: "java", Reason: apigen.RunnerImagePinTargetReasonPinned}, {Name: "lab", Reason: apigen.RunnerImagePinTargetReasonPinned}, {Name: "lab", Reason: apigen.RunnerImagePinTargetReasonRunning}, {Name: "odd", Reason: apigen.RunnerImagePinTargetReasonPinned},
 		}},
 	}}
 	if !reflect.DeepEqual(got, want) {
@@ -61,9 +62,9 @@ func TestRunnerImagePinsRunningItsPin(t *testing.T) {
 	}, time.Now(), nil)
 	want := []targets.RunnerImagePin{
 		{Image: "qits/qits-system-runner-go", Version: "2026.1222.203357", Targets: []targets.RunnerImagePinTarget{
-			{Name: "ws-proof", Reason: "PINNED"}, {Name: "ws-proof", Reason: "RUNNING"},
+			{Name: "ws-proof", Reason: apigen.RunnerImagePinTargetReasonPinned}, {Name: "ws-proof", Reason: apigen.RunnerImagePinTargetReasonRunning},
 		}},
-		{Image: "qits/qits-system-runner-go", Version: "2026.1222.221317", Service: true, Targets: []targets.RunnerImagePinTarget{}},
+		{Image: "qits/qits-system-runner-go", Version: "2026.1222.221317", Service: new(true), Targets: []targets.RunnerImagePinTarget{}},
 	}
 	if !reflect.DeepEqual(got.Pins, want) {
 		t.Fatalf("pins = %+v", got.Pins)
@@ -81,12 +82,12 @@ func TestRunnerImagePinsOfAGoServicePin(t *testing.T) {
 		{Name: "new", RunnerVersion: sp("2026.1223.24632")},
 		{Name: "workstation", RunnerVersion: sp("2026.1222.232112")},
 	}, time.Now(), nil)
-	running := []targets.RunnerImagePinTarget{{Name: "workstation", Reason: "RUNNING"}}
+	running := []targets.RunnerImagePinTarget{{Name: "workstation", Reason: apigen.RunnerImagePinTargetReasonRunning}}
 	want := []targets.RunnerImagePin{
 		{Image: "qits/qits-system-runner", Version: "2026.1222.232112", Targets: running},
 		{Image: "qits/qits-system-runner-go", Version: "2026.1222.232112", Targets: running},
-		{Image: "qits/qits-system-runner-go", Version: "2026.1223.24632", Service: true, Targets: []targets.RunnerImagePinTarget{
-			{Name: "new", Reason: "PINNED"}, {Name: "new", Reason: "RUNNING"}, {Name: "workstation", Reason: "PINNED"},
+		{Image: "qits/qits-system-runner-go", Version: "2026.1223.24632", Service: new(true), Targets: []targets.RunnerImagePinTarget{
+			{Name: "new", Reason: apigen.RunnerImagePinTargetReasonPinned}, {Name: "new", Reason: apigen.RunnerImagePinTargetReasonRunning}, {Name: "workstation", Reason: apigen.RunnerImagePinTargetReasonPinned},
 		}},
 	}
 	if !reflect.DeepEqual(got.Pins, want) {

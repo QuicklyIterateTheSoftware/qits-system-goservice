@@ -61,7 +61,7 @@ func TestLeaseACommandStartsWithItsEnvironmentOnTheWireOnly(t *testing.T) {
 		frame["env"].(map[string]string)["MAVEN_OPTS"] != "-Xmx1g" || argv[0] != "/bin/sh" || argv[4] != "mvn verify" {
 		t.Fatalf("start frame = %v", frame)
 	}
-	if !slices.Equal(v.EnvKeys, []string{"MAVEN_OPTS"}) || v.Argv[3] != "qits-step" || *v.WorkKey != "rel-rr-1" || v.StartedAt == nil || v.State != "RUNNING" {
+	if !slices.Equal(v.EnvKeys, []string{"MAVEN_OPTS"}) || v.Argv[3] != "qits-step" || *v.WorkKey != "rel-rr-1" || v.StartedAt == nil || v.State.String() != "RUNNING" {
 		t.Fatalf("started = %+v", v)
 	}
 	row := f.r.execRow(v.ID)
@@ -128,7 +128,7 @@ func TestLeaseAStartTheRunnerRefusesLeavesAFailedCommandAndGivesItsKeyUp(t *test
 		t.Fatalf("commands = %d, %v", len(rows), err)
 	}
 	for _, e := range rows {
-		if e.State != "FAILED" || e.EndedAt == nil || e.Key != nil {
+		if e.State.String() != "FAILED" || e.EndedAt == nil || e.Key != nil {
 			t.Fatalf("failed start = %+v", e)
 		}
 	}
@@ -218,11 +218,11 @@ func TestLeaseReadsRefreshFromTheRunnerAndAMissingCommandFails(t *testing.T) {
 	for _, e := range rows {
 		switch e.ID {
 		case a:
-			if e.State != "EXITED" || *e.ExitCode != 137 || !*e.OomKilled {
+			if e.State.String() != "EXITED" || *e.ExitCode != 137 || !*e.OomKilled {
 				t.Fatalf("a = %+v", e)
 			}
 		case b:
-			if e.State != "FAILED" || !strings.Contains(*e.Detail, "no longer has it") {
+			if e.State.String() != "FAILED" || !strings.Contains(*e.Detail, "no longer has it") {
 				t.Fatalf("b = %+v", e)
 			}
 		}
@@ -232,7 +232,7 @@ func TestLeaseReadsRefreshFromTheRunnerAndAMissingCommandFails(t *testing.T) {
 	}
 	// Nothing runs any more: a read asks the runner nothing.
 	asked := len(f.s.typed(protocol.TypeExec))
-	if v, err := r.svc.GetLeaseExecView(r.ctx, f.lease, a); err != nil || v.State != "EXITED" || len(f.s.typed(protocol.TypeExec)) != asked {
+	if v, err := r.svc.GetLeaseExecView(r.ctx, f.lease, a); err != nil || v.State.String() != "EXITED" || len(f.s.typed(protocol.TypeExec)) != asked {
 		t.Fatalf("read = %+v, %v", v, err)
 	}
 	_, err = r.svc.GetLeaseExecView(r.ctx, f.lease, "00000000-0000-4000-8000-000000000999")
@@ -248,12 +248,12 @@ func TestLeaseReadsRefreshFromTheRunnerAndAMissingCommandFails(t *testing.T) {
 	f.s.answer(func(map[string]any) *protocol.ExecResult {
 		return &protocol.ExecResult{Status: "FAILED", Detail: leasePtr("docker died")}
 	})
-	if v, err := r.svc.GetLeaseExecView(r.ctx, f.lease, c); err != nil || v.State != "RUNNING" {
+	if v, err := r.svc.GetLeaseExecView(r.ctx, f.lease, c); err != nil || v.State.String() != "RUNNING" {
 		t.Fatalf("read with a failing runner = %+v, %v", v.State, err)
 	}
 	// A report without a state, or RUNNING, keeps it running.
 	f.s.answer(func(map[string]any) *protocol.ExecResult { return leaseOK(protocol.ExecReport{ExecID: c}) })
-	if v, _ := r.svc.GetLeaseExecView(r.ctx, f.lease, c); v.State != "RUNNING" {
+	if v, _ := r.svc.GetLeaseExecView(r.ctx, f.lease, c); v.State.String() != "RUNNING" {
 		t.Fatalf("read with a stateless report = %s", v.State)
 	}
 }
@@ -282,7 +282,7 @@ func TestLeaseAStartConfirmedDuringARefreshIsNotMissing(t *testing.T) {
 				protocol.ExecReport{ExecID: fresh, State: "RUNNING"})
 		},
 	}))
-	if v, err := r.svc.GetLeaseExecView(r.ctx, f.lease, other); err != nil || v.State != "RUNNING" {
+	if v, err := r.svc.GetLeaseExecView(r.ctx, f.lease, other); err != nil || v.State.String() != "RUNNING" {
 		t.Fatalf("other = %+v, %v", v, err)
 	}
 	if !slices.Equal(asks[0], []string{other}) {
@@ -295,7 +295,7 @@ func TestLeaseAStartConfirmedDuringARefreshIsNotMissing(t *testing.T) {
 		t.Fatalf("TargetExecChanged = %d, want 0", n)
 	}
 	// The next read asks for it, and it survives.
-	if v, err := r.svc.GetLeaseExecView(r.ctx, f.lease, fresh); err != nil || v.State != "RUNNING" {
+	if v, err := r.svc.GetLeaseExecView(r.ctx, f.lease, fresh); err != nil || v.State.String() != "RUNNING" {
 		t.Fatalf("fresh = %+v, %v", v, err)
 	}
 	if len(asks) != 2 || !slices.Contains(asks[1], fresh) {
@@ -307,7 +307,7 @@ func TestLeaseAStartConfirmedDuringARefreshIsNotMissing(t *testing.T) {
 			return leaseOK(protocol.ExecReport{ExecID: other, State: "RUNNING"})
 		},
 	}))
-	if v, _ := r.svc.GetLeaseExecView(r.ctx, f.lease, fresh); v.State != "FAILED" || !strings.Contains(*v.Detail, "no longer has it") {
+	if v, _ := r.svc.GetLeaseExecView(r.ctx, f.lease, fresh); v.State.String() != "FAILED" || !strings.Contains(*v.Detail, "no longer has it") {
 		t.Fatalf("a lost command = %+v", v)
 	}
 }
@@ -330,7 +330,7 @@ func TestLeaseACommandOfALeaseThatStoppedFailsAndAnUnconfirmedOneOnlyWhenOld(t *
 	r.exec("update lease set state='EXITED' where id=$1", f.lease)
 	rows, _ := r.svc.ListLeaseExecs(r.ctx, f.lease, nil)
 	for _, e := range rows {
-		if e.ID == fresh && (e.State != "FAILED" || !strings.Contains(*e.Detail, "EXITED")) {
+		if e.ID == fresh && (e.State.String() != "FAILED" || !strings.Contains(*e.Detail, "EXITED")) {
 			t.Fatalf("a command of an exited lease = %+v", e)
 		}
 	}
@@ -370,10 +370,10 @@ func TestLeaseACancelReachesTheRunnerAndAnEndedCommandIsAnsweredAsItIs(t *testin
 		},
 	}))
 	v, err := r.svc.CancelLeaseExec(r.ctx, f.lease, a, leaseRelease, false)
-	if err != nil || v.State != "CANCELLED" || *v.ExitCode != 143 || *v.Detail != "killed" || v.EndedAt == nil {
+	if err != nil || v.State.String() != "CANCELLED" || *v.ExitCode != 143 || *v.Detail != "killed" || v.EndedAt == nil {
 		t.Fatalf("cancel = %+v, %v", v, err)
 	}
-	if again, err := r.svc.CancelLeaseExec(r.ctx, f.lease, a, leaseRelease, true); err != nil || again.State != "CANCELLED" {
+	if again, err := r.svc.CancelLeaseExec(r.ctx, f.lease, a, leaseRelease, true); err != nil || again.State.String() != "CANCELLED" {
 		t.Fatalf("cancel again = %+v, %v", again, err)
 	}
 	if n := len(r.outbox.named("TargetExecChanged")); n != 1 {
@@ -407,7 +407,7 @@ func TestLeaseACancelRecordsOnlyWhatTheRunnerReports(t *testing.T) {
 		},
 		"CANCEL": func(map[string]any) *protocol.ExecResult { return leaseOK() },
 	}))
-	if v, err := r.svc.CancelLeaseExec(r.ctx, f.lease, done, leaseRelease, false); err != nil || v.State != "EXITED" || *v.ExitCode != 0 {
+	if v, err := r.svc.CancelLeaseExec(r.ctx, f.lease, done, leaseRelease, false); err != nil || v.State.String() != "EXITED" || *v.ExitCode != 0 {
 		t.Fatalf("cancel of an ended command = %+v, %v", v, err)
 	}
 	if n := cancels(); n != 0 {
@@ -427,7 +427,7 @@ func TestLeaseACancelRecordsOnlyWhatTheRunnerReports(t *testing.T) {
 		"STATES": running,
 		"CANCEL": func(map[string]any) *protocol.ExecResult { return leaseOK() },
 	}))
-	if v, err := r.svc.CancelLeaseExec(r.ctx, f.lease, b, leaseRelease, false); err != nil || v.State != "RUNNING" {
+	if v, err := r.svc.CancelLeaseExec(r.ctx, f.lease, b, leaseRelease, false); err != nil || v.State.String() != "RUNNING" {
 		t.Fatalf("cancel without a report = %+v, %v", v, err)
 	}
 	r.svc.OnExecExited(r.ctx, f.lab, protocol.ExecExited{LeaseID: f.lease, Report: protocol.ExecReport{

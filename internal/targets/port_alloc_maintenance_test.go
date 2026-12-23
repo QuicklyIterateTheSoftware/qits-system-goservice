@@ -65,7 +65,7 @@ func TestAllocMaintenanceAnAdHocWindowIsSetAnnouncedAndCleared(t *testing.T) {
 	if err != nil {
 		t.Fatalf("set: %v", err)
 	}
-	if !v.Maintenance.Active || *v.Maintenance.Kind != "AD_HOC" || *v.Maintenance.Reason != "kernel update" || *v.Maintenance.Leases != targets.MaintenanceDrain {
+	if !v.Maintenance.Active || v.Maintenance.Kind.String() != "AD_HOC" || *v.Maintenance.Reason != "kernel update" || v.Maintenance.Leases.String() != targets.MaintenanceDrain {
 		t.Fatalf("maintenance %+v", v.Maintenance)
 	}
 	if v.MaintenanceWindow == nil || !v.MaintenanceWindow.Active || *v.MaintenanceWindow.SetBy != allocOps.Actor {
@@ -130,7 +130,7 @@ func TestAllocMaintenanceAWindowThatStartsLaterIsAnnouncedWhenItStartsAndCleared
 	if err != nil {
 		t.Fatalf("set: %v", err)
 	}
-	if v.Maintenance.Active || v.MaintenanceWindow == nil || v.MaintenanceWindow.Active || v.MaintenanceWindow.Leases != targets.MaintenanceEnd {
+	if v.Maintenance.Active || v.MaintenanceWindow == nil || v.MaintenanceWindow.Active || v.MaintenanceWindow.Leases.String() != targets.MaintenanceEnd {
 		t.Fatalf("a later window is set, not active: %+v %+v", v.Maintenance, v.MaintenanceWindow)
 	}
 	running := f.lease("DESK", "qits-projects", "qits", nil, &f.lab, nil, "RUNNING")

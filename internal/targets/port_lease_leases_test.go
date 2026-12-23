@@ -99,7 +99,7 @@ func TestLeaseAReleaseLeaseNamesARepositoryOfItsOwnProjectAndTheEstateCarriesIt(
 		t.Fatalf("create: %v", err)
 	}
 	if v.Repository == nil || *v.Repository != "qits-ci-service" || *v.ProjectID != project || v.State != "QUEUED" ||
-		v.Spec["limits"].(map[string]any)["memory"] != "128m" {
+		memoryLimit(v) != "128m" {
 		t.Fatalf("created = %+v", v)
 	}
 	if _, err := r.svc.Pass(r.ctx); err != nil {
@@ -170,7 +170,7 @@ func TestLeaseAnImageBuildLeaseTakesTheDefaultMemoryAndABuildFromGitNamesItsComm
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if v.ReleaseMemory == nil || *v.ReleaseMemory != 4000 || v.ImageBuild == nil || v.Spec["limits"].(map[string]any)["memory"] != r.cfg.Targets.ReleaseCheckoutMemory {
+	if v.ReleaseMemory == nil || *v.ReleaseMemory != 4000 || v.ImageBuild == nil || memoryLimit(v) != r.cfg.Targets.ReleaseCheckoutMemory {
 		t.Fatalf("default image build = %+v", v)
 	}
 	v, err = build("b-5", map[string]any{"dockerfile": "Dockerfile"}, goodEnv, leasePtr(2500))
@@ -200,7 +200,7 @@ func TestLeaseALeaseOfALostVolumeIsRefusedAndAnAdoptIsKept(t *testing.T) {
 	if err != nil {
 		t.Fatalf("adopt: %v", err)
 	}
-	if a, _ := v.Adopt.(map[string]any); a["container"] != "old-ws" || a["volume"] != "old-vol" {
+	if a := object(v.Adopt); a["container"] != "old-ws" || a["volume"] != "old-vol" {
 		t.Fatalf("adopt = %v", v.Adopt)
 	}
 }
@@ -272,7 +272,7 @@ func TestLeaseAResizeIsRefusedWhereItMeansNothing(t *testing.T) {
 	leaseWant(t, err, 404, "")
 
 	v, err := r.svc.ResizeLease(r.ctx, queued.ID, leaseRelease, leasePtr(700))
-	if err != nil || *v.ReleaseMemory != 700 || v.Spec["limits"].(map[string]any)["memory"] != "700m" || *v.SpecHash == *queued.SpecHash {
+	if err != nil || *v.ReleaseMemory != 700 || memoryLimit(v) != "700m" || *v.SpecHash == *queued.SpecHash {
 		t.Fatalf("queued resize = %+v, %v", v, err)
 	}
 
@@ -332,8 +332,8 @@ func TestLeaseReplaceLeaseSpecRollsTheSpecAndKeepsItsRequires(t *testing.T) {
 		t.Fatalf("replace: %v", err)
 	}
 	if *rolled.SpecHash == *v.SpecHash || !slices.Equal(targets.RequiresOf(r.leaseRow(v.ID).Spec), []string{"kvm"}) ||
-		rolled.Spec["limits"].(map[string]any)["memory"] != "100m" {
-		t.Fatalf("rolled = %+v", rolled.Spec)
+		memoryLimit(rolled) != "100m" {
+		t.Fatalf("rolled = %+v", string(rolled.Spec))
 	}
 	if s.last(protocol.TypeEstate) == nil {
 		t.Fatal("the rolled spec was not pushed")
@@ -598,7 +598,7 @@ func TestLeaseOnePreparerStandsOnEachTargetThatOffersReleaseMemory(t *testing.T)
 	}
 	pins := []string{}
 	for _, l := range v.Leases {
-		if l.Role == nil || *l.Role != protocol.RolePreparer || *l.ReleaseMemory != 0 || !strings.HasPrefix(l.OwnerRef, targets.PreparerOwnerRefPrefix) {
+		if l.Role == nil || l.Role.String() != protocol.RolePreparer || *l.ReleaseMemory != 0 || !strings.HasPrefix(l.OwnerRef, targets.PreparerOwnerRefPrefix) {
 			t.Fatalf("preparer lease = %+v", l)
 		}
 		pins = append(pins, *l.PinTargetID)

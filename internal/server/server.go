@@ -3,17 +3,18 @@
 package server
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 
+	"qits.wohlben.eu/qits-integrations-golib/apicall"
 	"qits.wohlben.eu/qits-integrations-golib/apidocs"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
 	"qits.wohlben.eu/qits-integrations-golib/health"
 	"qits.wohlben.eu/qits-system-goservice/docs"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/reads"
 	"qits.wohlben.eu/qits-system-goservice/internal/runner"
@@ -23,22 +24,22 @@ import (
 )
 
 const (
-	roleAdmin         = "qits:admin"
-	roleAdminAgent    = "qits:admin-agent"
-	roleDeskAdmin     = "qits:desk-admin"
-	roleSystem        = "qits:system"
-	roleAgent         = "qits:agent"
-	roleDesk          = "qits:desk"
-	roleTargetReg     = "qits:target-runner-registration"
-	roleTargetRunner  = "qits:target-runner"
+	roleAdmin        = "qits:admin"
+	roleAdminAgent   = "qits:admin-agent"
+	roleDeskAdmin    = "qits:desk-admin"
+	roleSystem       = "qits:system"
+	roleAgent        = "qits:agent"
+	roleDesk         = "qits:desk"
+	roleTargetReg    = "qits:target-runner-registration"
+	roleTargetRunner = "qits:target-runner"
 )
 
 var (
-	rolesOperator        = []string{roleAdmin, roleAdminAgent, roleDeskAdmin}
-	rolesOperatorSystem  = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem}
-	rolesReadAll         = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem, roleAgent}
-	rolesLeaseOwnerOrOp  = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem}
-	rolesTargetRegister  = []string{roleTargetReg, roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem}
+	rolesOperator       = []string{roleAdmin, roleAdminAgent, roleDeskAdmin}
+	rolesOperatorSystem = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem}
+	rolesReadAll        = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem, roleAgent}
+	rolesLeaseOwnerOrOp = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem}
+	rolesTargetRegister = []string{roleTargetReg, roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem}
 	// rolesHolder are the roles a person may hold (qits-4754). A claim or a report also needs the
 	// lease's holder as its subject, so no role alone opens one. qits:system is no person's.
 	rolesHolder = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleDesk, roleAgent}
@@ -113,125 +114,146 @@ func (s *Server) registerRoutesOn(m Mux) {
 	qMux.Handle("GET /q/openapi", apidocs.Handler(docs.OpenAPI))
 	m.Handle("/system/q/", http.StripPrefix("/system", qMux))
 
-	// --- System / Host / Node / Swarm / Terminals ---
-	m.HandleFunc("GET /system/api/overview", s.withRoles(rolesReadAll, s.handleOverview))
-	m.HandleFunc("GET /system/api/nodes/{id}/containers", s.withRoles(rolesReadAll, s.handleNodeContainers))
-	m.HandleFunc("GET /system/api/nodes/{id}/containers/{cid}", s.withRoles(rolesReadAll, s.handleNodeContainer))
-	m.HandleFunc("GET /system/api/nodes/{id}/containers/{cid}/logs", s.withRoles(rolesReadAll, s.handleNodeContainerLogs))
-	m.HandleFunc("GET /system/api/nodes/{id}/images", s.withRoles(rolesReadAll, s.handleNodeImages))
-	m.HandleFunc("GET /system/api/nodes/{id}/volumes", s.withRoles(rolesReadAll, s.handleNodeVolumes))
-	m.HandleFunc("GET /system/api/nodes/{id}/networks", s.withRoles(rolesReadAll, s.handleNodeNetworks))
-
-	m.HandleFunc("GET /system/api/swarm/nodes", s.withRoles(rolesReadAll, s.handleSwarmNodes))
-	m.HandleFunc("GET /system/api/swarm/nodes/{id}", s.withRoles(rolesReadAll, s.handleSwarmNode))
-	m.HandleFunc("GET /system/api/swarm/nodes/{id}/tasks", s.withRoles(rolesReadAll, s.handleSwarmNodeTasks))
-	m.HandleFunc("GET /system/api/swarm/services", s.withRoles(rolesReadAll, s.handleSwarmServices))
-	m.HandleFunc("GET /system/api/swarm/services/{id}", s.withRoles(rolesReadAll, s.handleSwarmService))
-	m.HandleFunc("GET /system/api/swarm/configs", s.withRoles(rolesReadAll, s.handleSwarmConfigs))
-	m.HandleFunc("GET /system/api/swarm/configs/{id}", s.withRoles(rolesReadAll, s.handleSwarmConfig))
-	m.HandleFunc("GET /system/api/swarm/secrets", s.withRoles(rolesReadAll, s.handleSwarmSecrets))
-
-	m.HandleFunc("GET /system/api/terminals", s.withRoles(rolesReadAll, s.handleListTerminals))
-	m.HandleFunc("POST /system/api/terminals", s.withRoles(rolesOperatorSystem, s.handleOpenTerminal))
-	// GET /system/api/terminals/{id} handles BOTH REST metadata GET and WebSocket upgrade!
-	m.HandleFunc("GET /system/api/terminals/{id}", s.handleTerminalGetOrWS)
-	m.HandleFunc("DELETE /system/api/terminals/{id}", s.withRoles(rolesOperatorSystem, s.handleCloseTerminal))
-
-	// --- Targets ---
-	m.HandleFunc("GET /system/api/targets", s.withRoles(rolesReadAll, s.handleListTargets))
-	// The runner image tags the registry gc must keep (qits-4786); qits-orchestrator reads it as qits:system.
-	m.HandleFunc("GET /system/api/pins", s.withRoles(rolesReadAll, s.handleRunnerImagePins))
-	// This, PATCH, registration-token and greenlight admit qits:system: the bootstrap sets up the first
-	// target with it (qits-4832), and by the ruling of qits-543 it opens every service door.
-	m.HandleFunc("POST /system/api/targets", s.withRoles(rolesOperatorSystem, s.handleCreateTarget))
-	m.HandleFunc("GET /system/api/targets/install.sh", s.withRoles(rolesTargetRegister, s.handleInstallScript))
-	m.HandleFunc("GET /system/api/targets/capacity", s.withRoles(rolesReadAll, s.handleTargetsCapacity))
-	m.HandleFunc("GET /system/api/targets/usage", s.withRoles(rolesReadAll, s.handleTargetsUsage))
-	m.HandleFunc("GET /system/api/targets/warm-images", s.withRoles(rolesReadAll, s.handleWarmImages))
-
-	// {id} is the target's name or its id. withTarget puts the id in its place, after the role check.
-	// The docker routes resolve it themselves, since they need the target too.
-	m.HandleFunc("GET /system/api/targets/{id}", s.withRoles(rolesReadAll, s.withTarget(s.handleGetTarget)))
-	m.HandleFunc("PATCH /system/api/targets/{id}", s.withRoles(rolesOperatorSystem, s.withTarget(s.handlePatchTarget)))
-	m.HandleFunc("DELETE /system/api/targets/{id}", s.withRoles(rolesOperator, s.withTarget(s.handleDeleteTarget)))
-	m.HandleFunc("POST /system/api/targets/{id}/registration-token", s.withRoles(rolesOperatorSystem, s.withTarget(s.handleRotateRegistrationToken)))
-	m.HandleFunc("POST /system/api/targets/{id}/register", s.withRoles(rolesTargetRegister, s.withTarget(s.handleRegisterTarget)))
-	m.HandleFunc("POST /system/api/targets/{id}/registration-check", s.withRoles(rolesOperatorSystem, s.withTarget(s.handleRegistrationCheck)))
-	m.HandleFunc("POST /system/api/targets/{id}/greenlight", s.withRoles(rolesOperatorSystem, s.withTarget(s.handleGreenlightTarget)))
-	m.HandleFunc("GET /system/api/targets/{id}/health", s.withRoles(rolesReadAll, s.withTarget(s.handleGetTargetHealth)))
-	m.HandleFunc("POST /system/api/targets/{id}/healthcheck", s.withRoles(rolesOperatorSystem, s.withTarget(s.handleTriggerHealthCheck)))
-	m.HandleFunc("POST /system/api/targets/{id}/login-check", s.withRoles(rolesOperatorSystem, s.withTarget(s.handleLoginCheck)))
-	m.HandleFunc("POST /system/api/targets/{id}/node-mirror/reset", s.withRoles(rolesOperator, s.withTarget(s.handleResetNodeMirror)))
-	m.HandleFunc("POST /system/api/targets/{id}/slots/recalculate", s.withRoles(rolesOperator, s.withTarget(s.handleRecalculateSlots)))
-	// The target's own runner image, its per-target runner pin (qits-4294).
-	m.HandleFunc("PUT /system/api/targets/{id}/runner-image", s.withRoles(rolesOperator, s.withTarget(s.handleSetTargetRunnerImage)))
-	m.HandleFunc("DELETE /system/api/targets/{id}/runner-image", s.withRoles(rolesOperator, s.withTarget(s.handleClearTargetRunnerImage)))
-
-	// Target maintenance windows (qits-3705)
-	m.HandleFunc("POST /system/api/targets/{id}/maintenance", s.withRoles(rolesMaintenance, s.withTarget(s.handleSetTargetMaintenance)))
-	m.HandleFunc("DELETE /system/api/targets/{id}/maintenance", s.withRoles(rolesMaintenance, s.withTarget(s.handleClearTargetMaintenance)))
-	m.HandleFunc("GET /system/api/targets/{id}/maintenance/schedules", s.withRoles(rolesReadAll, s.withTarget(s.handleListTargetMaintenanceSchedules)))
-	m.HandleFunc("POST /system/api/targets/{id}/maintenance/schedules", s.withRoles(rolesMaintenance, s.withTarget(s.handleAddTargetMaintenanceSchedule)))
-	m.HandleFunc("DELETE /system/api/targets/{id}/maintenance/schedules/{scheduleId}", s.withRoles(rolesMaintenance, s.withTarget(s.handleRemoveTargetMaintenanceSchedule)))
-
-	// Target Sign-Ins
-	m.HandleFunc("POST /system/api/targets/{id}/sign-ins", s.withRoles(rolesOperator, s.withTarget(s.handleStartSignIn)))
-	m.HandleFunc("GET /system/api/targets/{id}/sign-ins/{signInId}", s.withRoles(rolesOperator, s.withTarget(s.handleGetSignIn)))
-	m.HandleFunc("POST /system/api/targets/{id}/sign-ins/{signInId}/code", s.withRoles(rolesOperator, s.withTarget(s.handleSignInCode)))
-	m.HandleFunc("DELETE /system/api/targets/{id}/sign-ins/{signInId}", s.withRoles(rolesOperator, s.withTarget(s.handleCancelSignIn)))
-
-	// Target Remote Docker Operations
-	m.HandleFunc("GET /system/api/targets/{id}/docker/containers", s.withRoles(rolesOperator, s.handleTargetDockerContainers))
-	m.HandleFunc("GET /system/api/targets/{id}/docker/containers/{name}", s.withRoles(rolesOperator, s.handleTargetDockerInspectContainer))
-	m.HandleFunc("GET /system/api/targets/{id}/docker/containers/{name}/logs", s.withRoles(rolesOperator, s.handleTargetDockerContainerLogs))
-	m.HandleFunc("POST /system/api/targets/{id}/docker/containers/{name}/exec", s.withRoles(rolesOperator, s.handleTargetDockerContainerExec))
-	m.HandleFunc("POST /system/api/targets/{id}/docker/containers/{name}/stop", s.withRoles(rolesOperator, s.handleTargetDockerContainerStop))
-	m.HandleFunc("DELETE /system/api/targets/{id}/docker/containers/{name}", s.withRoles(rolesOperator, s.handleTargetDockerContainerRemove))
-	m.HandleFunc("GET /system/api/targets/{id}/docker/volumes", s.withRoles(rolesOperator, s.handleTargetDockerVolumes))
-	m.HandleFunc("GET /system/api/targets/{id}/docker/volumes/{name}", s.withRoles(rolesOperator, s.handleTargetDockerInspectVolume))
-	m.HandleFunc("GET /system/api/targets/{id}/docker/disk-usage", s.withRoles(rolesOperatorSystem, s.handleTargetDockerDiskUsage))
-	m.HandleFunc("GET /system/api/targets/{id}/docker/volume-sizes", s.withRoles(rolesOperator, s.handleTargetDockerVolumeSizes))
-	m.HandleFunc("GET /system/api/targets/{id}/docker/audit", s.withRoles(rolesOperator, s.handleTargetDockerAudit))
-	// Host cleanup (qits-4262): the docker write doors' roles plus qits:system, qits-orchestrator's.
-	m.HandleFunc("POST /system/api/targets/{id}/docker/gc/images", s.withRoles(rolesOperatorSystem, s.handleTargetDockerGCImages))
-	m.HandleFunc("POST /system/api/targets/{id}/docker/gc/volumes", s.withRoles(rolesOperatorSystem, s.handleTargetDockerGCVolumes))
-	m.HandleFunc("POST /system/api/targets/{id}/docker/gc/build-cache", s.withRoles(rolesOperatorSystem, s.handleTargetDockerGCBuildCache))
-
-	// --- Leases & Lease Execs ---
-	m.HandleFunc("GET /system/api/leases", s.withRoles(rolesReadAll, s.handleListLeases))
-	m.HandleFunc("POST /system/api/leases", s.withRoles(rolesLeaseOwnerOrOp, s.handleCreateLease))
-	m.HandleFunc("GET /system/api/leases/{id}", s.withRoles(rolesReadAll, s.handleGetLease))
-	m.HandleFunc("DELETE /system/api/leases/{id}", s.withRoles(rolesLeaseOwnerOrOp, s.handleEndLease))
-	m.HandleFunc("PUT /system/api/leases/{id}/spec", s.withRoles(rolesLeaseOwnerOrOp, s.handleReplaceLeaseSpec))
-	m.HandleFunc("PUT /system/api/leases/{id}/memory", s.withRoles(rolesLeaseOwnerOrOp, s.handleResizeLease))
-	m.HandleFunc("PUT /system/api/leases/{id}/priority", s.withRoles(rolesLeaseOwnerOrOp, s.handleReprioritizeLease))
-	m.HandleFunc("POST /system/api/leases/{id}/refresh", s.withRoles(rolesLeaseOwnerOrOp, s.handleRefreshLease))
-	m.HandleFunc("POST /system/api/leases/{id}/claim", s.withRoles(rolesHolder, s.handleClaimLease))
-	m.HandleFunc("POST /system/api/leases/{id}/report", s.withRoles(rolesHolder, s.handleReportLease))
-	m.HandleFunc("GET /system/api/leases/{id}/logs", s.withRoles(rolesOperator, s.handleLeaseLogs))
-	m.HandleFunc("GET /system/api/leases/{id}/log-page", s.withRoles(rolesLeaseOwnerOrOp, s.handleLeaseLogPage))
-
-	m.HandleFunc("GET /system/api/leases/{id}/execs", s.withRoles(rolesReadAll, s.handleListLeaseExecs))
-	m.HandleFunc("POST /system/api/leases/{id}/execs", s.withRoles(rolesLeaseOwnerOrOp, s.handleStartLeaseExec))
-	m.HandleFunc("GET /system/api/leases/{id}/execs/{execId}", s.withRoles(rolesReadAll, s.handleGetLeaseExec))
-	m.HandleFunc("GET /system/api/leases/{id}/execs/{execId}/log-page", s.withRoles(rolesLeaseOwnerOrOp, s.handleLeaseExecLogPage))
-	m.HandleFunc("POST /system/api/leases/{id}/execs/{execId}/cancel", s.withRoles(rolesLeaseOwnerOrOp, s.handleCancelLeaseExec))
-
-	// --- Release Preparer ---
-	m.HandleFunc("GET /system/api/release-preparer", s.withRoles(rolesReadAll, s.handleGetReleasePreparer))
-	m.HandleFunc("PUT /system/api/release-preparer", s.withRoles(rolesLeaseOwnerOrOp, s.handlePutReleasePreparer))
-	m.HandleFunc("DELETE /system/api/release-preparer", s.withRoles(rolesLeaseOwnerOrOp, s.handleDeleteReleasePreparer))
-
-	// --- Work Volumes ---
-	m.HandleFunc("GET /system/api/work-volumes", s.withRoles(rolesReadAll, s.handleListWorkVolumes))
-	m.HandleFunc("PUT /system/api/work-volumes/{workKey}", s.withRoles(rolesLeaseOwnerOrOp, s.handleHoldWorkVolume))
-	m.HandleFunc("DELETE /system/api/work-volumes/{workKey}", s.withRoles(rolesLeaseOwnerOrOp, s.handlePurgeOwnWorkVolume))
-	m.HandleFunc("DELETE /system/api/work-volumes/{ownerApp}/{workKey}", s.withRoles(rolesOperator, s.handlePurgeOperatorWorkVolume))
+	apigen.RegisterLeaseController(m, s, s.gate, failed, wire)
+	apigen.RegisterLeaseExecController(m, s, s.gate, failed, wire)
+	apigen.RegisterLeaseLogPageController(m, s, s.gate, failed, wire)
+	apigen.RegisterLeaseLogsController(m, s, s.gate, failed, wire)
+	apigen.RegisterNodeController(m, s, s.gate, failed, wire)
+	apigen.RegisterOverviewController(m, s, s.gate, failed, wire)
+	apigen.RegisterTargetController(m, s, s.gate, failed, wire)
+	apigen.RegisterReleasePreparerController(m, s, s.gate, failed, wire)
+	apigen.RegisterSwarmController(m, s, s.gate, failed, wire)
+	apigen.RegisterTargetDockerController(m, s, s.gate, failed, wire)
+	apigen.RegisterTargetMaintenanceController(m, s, s.gate, failed, wire)
+	apigen.RegisterTerminalController(m, s, s.gate, failed, wire)
+	apigen.RegisterWorkVolumeController(m, s, s.gate, failed, wire)
 
 	// --- Runner WebSocket control plane ---
 	if s.deps.RunnerSocket != nil {
 		m.Handle("/system/targets/socket", s.authenticate(s.deps.RunnerSocket))
 	}
+}
+
+// wire is how the service reads calls: a parameter loses the spaces around it, and an empty one is
+// not given.
+var wire = apicall.Options{LooseParameters: true}
+
+// rule is who may call an operation, and whether its {id} is a target.
+type rule struct {
+	roles []string
+	// target is the name or the id of a target: withTarget puts the id in its place. The docker
+	// operations resolve it themselves, since they need the target too.
+	target bool
+}
+
+var rules = map[apicall.Operation]rule{
+	apigen.OpListLeases:                      {rolesReadAll, false},
+	apigen.OpCreateLease:                     {rolesLeaseOwnerOrOp, false},
+	apigen.OpEndLease:                        {rolesLeaseOwnerOrOp, false},
+	apigen.OpGetLease:                        {rolesReadAll, false},
+	apigen.OpClaimLease:                      {rolesHolder, false},
+	apigen.OpListLeaseExecs:                  {rolesReadAll, false},
+	apigen.OpStartLeaseExec:                  {rolesLeaseOwnerOrOp, false},
+	apigen.OpGetLeaseExec:                    {rolesReadAll, false},
+	apigen.OpCancelLeaseExec:                 {rolesLeaseOwnerOrOp, false},
+	apigen.OpLeaseExecLogPage:                {rolesLeaseOwnerOrOp, false},
+	apigen.OpLeaseLogPage:                    {rolesLeaseOwnerOrOp, false},
+	apigen.OpLeaseLogs:                       {rolesOperator, false},
+	apigen.OpResizeLeaseMemory:               {rolesLeaseOwnerOrOp, false},
+	apigen.OpSetLeasePriority:                {rolesLeaseOwnerOrOp, false},
+	apigen.OpRefreshLease:                    {rolesLeaseOwnerOrOp, false},
+	apigen.OpReportLease:                     {rolesHolder, false},
+	apigen.OpReplaceLeaseSpec:                {rolesLeaseOwnerOrOp, false},
+	apigen.OpListNodeContainers:              {rolesReadAll, false},
+	apigen.OpGetNodeContainer:                {rolesReadAll, false},
+	apigen.OpGetContainerLogs:                {rolesReadAll, false},
+	apigen.OpListNodeImages:                  {rolesReadAll, false},
+	apigen.OpListNodeNetworks:                {rolesReadAll, false},
+	apigen.OpListNodeVolumes:                 {rolesReadAll, false},
+	apigen.OpGetOverview:                     {rolesReadAll, false},
+	apigen.OpListRunnerImagePins:             {rolesReadAll, false},
+	apigen.OpDeleteReleasePreparer:           {rolesLeaseOwnerOrOp, false},
+	apigen.OpGetReleasePreparer:              {rolesReadAll, false},
+	apigen.OpPutReleasePreparer:              {rolesLeaseOwnerOrOp, false},
+	apigen.OpListSwarmConfigs:                {rolesReadAll, false},
+	apigen.OpGetSwarmConfig:                  {rolesReadAll, false},
+	apigen.OpListSwarmNodes:                  {rolesReadAll, false},
+	apigen.OpGetSwarmNode:                    {rolesReadAll, false},
+	apigen.OpListSwarmNodeTasks:              {rolesReadAll, false},
+	apigen.OpListSwarmSecrets:                {rolesReadAll, false},
+	apigen.OpListSwarmServices:               {rolesReadAll, false},
+	apigen.OpGetSwarmService:                 {rolesReadAll, false},
+	apigen.OpListTargets:                     {rolesReadAll, false},
+	apigen.OpCreateTarget:                    {rolesOperatorSystem, false},
+	apigen.OpGetTargetCapacity:               {rolesReadAll, false},
+	apigen.OpGetTargetInstallScript:          {rolesTargetRegister, false},
+	apigen.OpGetTargetsUsage:                 {rolesReadAll, false},
+	apigen.OpListWarmImages:                  {rolesReadAll, false},
+	apigen.OpDeleteTarget:                    {rolesOperator, true},
+	apigen.OpGetTarget:                       {rolesReadAll, true},
+	apigen.OpPatchTarget:                     {rolesOperatorSystem, true},
+	apigen.OpTargetAudit:                     {rolesOperator, false},
+	apigen.OpListTargetContainers:            {rolesOperator, false},
+	apigen.OpRemoveTargetContainer:           {rolesOperator, false},
+	apigen.OpInspectTargetContainer:          {rolesOperator, false},
+	apigen.OpExecInTargetContainer:           {rolesOperator, false},
+	apigen.OpTargetContainerLogs:             {rolesOperator, false},
+	apigen.OpStopTargetContainer:             {rolesOperator, false},
+	apigen.OpTargetDiskUsage:                 {rolesOperatorSystem, false},
+	apigen.OpGcTargetBuildCache:              {rolesOperatorSystem, false},
+	apigen.OpGcTargetImages:                  {rolesOperatorSystem, false},
+	apigen.OpGcTargetVolumes:                 {rolesOperatorSystem, false},
+	apigen.OpTargetVolumeSizes:               {rolesOperator, false},
+	apigen.OpListTargetVolumes:               {rolesOperator, false},
+	apigen.OpInspectTargetVolume:             {rolesOperator, false},
+	apigen.OpGreenlightTarget:                {rolesOperatorSystem, true},
+	apigen.OpGetTargetHealth:                 {rolesReadAll, true},
+	apigen.OpRequestTargetHealthCheck:        {rolesOperatorSystem, true},
+	apigen.OpRequestTargetLoginCheck:         {rolesOperatorSystem, true},
+	apigen.OpClearTargetMaintenance:          {rolesMaintenance, true},
+	apigen.OpSetTargetMaintenance:            {rolesMaintenance, true},
+	apigen.OpListTargetMaintenanceSchedules:  {rolesReadAll, true},
+	apigen.OpAddTargetMaintenanceSchedule:    {rolesMaintenance, true},
+	apigen.OpRemoveTargetMaintenanceSchedule: {rolesMaintenance, true},
+	apigen.OpResetTargetNodeMirror:           {rolesOperator, true},
+	apigen.OpRegisterTarget:                  {rolesTargetRegister, true},
+	apigen.OpCheckTargetRegistration:         {rolesOperatorSystem, true},
+	apigen.OpRotateTargetRegistrationToken:   {rolesOperatorSystem, true},
+	apigen.OpClearTargetRunnerImage:          {rolesOperator, true},
+	apigen.OpSetTargetRunnerImage:            {rolesOperator, true},
+	apigen.OpStartTargetSignIn:               {rolesOperator, true},
+	apigen.OpCancelTargetSignIn:              {rolesOperator, true},
+	apigen.OpGetTargetSignIn:                 {rolesOperator, true},
+	apigen.OpSubmitTargetSignInCode:          {rolesOperator, true},
+	apigen.OpRecalculateTargetSlots:          {rolesOperator, true},
+	apigen.OpListTerminals:                   {rolesReadAll, false},
+	apigen.OpOpenTerminal:                    {rolesOperatorSystem, false},
+	apigen.OpCloseTerminal:                   {rolesOperatorSystem, false},
+	apigen.OpListWorkVolumes:                 {rolesReadAll, false},
+	apigen.OpPurgeWorkVolumeAsOperator:       {rolesOperator, false},
+	apigen.OpPurgeWorkVolume:                 {rolesLeaseOwnerOrOp, false},
+	apigen.OpHoldWorkVolume:                  {rolesLeaseOwnerOrOp, false},
+}
+
+// gate is the check of an operation's rule. The terminal's operation has none: it is a web socket
+// too, which other roles may open, and asks itself.
+func (s *Server) gate(op apicall.Operation, next http.Handler) http.Handler {
+	if op == apigen.OpGetTerminal {
+		return next
+	}
+	rule, ok := rules[op]
+	if !ok {
+		panic("the operation " + op.ID + " has no roles")
+	}
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		body := &watched{ReadCloser: r.Body}
+		r.Body = body
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callKey{}, &httpCall{r, body})))
+	}
+	if rule.target {
+		handler = s.withTarget(handler)
+	}
+	return s.withRoles(rule.roles, handler)
 }
 
 // --- Auth & caller helpers ---
@@ -354,24 +376,6 @@ func callerOperator(r *http.Request) targets.Operator {
 
 func (s *Server) ownerApp(r *http.Request) string {
 	return targets.ResolveOwnerApp(callerSubject(r), s.deps.Config.Environment)
-}
-
-func decodeJSON(r *http.Request, dst any) error {
-	if r.Body == nil {
-		return nil
-	}
-	defer r.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
-	if err != nil {
-		return syserr.BadRequest("could not read request body")
-	}
-	if len(strings.TrimSpace(string(raw))) == 0 {
-		return nil
-	}
-	if err := json.Unmarshal(raw, dst); err != nil {
-		return syserr.BadRequest("invalid JSON body: " + err.Error())
-	}
-	return nil
 }
 
 func isWebSocketRequest(r *http.Request) bool {

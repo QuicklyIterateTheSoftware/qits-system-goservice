@@ -431,7 +431,7 @@ func TestLeasePatchTargetSetsItsSettingsAndTellsItsRunner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("patch: %v", err)
 	}
-	if v.HostCleanup != protocol.HostCleanupNode || v.SlotsTotal != 6 || v.Memory.NodeMemoryReserveBytes != 1<<30 {
+	if v.HostCleanup.String() != protocol.HostCleanupNode || v.SlotsTotal != 6 || v.Memory.NodeMemoryReserveBytes != 1<<30 {
 		t.Fatalf("patched = %+v", v)
 	}
 	row := r.targetRow(id)
@@ -502,7 +502,7 @@ func TestLeaseRecalculateTargetsBySizeAfterTheirMemory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("recalculate: %v", err)
 	}
-	if v.SlotsTotal != 2 || v.Slots.Source == "" {
+	if v.SlotsTotal != 2 || v.Slots.Source.String() == "" {
 		t.Fatalf("recalculated = %d %+v", v.SlotsTotal, v.Slots)
 	}
 	if ack := s.last(protocol.TypeAck); ack == nil || ack["slots"] != 2 {
@@ -720,7 +720,7 @@ func TestLeaseUsageIsPublishedWhenItMovesAndReadPerTarget(t *testing.T) {
 		t.Fatalf("usage = %+v", u)
 	}
 	l := u.Targets[1]
-	if !l.Online || l.Leases.Running != 1 || l.Leases.Queued != 1 || l.CPU.Cores == nil || *l.CPU.Cores != 8 || l.SampledAt == nil || l.Memory.UsedBytes != nil {
+	if !l.Online || l.Leases.Running != 1 || l.Leases.Queued != 1 || l.Cpu.Cores == nil || *l.Cpu.Cores != 8 || l.SampledAt == nil || l.Memory.UsedBytes != nil {
 		t.Fatalf("lab's usage = %+v", l)
 	}
 	if u.Targets[0].Online || u.Targets[0].Leases.Queued != 1 || u.Targets[0].SampledAt != nil {

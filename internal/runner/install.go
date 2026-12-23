@@ -215,9 +215,9 @@ const (
 // Pins.ForTarget: the Hello's Upgrade and drain decision, the Ack, the install script and the
 // target's view.
 type Pin struct {
-	Version string `json:"version"`
-	Image   string `json:"image"`
-	Source  string `json:"source"`
+	Version string
+	Image   string
+	Source  string
 }
 
 // UpgradeFrom answers the version a runner reporting runnerVersion is to upgrade to, or "" when it

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/runner"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
@@ -24,26 +25,12 @@ const (
 	PinReasonRunning = "RUNNING"
 )
 
-// RunnerImagePins is the answer of GET /system/api/pins.
-type RunnerImagePins struct {
-	GeneratedAt time.Time        `json:"generatedAt"`
-	Pins        []RunnerImagePin `json:"pins"`
-}
-
-// RunnerImagePin is one image tag to keep: image is <repo>/<image> without the registry host,
-// version its tag. Service marks the service pin itself.
-type RunnerImagePin struct {
-	Image   string                 `json:"image"`
-	Version string                 `json:"version"`
-	Targets []RunnerImagePinTarget `json:"targets"`
-	Service bool                   `json:"service,omitempty"`
-}
-
-// RunnerImagePinTarget is one target that keeps a tag, and why.
-type RunnerImagePinTarget struct {
-	Name   string `json:"name"`
-	Reason string `json:"reason"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	RunnerImagePins      = apigen.RunnerImagePins
+	RunnerImagePin       = apigen.RunnerImagePin
+	RunnerImagePinTarget = apigen.RunnerImagePinTarget
+)
 
 // RunnerImagePins answers every runner image tag a stored target is held to or last ran, and the
 // service pin.
@@ -80,18 +67,18 @@ func BuildRunnerImagePins(pins *runner.Pins, rows []store.Target, now time.Time,
 		k := key{image, version}
 		e := entries[k]
 		if e == nil {
-			e = &entry{pin: RunnerImagePin{Image: image, Version: version}, targets: map[RunnerImagePinTarget]bool{}}
+			e = &entry{pin: RunnerImagePin{Image: image, Version: version, Targets: nil}, targets: map[RunnerImagePinTarget]bool{}}
 			entries[k] = e
 		}
 		return e
 	}
 	keep := func(image, version, target, reason string) {
-		at(image, version).targets[RunnerImagePinTarget{Name: target, Reason: reason}] = true
+		at(image, version).targets[RunnerImagePinTarget{Name: target, Reason: enum(apigen.ParseRunnerImagePinTargetReason, reason)}] = true
 	}
 
 	if service := pins.Image(); service != "" {
 		if repo, tag, err := pins.Coordinates(service); err == nil {
-			at(repo, tag).pin.Service = true
+			at(repo, tag).pin.Service = trueOrNil(true)
 		} else {
 			log.Warn("the service runner pin is not an image the registry gc can keep", "image", service, "error", err)
 		}
@@ -132,7 +119,7 @@ func BuildRunnerImagePins(pins *runner.Pins, rows []store.Target, now time.Time,
 			if p.Targets[i].Name != p.Targets[j].Name {
 				return p.Targets[i].Name < p.Targets[j].Name
 			}
-			return p.Targets[i].Reason < p.Targets[j].Reason
+			return p.Targets[i].Reason.String() < p.Targets[j].Reason.String()
 		})
 		out.Pins = append(out.Pins, p)
 	}

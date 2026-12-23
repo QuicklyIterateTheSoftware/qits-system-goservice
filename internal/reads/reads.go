@@ -5,6 +5,7 @@ package reads
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/dockercli"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
@@ -54,6 +56,12 @@ func textAt(node any, path ...string) *string {
 	}
 }
 
+// asWritten is a text the document has as it comes.
+func asWritten(p *string) json.RawMessage {
+	raw, _ := json.Marshal(p)
+	return raw
+}
+
 func strVal(p *string) string {
 	if p == nil {
 		return ""
@@ -75,8 +83,8 @@ func int64At(node any, path ...string) int64 {
 	}
 }
 
-func intAt(node any, path ...string) int {
-	return int(int64At(node, path...))
+func intAt(node any, path ...string) int32 {
+	return int32(int64At(node, path...))
 }
 
 func boolAt(node any, path ...string) bool {
@@ -207,39 +215,43 @@ func HumanSizeToBytes(rendered *string) int64 {
 
 // --- DTOs ---
 
-type HostInfo struct {
-	Hostname          *string  `json:"hostname"`
-	DockerVersion     *string  `json:"dockerVersion"`
-	OS                *string  `json:"os"`
-	OSType            *string  `json:"osType"`
-	OSVersion         *string  `json:"osVersion"`
-	KernelVersion     *string  `json:"kernelVersion"`
-	Architecture      *string  `json:"architecture"`
-	CPUs              int      `json:"cpus"`
-	MemoryBytes       int64    `json:"memoryBytes"`
-	DockerRootDir     *string  `json:"dockerRootDir"`
-	StorageDriver     *string  `json:"storageDriver"`
-	CgroupDriver      *string  `json:"cgroupDriver"`
-	CgroupVersion     *string  `json:"cgroupVersion"`
-	LoggingDriver     *string  `json:"loggingDriver"`
-	Containers        int      `json:"containers"`
-	ContainersRunning int      `json:"containersRunning"`
-	ContainersPaused  int      `json:"containersPaused"`
-	ContainersStopped int      `json:"containersStopped"`
-	Images            int      `json:"images"`
-	Warnings          []string `json:"warnings"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	HostInfo          = apigen.HostInfo
+	DiskUsage         = apigen.DiskUsage
+	SwarmInfo         = apigen.SwarmInfo
+	Overview          = apigen.Overview
+	NodeSummary       = apigen.NodeSummary
+	NodeDetail        = apigen.NodeDetail
+	ContainerSummary  = apigen.ContainerSummary
+	NetworkBinding    = apigen.NetworkBinding
+	ContainerDetail   = apigen.ContainerDetail
+	ImageSummary      = apigen.ImageSummary
+	VolumeSummary     = apigen.VolumeSummary
+	NetworkSummary    = apigen.NetworkSummary
+	TaskSummary       = apigen.TaskSummary
+	ServiceSummary    = apigen.ServiceSummary
+	NetworkAttachment = apigen.NetworkAttachment
+	ServiceMount      = apigen.ServiceMount
+	ServiceDetail     = apigen.ServiceDetail
+	ConfigSummary     = apigen.ConfigSummary
+	ConfigDetail      = apigen.ConfigDetail
+	SecretSummary     = apigen.SecretSummary
+	LogChunk          = apigen.LogChunk
+	DiskEntry         = apigen.Entry
+	ContainerMount    = apigen.Mount
+)
 
 func hostInfoFrom(node map[string]any) HostInfo {
 	return HostInfo{
 		Hostname:          text(node, "Name"),
 		DockerVersion:     text(node, "ServerVersion"),
-		OS:                text(node, "OperatingSystem"),
-		OSType:            text(node, "OSType"),
-		OSVersion:         text(node, "OSVersion"),
+		Os:                text(node, "OperatingSystem"),
+		OsType:            text(node, "OSType"),
+		OsVersion:         text(node, "OSVersion"),
 		KernelVersion:     text(node, "KernelVersion"),
 		Architecture:      text(node, "Architecture"),
-		CPUs:              intAt(node, "NCPU"),
+		Cpus:              intAt(node, "NCPU"),
 		MemoryBytes:       int64At(node, "MemTotal"),
 		DockerRootDir:     text(node, "DockerRootDir"),
 		StorageDriver:     text(node, "Driver"),
@@ -253,23 +265,6 @@ func hostInfoFrom(node map[string]any) HostInfo {
 		Images:            intAt(node, "Images"),
 		Warnings:          strSlice(node, "Warnings"),
 	}
-}
-
-type DiskEntry struct {
-	Type        *string `json:"type"`
-	TotalCount  *string `json:"totalCount"`
-	Active      *string `json:"active"`
-	Size        *string `json:"size"`
-	Reclaimable *string `json:"reclaimable"`
-}
-
-type DiskUsage struct {
-	ImagesBytes      int64       `json:"imagesBytes"`
-	ContainersBytes  int64       `json:"containersBytes"`
-	VolumesBytes     int64       `json:"volumesBytes"`
-	BuildCacheBytes  int64       `json:"buildCacheBytes"`
-	ReclaimableBytes int64       `json:"reclaimableBytes"`
-	Entries          []DiskEntry `json:"entries"`
 }
 
 func diskUsageFrom(rows []map[string]any) DiskUsage {
@@ -304,17 +299,6 @@ func diskUsageFrom(rows []map[string]any) DiskUsage {
 	}
 }
 
-type SwarmInfo struct {
-	State            *string `json:"state"`
-	NodeID           *string `json:"nodeId"`
-	NodeAddress      *string `json:"nodeAddress"`
-	ControlAvailable bool    `json:"controlAvailable"`
-	Managers         int     `json:"managers"`
-	Nodes            int     `json:"nodes"`
-	ClusterID        *string `json:"clusterId"`
-	Error            *string `json:"error"`
-}
-
 func swarmInfoFrom(info map[string]any) SwarmInfo {
 	sw := at(info, "Swarm")
 	return SwarmInfo{
@@ -327,24 +311,6 @@ func swarmInfoFrom(info map[string]any) SwarmInfo {
 		ClusterID:        textAt(sw, "Cluster", "ID"),
 		Error:            textAt(sw, "Error"),
 	}
-}
-
-type Overview struct {
-	Host  HostInfo  `json:"host"`
-	Usage DiskUsage `json:"usage"`
-	Swarm SwarmInfo `json:"swarm"`
-}
-
-type NodeSummary struct {
-	ID            *string `json:"id"`
-	Hostname      *string `json:"hostname"`
-	Role          string  `json:"role"`
-	Status        *string `json:"status"`
-	Availability  *string `json:"availability"`
-	ManagerStatus *string `json:"managerStatus"`
-	EngineVersion *string `json:"engineVersion"`
-	Address       *string `json:"address"`
-	Self          bool    `json:"self"`
 }
 
 func nodeSummaryFrom(node map[string]any) NodeSummary {
@@ -364,25 +330,6 @@ func nodeSummaryFrom(node map[string]any) NodeSummary {
 		Address:       nil,
 		Self:          boolAt(node, "Self"),
 	}
-}
-
-type NodeDetail struct {
-	ID            *string           `json:"id"`
-	Hostname      *string           `json:"hostname"`
-	Role          *string           `json:"role"`
-	Status        *string           `json:"status"`
-	Availability  *string           `json:"availability"`
-	ManagerStatus *string           `json:"managerStatus"`
-	EngineVersion *string           `json:"engineVersion"`
-	Address       *string           `json:"address"`
-	OS            *string           `json:"os"`
-	Architecture  *string           `json:"architecture"`
-	CPUs          float64           `json:"cpus"`
-	MemoryBytes   int64             `json:"memoryBytes"`
-	Labels        map[string]string `json:"labels"`
-	CreatedAt     *string           `json:"createdAt"`
-	UpdatedAt     *string           `json:"updatedAt"`
-	Self          bool              `json:"self"`
 }
 
 func capitalise(s *string) *string {
@@ -412,30 +359,15 @@ func nodeDetailFrom(node map[string]any, self bool) NodeDetail {
 		ManagerStatus: ms,
 		EngineVersion: textAt(node, "Description", "Engine", "EngineVersion"),
 		Address:       textAt(node, "Status", "Addr"),
-		OS:            textAt(node, "Description", "Platform", "OS"),
+		Os:            textAt(node, "Description", "Platform", "OS"),
 		Architecture:  textAt(node, "Description", "Platform", "Architecture"),
-		CPUs:          float64(int64At(node, "Description", "Resources", "NanoCPUs")) / 1_000_000_000.0,
+		Cpus:          float64(int64At(node, "Description", "Resources", "NanoCPUs")) / 1_000_000_000.0,
 		MemoryBytes:   int64At(node, "Description", "Resources", "MemoryBytes"),
 		Labels:        strMap(node, "Spec", "Labels"),
 		CreatedAt:     text(node, "CreatedAt"),
 		UpdatedAt:     text(node, "UpdatedAt"),
 		Self:          self,
 	}
-}
-
-type ContainerSummary struct {
-	ID         *string `json:"id"`
-	Name       *string `json:"name"`
-	Image      *string `json:"image"`
-	State      *string `json:"state"`
-	Status     *string `json:"status"`
-	Health     *string `json:"health"`
-	Command    *string `json:"command"`
-	CreatedAt  *string `json:"createdAt"`
-	RunningFor *string `json:"runningFor"`
-	Ports      *string `json:"ports"`
-	Networks   *string `json:"networks"`
-	Size       *string `json:"size"`
 }
 
 func containerSummaryFrom(node map[string]any) ContainerSummary {
@@ -453,48 +385,6 @@ func containerSummaryFrom(node map[string]any) ContainerSummary {
 		Networks:   text(node, "Networks"),
 		Size:       text(node, "Size"),
 	}
-}
-
-type ContainerMount struct {
-	Type        *string `json:"type"`
-	Source      *string `json:"source"`
-	Destination *string `json:"destination"`
-	Mode        *string `json:"mode"`
-	Writable    bool    `json:"writable"`
-}
-
-type NetworkBinding struct {
-	Name      string  `json:"name"`
-	IPAddress *string `json:"ipAddress"`
-}
-
-type ContainerDetail struct {
-	ID             *string           `json:"id"`
-	Name           *string           `json:"name"`
-	Image          *string           `json:"image"`
-	ImageID        *string           `json:"imageId"`
-	State          *string           `json:"state"`
-	Running        bool              `json:"running"`
-	Health         *string           `json:"health"`
-	ExitCode       int               `json:"exitCode"`
-	CreatedAt      *string           `json:"createdAt"`
-	StartedAt      *string           `json:"startedAt"`
-	FinishedAt     *string           `json:"finishedAt"`
-	RestartCount   int               `json:"restartCount"`
-	Command        []string          `json:"command"`
-	User           *string           `json:"user"`
-	Labels         map[string]string `json:"labels"`
-	EnvKeys        []string          `json:"envKeys"`
-	Mounts         []ContainerMount  `json:"mounts"`
-	Networks       []NetworkBinding  `json:"networks"`
-	RestartPolicy  *string           `json:"restartPolicy"`
-	MemoryBytes    int64             `json:"memoryBytes"`
-	PidsLimit      int64             `json:"pidsLimit"`
-	OomScoreAdj    int               `json:"oomScoreAdj"`
-	Privileged     bool              `json:"privileged"`
-	ReadOnlyRootfs bool              `json:"readOnlyRootfs"`
-	CapAdd         []string          `json:"capAdd"`
-	CapDrop        []string          `json:"capDrop"`
 }
 
 func containerDetailFrom(node map[string]any) ContainerDetail {
@@ -570,18 +460,6 @@ func containerDetailFrom(node map[string]any) ContainerDetail {
 	}
 }
 
-type ImageSummary struct {
-	ID           *string `json:"id"`
-	Repository   *string `json:"repository"`
-	Tag          *string `json:"tag"`
-	Digest       *string `json:"digest"`
-	Size         *string `json:"size"`
-	SizeBytes    int64   `json:"sizeBytes"`
-	CreatedAt    *string `json:"createdAt"`
-	CreatedSince *string `json:"createdSince"`
-	Containers   *string `json:"containers"`
-}
-
 func imageSummaryFrom(node map[string]any) ImageSummary {
 	sz := text(node, "Size")
 	return ImageSummary{
@@ -595,16 +473,6 @@ func imageSummaryFrom(node map[string]any) ImageSummary {
 		CreatedSince: text(node, "CreatedSince"),
 		Containers:   text(node, "Containers"),
 	}
-}
-
-type VolumeSummary struct {
-	Name       *string           `json:"name"`
-	Driver     *string           `json:"driver"`
-	Scope      *string           `json:"scope"`
-	Mountpoint *string           `json:"mountpoint"`
-	CreatedAt  *string           `json:"createdAt"`
-	Labels     map[string]string `json:"labels"`
-	Unused     bool              `json:"unused"`
 }
 
 func volumeSummaryFrom(node map[string]any, dangling map[string]struct{}) VolumeSummary {
@@ -621,17 +489,6 @@ func volumeSummaryFrom(node map[string]any, dangling map[string]struct{}) Volume
 	}
 }
 
-type NetworkSummary struct {
-	ID        *string           `json:"id"`
-	Name      *string           `json:"name"`
-	Driver    *string           `json:"driver"`
-	Scope     *string           `json:"scope"`
-	Internal  bool              `json:"internal"`
-	IPv6      bool              `json:"ipv6"`
-	CreatedAt *string           `json:"createdAt"`
-	Labels    map[string]string `json:"labels"`
-}
-
 func networkSummaryFrom(node map[string]any) NetworkSummary {
 	return NetworkSummary{
 		ID:        text(node, "ID"),
@@ -639,32 +496,20 @@ func networkSummaryFrom(node map[string]any) NetworkSummary {
 		Driver:    text(node, "Driver"),
 		Scope:     text(node, "Scope"),
 		Internal:  strings.EqualFold(strVal(text(node, "Internal")), "true"),
-		IPv6:      strings.EqualFold(strVal(text(node, "IPv6")), "true"),
+		Ipv6:      strings.EqualFold(strVal(text(node, "IPv6")), "true"),
 		CreatedAt: text(node, "CreatedAt"),
 		Labels:    labelColumn(text(node, "Labels")),
 	}
 }
 
-type TaskSummary struct {
-	ID           *string `json:"id"`
-	Name         *string `json:"name"`
-	Slot         *int    `json:"slot"`
-	NodeID       *string `json:"nodeId"`
-	NodeHostname *string `json:"nodeHostname"`
-	State        *string `json:"state"`
-	DesiredState *string `json:"desiredState"`
-	Error        *string `json:"error"`
-	Image        *string `json:"image"`
-	UpdatedAt    *string `json:"updatedAt"`
-}
-
 func taskSummaryFrom(node map[string]any) TaskSummary {
 	name := text(node, "Name")
-	var slot *int
+	var slot *int32
 	if name != nil {
 		if dot := strings.LastIndexByte(*name, '.'); dot >= 0 {
 			if n, err := strconv.Atoi((*name)[dot+1:]); err == nil {
-				slot = &n
+				v := int32(n)
+				slot = &v
 			}
 		}
 	}
@@ -682,18 +527,8 @@ func taskSummaryFrom(node map[string]any) TaskSummary {
 	}
 }
 
-func (t TaskSummary) running() bool {
+func isRunning(t TaskSummary) bool {
 	return t.State != nil && strings.HasPrefix(*t.State, "Running")
-}
-
-type ServiceSummary struct {
-	ID        *string `json:"id"`
-	Name      *string `json:"name"`
-	Mode      *string `json:"mode"`
-	Replicas  *string `json:"replicas"`
-	Image     *string `json:"image"`
-	Ports     *string `json:"ports"`
-	UpdatedAt *string `json:"updatedAt"`
 }
 
 func serviceSummaryFrom(node map[string]any) ServiceSummary {
@@ -708,46 +543,13 @@ func serviceSummaryFrom(node map[string]any) ServiceSummary {
 	}
 }
 
-type NetworkAttachment struct {
-	NetworkID *string `json:"networkId"`
-	Address   *string `json:"address"`
-}
-
-type ServiceMount struct {
-	Type     *string `json:"type"`
-	Source   *string `json:"source"`
-	Target   *string `json:"target"`
-	ReadOnly bool    `json:"readOnly"`
-}
-
-type ServiceDetail struct {
-	ID                  *string             `json:"id"`
-	Name                *string             `json:"name"`
-	Image               *string             `json:"image"`
-	Mode                string              `json:"mode"`
-	Replicas            string              `json:"replicas"`
-	Ports               *string             `json:"ports"`
-	CreatedAt           *string             `json:"createdAt"`
-	UpdatedAt           *string             `json:"updatedAt"`
-	Labels              map[string]string   `json:"labels"`
-	EnvKeys             []string            `json:"envKeys"`
-	Networks            []NetworkAttachment `json:"networks"`
-	Mounts              []ServiceMount      `json:"mounts"`
-	UpdateOrder         *string             `json:"updateOrder"`
-	UpdateParallelism   int                 `json:"updateParallelism"`
-	UpdateFailureAction *string             `json:"updateFailureAction"`
-	RestartCondition    *string             `json:"restartCondition"`
-	Healthcheck         []string            `json:"healthcheck"`
-	Tasks               []TaskSummary       `json:"tasks"`
-}
-
 func serviceDetailFrom(node map[string]any, tasks []TaskSummary) ServiceDetail {
 	spec := at(node, "Spec")
 	container := at(spec, "TaskTemplate", "ContainerSpec")
 	global := at(spec, "Mode", "Global") != nil
 	running := 0
 	for _, t := range tasks {
-		if t.running() {
+		if isRunning(t) {
 			running++
 		}
 	}
@@ -809,32 +611,14 @@ func serviceDetailFrom(node map[string]any, tasks []TaskSummary) ServiceDetail {
 	}
 }
 
-type ConfigSummary struct {
-	ID        *string           `json:"id"`
-	Name      *string           `json:"name"`
-	CreatedAt *string           `json:"createdAt"`
-	UpdatedAt *string           `json:"updatedAt"`
-	Labels    map[string]string `json:"labels"`
-}
-
 func configSummaryFrom(node map[string]any) ConfigSummary {
 	return ConfigSummary{
 		ID:        text(node, "ID"),
 		Name:      text(node, "Name"),
-		CreatedAt: text(node, "CreatedAt"),
-		UpdatedAt: text(node, "UpdatedAt"),
+		CreatedAt: asWritten(text(node, "CreatedAt")),
+		UpdatedAt: asWritten(text(node, "UpdatedAt")),
 		Labels:    strMap(node, "Labels"),
 	}
-}
-
-type ConfigDetail struct {
-	ID        *string           `json:"id"`
-	Name      *string           `json:"name"`
-	CreatedAt *string           `json:"createdAt"`
-	UpdatedAt *string           `json:"updatedAt"`
-	Labels    map[string]string `json:"labels"`
-	Data      string            `json:"data"`
-	Binary    bool              `json:"binary"`
 }
 
 func configDetailFrom(node map[string]any) ConfigDetail {
@@ -860,16 +644,6 @@ func configDetailFrom(node map[string]any) ConfigDetail {
 		Data:      decoded,
 		Binary:    binary,
 	}
-}
-
-type SecretSummary struct {
-	ID        *string           `json:"id"`
-	Name      *string           `json:"name"`
-	Driver    *string           `json:"driver"`
-	CreatedAt *string           `json:"createdAt"`
-	UpdatedAt *string           `json:"updatedAt"`
-	Labels    map[string]string `json:"labels"`
-	UsedBy    []string          `json:"usedBy"`
 }
 
 func secretSummaryFrom(node map[string]any, services []map[string]any) SecretSummary {
@@ -905,16 +679,11 @@ func secretSummaryFrom(node map[string]any, services []map[string]any) SecretSum
 		ID:        id,
 		Name:      name,
 		Driver:    text(node, "Driver"),
-		CreatedAt: text(node, "CreatedAt"),
-		UpdatedAt: text(node, "UpdatedAt"),
+		CreatedAt: asWritten(text(node, "CreatedAt")),
+		UpdatedAt: asWritten(text(node, "UpdatedAt")),
 		Labels:    strMap(node, "Labels"),
 		UsedBy:    usedBy,
 	}
-}
-
-type LogChunk struct {
-	Text      string `json:"text"`
-	Truncated bool   `json:"truncated"`
 }
 
 // ContainerTarget is the verified canonical container target for exec terminals.

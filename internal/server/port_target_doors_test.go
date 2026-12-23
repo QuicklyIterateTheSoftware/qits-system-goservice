@@ -498,7 +498,9 @@ func TestPortTargetSignInDoors(t *testing.T) {
 		// Nothing was left behind: the same runner takes a plain sign-in at once, without renew.
 		status, started, _ := s.call(s.alice, "POST", api, `{"harness":"claude","renew":false}`)
 		s.expect(status, 202, started)
-		sent := s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeSignIn && e.Raw["signInId"] == started["signInId"] })
+		sent := s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool {
+			return e.Type == protocol.TypeSignIn && e.Raw["signInId"] == started["signInId"]
+		})
 		if _, has := sent.Raw["renew"]; has {
 			t.Errorf("signIn frame = %v, want none with renew", sent.Raw)
 		}
@@ -514,7 +516,9 @@ func TestPortTargetSignInDoors(t *testing.T) {
 		eventually(t, "the runner can renew", func() bool { return s.env.Registry.RenewsSignIn(s.lab) })
 		status, started, _ = s.call(s.alice, "POST", api, `{"harness":"claude","renew":true}`)
 		s.expect(status, 202, started)
-		sent = s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeSignIn && e.Raw["signInId"] == started["signInId"] })
+		sent = s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool {
+			return e.Type == protocol.TypeSignIn && e.Raw["signInId"] == started["signInId"]
+		})
 		if sent.Raw["renew"] != true {
 			t.Errorf("signIn frame = %v, want renew", sent.Raw)
 		}

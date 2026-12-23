@@ -84,8 +84,8 @@ func TestAnOperatorReadsTheMachineOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := ov.Host
-	if deref(h.Hostname) != "fake-host" || deref(h.DockerVersion) != "29.7.2" || deref(h.OS) != "Fedora Linux 43 (WSL)" ||
-		h.CPUs != 24 || h.MemoryBytes != 33529409536 || h.Containers != 26 || h.ContainersRunning != 23 || h.Images != 1244 {
+	if deref(h.Hostname) != "fake-host" || deref(h.DockerVersion) != "29.7.2" || deref(h.Os) != "Fedora Linux 43 (WSL)" ||
+		h.Cpus != 24 || h.MemoryBytes != 33529409536 || h.Containers != 26 || h.ContainersRunning != 23 || h.Images != 1244 {
 		t.Fatalf("host %+v", h)
 	}
 	if len(h.Warnings) != 1 || !strings.Contains(h.Warnings[0], "bridge-nf-call-iptables") {
@@ -288,7 +288,7 @@ func TestAnOperatorReadsTheSwarm(t *testing.T) {
 	if err != nil || deref(n.Role) != "manager" || deref(n.ManagerStatus) != "Leader" || deref(n.Address) != "192.168.152.4" || !n.Self {
 		t.Fatalf("node %+v %v", n, err)
 	}
-	if n.Labels["zone"] != "fsn1" || n.CPUs != 24 {
+	if n.Labels["zone"] != "fsn1" || n.Cpus != 24 {
 		t.Fatalf("node %+v", n)
 	}
 	tasks, err := r.NodeTasks(ctx, localNode)

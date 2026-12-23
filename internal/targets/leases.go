@@ -21,31 +21,31 @@ import (
 // --- Leases ---
 
 type RepositoryInput struct {
-	ProjectID string `json:"projectId"`
-	Name      string `json:"name"`
+	ProjectID string
+	Name      string
 }
 
 type CreateLeaseInput struct {
-	SlotType      string            `json:"slotType"`
-	OwnerRef      string            `json:"ownerRef"`
-	ProjectID     *string           `json:"projectId"`
-	WorkKey       *string           `json:"workKey"`
-	Priority      int               `json:"priority"`
-	Spec          map[string]any    `json:"spec"`
-	PinTargetID   *string           `json:"pinTargetId"`
-	Adopt         map[string]string `json:"adopt"`
-	AvoidTargetID *string           `json:"avoidTargetId"`
-	ReleaseMemory *int              `json:"releaseMemory"`
-	Repository    *RepositoryInput  `json:"repository"`
-	ImageBuild    map[string]any    `json:"imageBuild"`
+	SlotType      string
+	OwnerRef      string
+	ProjectID     *string
+	WorkKey       *string
+	Priority      int
+	Spec          map[string]any
+	PinTargetID   *string
+	Adopt         map[string]string
+	AvoidTargetID *string
+	ReleaseMemory *int
+	Repository    *RepositoryInput
+	ImageBuild    map[string]any
 	// Requires are the capabilities the lease's target must report true (qits-4171), each one
 	// of KnownCapabilities; stored in the lease's spec as spec.requires.
-	Requires []string `json:"requires"`
+	Requires []string
 	// Holder is the person an ADHOC lease is for (qits-4754): the subject of their token.
-	Holder *string `json:"holder"`
+	Holder *string
 	// Reserved asks for the capacity a target reserves apart from its other workspaces (qits-4851):
 	// only a WORKSPACE lease may.
-	Reserved bool `json:"reserved"`
+	Reserved bool
 }
 
 type LeaseFilter struct {
@@ -1052,14 +1052,14 @@ func (s *Service) GetReleasePreparer(ctx context.Context) (ReleasePreparerView, 
 	}
 	views := s.leaseViews(ctx, leases)
 	if !hasRow {
-		return ReleasePreparerView{Leases: views}, nil
+		return ReleasePreparerView{Leases: views, OwnerApp: nil, Spec: nil, SpecHash: nil, UpdatedAt: nil}, nil
 	}
 	owner := row.OwnerApp
 	hash := row.SpecHash
 	upd := row.UpdatedAt
 	return ReleasePreparerView{
 		OwnerApp:  &owner,
-		Spec:      RedactSpec(row.Spec),
+		Spec:      rawJSON(RedactSpec(row.Spec)),
 		SpecHash:  &hash,
 		UpdatedAt: &upd,
 		Leases:    views,
@@ -1199,14 +1199,14 @@ func (s *Service) ReconcileReleasePreparers(ctx context.Context) {
 // --- Lease Execs ---
 
 type StartExecInput struct {
-	Argv        []string          `json:"argv"`
-	Script      string            `json:"script"`
-	Env         map[string]string `json:"env"`
-	Workdir     *string           `json:"workdir"`
-	WorkKey     *string           `json:"workKey"`
-	Key         *string           `json:"key"`
-	SecretEnv   bool              `json:"secretEnv"`
-	SecretFiles bool              `json:"secretFiles"`
+	Argv        []string
+	Script      string
+	Env         map[string]string
+	Workdir     *string
+	WorkKey     *string
+	Key         *string
+	SecretEnv   bool
+	SecretFiles bool
 }
 
 const (

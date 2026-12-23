@@ -257,15 +257,15 @@ func (m *ExecManager) Complete(res protocol.ExecResult) {
 // --- SignInManager (in-memory by design: bound to live runner WebSocket) ---
 
 type SignInView struct {
-	SignInID  string    `json:"signInId"`
-	TargetID  string    `json:"-"`
-	Harness   string    `json:"harness"`
-	State     string    `json:"state"`
-	URL       *string   `json:"url"`
-	UserCode  *string   `json:"userCode"`
-	Detail    *string   `json:"detail"`
-	StartedAt time.Time `json:"startedAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	SignInID  string
+	TargetID  string
+	Harness   string
+	State     string
+	URL       *string
+	UserCode  *string
+	Detail    *string
+	StartedAt time.Time
+	UpdatedAt time.Time
 }
 
 // signInSlot is what one sign-in holds: a runner runs one per harness.

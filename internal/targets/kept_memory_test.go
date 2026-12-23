@@ -53,7 +53,7 @@ func (f *offlineFleet) poolUsed() int {
 			f.t.Fatalf("capacity holds %d MB, the target view %d", e.Held, v.ReleaseMemory.Used)
 		}
 	}
-	return v.ReleaseMemory.Used
+	return int(v.ReleaseMemory.Used)
 }
 
 // keptAt is a RUNNING lease whose container keeps limitMB after its grant shrank to idle.

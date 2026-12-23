@@ -114,7 +114,7 @@ func TestAllocTheSlotsATargetsMemoryHolds(t *testing.T) {
 	}
 	two := 2
 	v, err := f.svc.PatchTarget(f.ctx, box, targets.PatchTargetInput{Maximums: map[targets.SlotType]*int{targets.SlotDesk: &two}, HasMaximums: true})
-	if err != nil || v.SlotsTotal != 4 || v.Slots.Source != "MEMORY" {
+	if err != nil || v.SlotsTotal != 4 || v.Slots.Source.String() != "MEMORY" {
 		t.Fatalf("accepted %+v %v", v.SlotsTotal, err)
 	}
 	f.allocExec("update target set max_desk=3 where id=$1", box)

@@ -74,6 +74,14 @@ characters and end with a hyphen: a target named so keeps working and is found b
 `QITS_GOLDEN_UPDATE=true go test -run TestGoldenMasters ./internal/contracts` writes the answers in
 `golden-masters/`. A new state or operation goes into `index.json` by hand first.
 
+## The generated API (qits-4859)
+
+`openapigen` makes `internal/apigen`, the types and the routes, from `docs/openapi.yml`. Run it after a
+change there and commit what it writes: `go run qits.wohlben.eu/qits-integrations-golib/openapigen generate`.
+The release's gate runs its `check`. A status, a field or an enum value the document lacks does not
+compile. A refusal (`syserr`) of a status the operation does not name there is a 500, so a new one goes
+into the document first. The routes that are no operation stand in `openapigen.yaml`.
+
 ## Lease requirements on target capabilities (qits-4171)
 
 A lease may name `requires` (today only `kvm`): the capabilities its target's runner must report

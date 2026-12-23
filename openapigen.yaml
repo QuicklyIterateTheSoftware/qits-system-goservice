@@ -1,0 +1,9 @@
+# The routes that are no operation the generated code registers. openapigen check refuses any
+# other route registered by hand (qits-4859).
+exceptions:
+  - route: /system/q/
+    reason: the subtree of the health probes and the OpenAPI document
+  - route: GET /q/openapi
+    reason: the OpenAPI document
+  - route: /system/targets/socket
+    reason: the web socket of the target runners

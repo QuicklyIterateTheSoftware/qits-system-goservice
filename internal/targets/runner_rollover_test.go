@@ -24,7 +24,7 @@ func ready(v string) protocol.UpgradeReady { return protocol.UpgradeReady{Versio
 // stillServes: the target reads CONNECTED and a queued workspace lease is placed on it.
 func (r *leaseRig) stillServes(t *testing.T, targetID string) {
 	t.Helper()
-	if v, _ := r.svc.GetTargetView(r.ctx, targetID); v.ConnectionState != "CONNECTED" || v.UpgradingTo != nil {
+	if v, _ := r.svc.GetTargetView(r.ctx, targetID); v.ConnectionState.String() != "CONNECTED" || v.UpgradingTo != nil {
 		t.Fatalf("it reads %s %v, want CONNECTED", v.ConnectionState, v.UpgradingTo)
 	}
 	r.exec(`update target set login_claude='PRESENT', login_checked_at=now() where id=$1`, targetID)
@@ -63,7 +63,7 @@ func TestRolloverACapableRunnerServesUntilItHasPulled(t *testing.T) {
 	if ack := s.last(protocol.TypeAck); ack != nil {
 		t.Fatalf("a stale upgradeReady drained it: %v", ack)
 	}
-	if v, _ := r.svc.GetTargetView(r.ctx, lab); v.ConnectionState != "CONNECTED" {
+	if v, _ := r.svc.GetTargetView(r.ctx, lab); v.ConnectionState.String() != "CONNECTED" {
 		t.Fatalf("after a stale upgradeReady it reads %s", v.ConnectionState)
 	}
 
@@ -73,7 +73,7 @@ func TestRolloverACapableRunnerServesUntilItHasPulled(t *testing.T) {
 	if ack := s.last(protocol.TypeAck); ack == nil || ack["slots"] != 0 {
 		t.Fatalf("the draining Ack = %v", ack)
 	}
-	if v, _ := r.svc.GetTargetView(r.ctx, lab); v.ConnectionState != "UPGRADING" || v.UpgradingTo == nil || *v.UpgradingTo != goPin {
+	if v, _ := r.svc.GetTargetView(r.ctx, lab); v.ConnectionState.String() != "UPGRADING" || v.UpgradingTo == nil || *v.UpgradingTo != goPin {
 		t.Fatalf("after upgradeReady it reads %s %v", v.ConnectionState, v.UpgradingTo)
 	}
 	// A third version while it drains: it stays draining, toward the new one.
@@ -86,7 +86,7 @@ func TestRolloverACapableRunnerServesUntilItHasPulled(t *testing.T) {
 	if up := s.last(protocol.TypeUpgrade); up == nil || up["version"] != "2026.1225.3" {
 		t.Fatalf("third upgrade = %v", up)
 	}
-	if v.ConnectionState != "UPGRADING" || *v.UpgradingTo != "2026.1225.3" {
+	if v.ConnectionState.String() != "UPGRADING" || *v.UpgradingTo != "2026.1225.3" {
 		t.Fatalf("after a third version it reads %s %v", v.ConnectionState, v.UpgradingTo)
 	}
 }
@@ -201,7 +201,7 @@ func TestRolloverACapableHelloOnAnotherVersionServes(t *testing.T) {
 	}
 	r.stillServes(t, lab)
 	r.svc.OnUpgradeReady(r.ctx, lab, s.id, ready(goPin))
-	if v, _ := r.svc.GetTargetView(r.ctx, lab); v.ConnectionState != "UPGRADING" {
+	if v, _ := r.svc.GetTargetView(r.ctx, lab); v.ConnectionState.String() != "UPGRADING" {
 		t.Fatalf("after upgradeReady it reads %s", v.ConnectionState)
 	}
 	// A reconnect derives the rollover anew from its Hello: the drained session is gone with it.

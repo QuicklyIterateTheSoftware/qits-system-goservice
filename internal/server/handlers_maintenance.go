@@ -1,12 +1,13 @@
 package server
 
 import (
-	"net/http"
+	"context"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
@@ -15,46 +16,31 @@ import (
 // maintenance windows. Whoever may change a target's settings may change them, and every change is
 // a target_audit row with who and when. See targets.SetMaintenance for what a window does.
 
-type setTargetMaintenanceRequest struct {
-	StartsAt *string `json:"startsAt"`
-	Until    *string `json:"until"`
-	Reason   *string `json:"reason"`
-	Leases   *string `json:"leases"`
-	// EndLeases true is Leases END.
-	EndLeases *bool `json:"endLeases"`
-}
-
-type addTargetMaintenanceScheduleRequest struct {
-	Days   []string `json:"days"`
-	Start  *string  `json:"start"`
-	End    *string  `json:"end"`
-	Zone   *string  `json:"zone"`
-	Reason *string  `json:"reason"`
-}
-
-func (s *Server) handleSetTargetMaintenance(w http.ResponseWriter, r *http.Request) {
-	var req setTargetMaintenanceRequest
-	if err := decodeJSON(r, &req); err != nil {
-		syserr.WriteError(w, err)
-		return
+func (s *Server) handleSetTargetMaintenance(ctx context.Context, call apigen.SetTargetMaintenanceCall) (none apigen.SetTargetMaintenanceAnswer, _ error) {
+	r := requestOf(ctx)
+	req, err := bodyOf(call.Body)
+	if err != nil {
+		return none, err
 	}
-	id := r.PathValue("id")
+	leases, err := member[*string](req.Leases, "setTargetMaintenanceRequest", "leases")
+	if err != nil {
+		return none, err
+	}
+	id := call.ID()
 	if req.EndLeases != nil {
 		mode := targets.MaintenanceDrain
 		if *req.EndLeases {
 			mode = targets.MaintenanceEnd
 		}
-		if req.Leases != nil && !strings.EqualFold(strings.TrimSpace(*req.Leases), mode) {
-			syserr.WriteError(w, syserr.BadRequest("endLeases and leases say different things; give one of them"))
-			return
+		if leases != nil && !strings.EqualFold(strings.TrimSpace(*leases), mode) {
+			return none, syserr.BadRequest("endLeases and leases say different things; give one of them")
 		}
-		req.Leases = &mode
+		leases = &mode
 	}
 	now := time.Now()
 	startsAt, err := maintenanceInstant("startsAt", req.StartsAt, now)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	from := now
 	if startsAt != nil {
@@ -62,78 +48,74 @@ func (s *Server) handleSetTargetMaintenance(w http.ResponseWriter, r *http.Reque
 	}
 	until, err := maintenanceInstant("until", req.Until, from)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	v, err := s.deps.Targets.SetMaintenance(r.Context(), id, startsAt, until, req.Reason, req.Leases, callerOperator(r), now)
+	v, err := s.deps.Targets.SetMaintenance(ctx, id, startsAt, until, req.Reason, leases, callerOperator(r), now)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.SetTargetMaintenance200(v), nil
 }
 
-func (s *Server) handleClearTargetMaintenance(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	v, err := s.deps.Targets.ClearMaintenance(r.Context(), id, callerOperator(r), time.Now())
+func (s *Server) handleClearTargetMaintenance(ctx context.Context, call apigen.ClearTargetMaintenanceCall) (none apigen.ClearTargetMaintenanceAnswer, _ error) {
+	r := requestOf(ctx)
+	id := call.ID()
+	v, err := s.deps.Targets.ClearMaintenance(ctx, id, callerOperator(r), time.Now())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, v)
+	return apigen.ClearTargetMaintenance200(v), nil
 }
 
-func (s *Server) handleListTargetMaintenanceSchedules(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	rows, err := s.deps.Targets.ListMaintenanceSchedules(r.Context(), id)
+func (s *Server) handleListTargetMaintenanceSchedules(ctx context.Context, call apigen.ListTargetMaintenanceSchedulesCall) (none apigen.ListTargetMaintenanceSchedulesAnswer, _ error) {
+	id := call.ID()
+	rows, err := s.deps.Targets.ListMaintenanceSchedules(ctx, id)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListTargetMaintenanceSchedules200(rows), nil
 }
 
-func (s *Server) handleAddTargetMaintenanceSchedule(w http.ResponseWriter, r *http.Request) {
-	var req *addTargetMaintenanceScheduleRequest
-	if err := decodeJSON(r, &req); err != nil {
-		syserr.WriteError(w, err)
-		return
-	}
-	if req == nil {
-		syserr.WriteError(w, syserr.BadRequest("A maintenance schedule needs a start, an end and a zone"))
-		return
-	}
-	id := r.PathValue("id")
-	days, err := maintenanceDays(req.Days)
+func (s *Server) handleAddTargetMaintenanceSchedule(ctx context.Context, call apigen.AddTargetMaintenanceScheduleCall) (none apigen.AddTargetMaintenanceScheduleAnswer, _ error) {
+	r := requestOf(ctx)
+	req, err := bodyOf(call.Body)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
+	}
+	if noBody(ctx) {
+		return none, syserr.BadRequest("A maintenance schedule needs a start, an end and a zone")
+	}
+	id := call.ID()
+	given, err := member[[]string](req.Days, "", "days")
+	if err != nil {
+		return none, err
+	}
+	days, err := maintenanceDays(given)
+	if err != nil {
+		return none, err
 	}
 	start, err := maintenanceTime("start", req.Start)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
 	end, err := maintenanceTime("end", req.End)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	v, err := s.deps.Targets.AddMaintenanceSchedule(r.Context(), id, days, start, end, req.Zone, req.Reason, callerOperator(r), time.Now())
+	v, err := s.deps.Targets.AddMaintenanceSchedule(ctx, id, days, start, end, req.Zone, req.Reason, callerOperator(r), time.Now())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusCreated, v)
+	return apigen.AddTargetMaintenanceSchedule201(v), nil
 }
 
-func (s *Server) handleRemoveTargetMaintenanceSchedule(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if err := s.deps.Targets.RemoveMaintenanceSchedule(r.Context(), id, r.PathValue("scheduleId"), callerOperator(r), time.Now()); err != nil {
-		syserr.WriteError(w, err)
-		return
+func (s *Server) handleRemoveTargetMaintenanceSchedule(ctx context.Context, call apigen.RemoveTargetMaintenanceScheduleCall) (none apigen.RemoveTargetMaintenanceScheduleAnswer, _ error) {
+	r := requestOf(ctx)
+	id := call.ID()
+	if err := s.deps.Targets.RemoveMaintenanceSchedule(ctx, id, call.ScheduleID(), callerOperator(r), time.Now()); err != nil {
+		return none, err
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return apigen.RemoveTargetMaintenanceSchedule204(), nil
 }
 
 // --- parsing ----------------------------------------------------------------------------------

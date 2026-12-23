@@ -1,169 +1,155 @@
 package server
 
 import (
+	"context"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/dockercli"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/terminal"
 )
 
-func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
-	ov, err := s.deps.Reads.Overview(r.Context())
+func (s *Server) handleOverview(ctx context.Context, call apigen.GetOverviewCall) (none apigen.GetOverviewAnswer, _ error) {
+	ov, err := s.deps.Reads.Overview(ctx)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, ov)
+	return apigen.GetOverview200(ov), nil
 }
 
-func (s *Server) handleNodeContainers(w http.ResponseWriter, r *http.Request) {
-	all := strings.EqualFold(r.URL.Query().Get("all"), "true")
-	rows, err := s.deps.Reads.Containers(r.Context(), r.PathValue("id"), all)
+func (s *Server) handleNodeContainers(ctx context.Context, call apigen.ListNodeContainersCall) (none apigen.ListNodeContainersAnswer, _ error) {
+	all, _ := call.All() // what is neither true nor false is false
+	rows, err := s.deps.Reads.Containers(ctx, call.ID(), orZero(all))
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListNodeContainers200(rows), nil
 }
 
-func (s *Server) handleNodeContainer(w http.ResponseWriter, r *http.Request) {
-	detail, err := s.deps.Reads.Container(r.Context(), r.PathValue("id"), r.PathValue("cid"))
+func (s *Server) handleNodeContainer(ctx context.Context, call apigen.GetNodeContainerCall) (none apigen.GetNodeContainerAnswer, _ error) {
+	detail, err := s.deps.Reads.Container(ctx, call.ID(), call.Cid())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, detail)
+	return apigen.GetNodeContainer200(detail), nil
 }
 
-func (s *Server) handleNodeContainerLogs(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleNodeContainerLogs(ctx context.Context, call apigen.GetContainerLogsCall) (none apigen.GetContainerLogsAnswer, _ error) {
 	tail := 200
-	if raw := strings.TrimSpace(r.URL.Query().Get("tail")); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil {
-			syserr.WriteError(w, syserr.BadRequest("tail must be an integer"))
-			return
-		}
-		tail = n
-	}
-	chunk, err := s.deps.Reads.Logs(r.Context(), r.PathValue("id"), r.PathValue("cid"), tail)
+	n, err := call.Tail()
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, syserr.BadRequest("tail must be an integer")
 	}
-	syserr.WriteJSON(w, http.StatusOK, chunk)
+	if n != nil {
+		tail = int(*n)
+	}
+	chunk, err := s.deps.Reads.Logs(ctx, call.ID(), call.Cid(), tail)
+	if err != nil {
+		return none, err
+	}
+	return apigen.GetContainerLogs200(chunk), nil
 }
 
-func (s *Server) handleNodeImages(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.deps.Reads.Images(r.Context(), r.PathValue("id"))
+func (s *Server) handleNodeImages(ctx context.Context, call apigen.ListNodeImagesCall) (none apigen.ListNodeImagesAnswer, _ error) {
+	rows, err := s.deps.Reads.Images(ctx, call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListNodeImages200(rows), nil
 }
 
-func (s *Server) handleNodeVolumes(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.deps.Reads.Volumes(r.Context(), r.PathValue("id"))
+func (s *Server) handleNodeVolumes(ctx context.Context, call apigen.ListNodeVolumesCall) (none apigen.ListNodeVolumesAnswer, _ error) {
+	rows, err := s.deps.Reads.Volumes(ctx, call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListNodeVolumes200(rows), nil
 }
 
-func (s *Server) handleNodeNetworks(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.deps.Reads.Networks(r.Context(), r.PathValue("id"))
+func (s *Server) handleNodeNetworks(ctx context.Context, call apigen.ListNodeNetworksCall) (none apigen.ListNodeNetworksAnswer, _ error) {
+	rows, err := s.deps.Reads.Networks(ctx, call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListNodeNetworks200(rows), nil
 }
 
-func (s *Server) handleSwarmNodes(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.deps.Reads.Nodes(r.Context())
+func (s *Server) handleSwarmNodes(ctx context.Context, call apigen.ListSwarmNodesCall) (none apigen.ListSwarmNodesAnswer, _ error) {
+	rows, err := s.deps.Reads.Nodes(ctx)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListSwarmNodes200(rows), nil
 }
 
-func (s *Server) handleSwarmNode(w http.ResponseWriter, r *http.Request) {
-	row, err := s.deps.Reads.Node(r.Context(), r.PathValue("id"))
+func (s *Server) handleSwarmNode(ctx context.Context, call apigen.GetSwarmNodeCall) (none apigen.GetSwarmNodeAnswer, _ error) {
+	row, err := s.deps.Reads.Node(ctx, call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, row)
+	return apigen.GetSwarmNode200(row), nil
 }
 
-func (s *Server) handleSwarmNodeTasks(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.deps.Reads.NodeTasks(r.Context(), r.PathValue("id"))
+func (s *Server) handleSwarmNodeTasks(ctx context.Context, call apigen.ListSwarmNodeTasksCall) (none apigen.ListSwarmNodeTasksAnswer, _ error) {
+	rows, err := s.deps.Reads.NodeTasks(ctx, call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListSwarmNodeTasks200(rows), nil
 }
 
-func (s *Server) handleSwarmServices(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.deps.Reads.Services(r.Context())
+func (s *Server) handleSwarmServices(ctx context.Context, call apigen.ListSwarmServicesCall) (none apigen.ListSwarmServicesAnswer, _ error) {
+	rows, err := s.deps.Reads.Services(ctx)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListSwarmServices200(rows), nil
 }
 
-func (s *Server) handleSwarmService(w http.ResponseWriter, r *http.Request) {
-	row, err := s.deps.Reads.Service(r.Context(), r.PathValue("id"))
+func (s *Server) handleSwarmService(ctx context.Context, call apigen.GetSwarmServiceCall) (none apigen.GetSwarmServiceAnswer, _ error) {
+	row, err := s.deps.Reads.Service(ctx, call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, row)
+	return apigen.GetSwarmService200(row), nil
 }
 
-func (s *Server) handleSwarmConfigs(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.deps.Reads.Configs(r.Context())
+func (s *Server) handleSwarmConfigs(ctx context.Context, call apigen.ListSwarmConfigsCall) (none apigen.ListSwarmConfigsAnswer, _ error) {
+	rows, err := s.deps.Reads.Configs(ctx)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListSwarmConfigs200(rows), nil
 }
 
-func (s *Server) handleSwarmConfig(w http.ResponseWriter, r *http.Request) {
-	row, err := s.deps.Reads.Config(r.Context(), r.PathValue("id"))
+func (s *Server) handleSwarmConfig(ctx context.Context, call apigen.GetSwarmConfigCall) (none apigen.GetSwarmConfigAnswer, _ error) {
+	row, err := s.deps.Reads.Config(ctx, call.ID())
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, row)
+	return apigen.GetSwarmConfig200(row), nil
 }
 
-func (s *Server) handleSwarmSecrets(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.deps.Reads.Secrets(r.Context())
+func (s *Server) handleSwarmSecrets(ctx context.Context, call apigen.ListSwarmSecretsCall) (none apigen.ListSwarmSecretsAnswer, _ error) {
+	rows, err := s.deps.Reads.Secrets(ctx)
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	syserr.WriteJSON(w, http.StatusOK, rows)
+	return apigen.ListSwarmSecrets200(rows), nil
 }
 
 // --- Terminals ---
 
-func (s *Server) handleListTerminals(w http.ResponseWriter, r *http.Request) {
-	syserr.WriteJSON(w, http.StatusOK, s.deps.Terminals.List())
+func (s *Server) handleListTerminals(ctx context.Context, call apigen.ListTerminalsCall) (none apigen.ListTerminalsAnswer, _ error) {
+	return apigen.ListTerminals200(s.deps.Terminals.List()), nil
 }
 
-func (s *Server) handleTerminalGetOrWS(w http.ResponseWriter, r *http.Request) {
+// GetTerminal answers what a terminal is, and upgrades to its web socket.
+func (s *Server) GetTerminal(w http.ResponseWriter, r *http.Request) {
 	if isWebSocketRequest(r) {
 		// Terminal WebSocket takes operator roles only (never qits:system or qits:agent).
 		if !s.hasAnyRole(r, rolesOperator) {
@@ -194,11 +180,10 @@ func (s *Server) handleGetTerminal(w http.ResponseWriter, r *http.Request) {
 	syserr.WriteJSON(w, http.StatusOK, sess.View())
 }
 
-func (s *Server) handleOpenTerminal(w http.ResponseWriter, r *http.Request) {
-	var req terminal.Request
-	if err := decodeJSON(r, &req); err != nil {
-		syserr.WriteError(w, err)
-		return
+func (s *Server) handleOpenTerminal(ctx context.Context, call apigen.OpenTerminalCall) (none apigen.OpenTerminalAnswer, _ error) {
+	req, err := bodyOf(call.Body)
+	if err != nil {
+		return none, err
 	}
 	kind := strings.ToUpper(strings.TrimSpace(req.Kind))
 	var launch terminal.Launch
@@ -207,25 +192,21 @@ func (s *Server) handleOpenTerminal(w http.ResponseWriter, r *http.Request) {
 		launch = terminal.Launch{Kind: terminal.KindGlances}
 	case "EXEC":
 		if strings.TrimSpace(req.Container) == "" {
-			syserr.WriteError(w, syserr.BadRequest("container is required for an EXEC terminal"))
-			return
+			return none, syserr.BadRequest("container is required for an EXEC terminal")
 		}
 		sh := strings.ToLower(strings.TrimSpace(req.Shell))
 		if sh == "" {
 			sh = "sh"
 		}
 		if sh != "bash" && sh != "sh" {
-			syserr.WriteError(w, syserr.BadRequest("shell must be bash or sh, got: "+req.Shell))
-			return
+			return none, syserr.BadRequest("shell must be bash or sh, got: " + req.Shell)
 		}
 		if err := dockercli.RequireContainerRef(req.Container); err != nil {
-			syserr.WriteError(w, err)
-			return
+			return none, err
 		}
-		target, err := s.deps.Reads.RequireRunningContainer(r.Context(), req.Container)
+		target, err := s.deps.Reads.RequireRunningContainer(ctx, req.Container)
 		if err != nil {
-			syserr.WriteError(w, err)
-			return
+			return none, err
 		}
 		launch = terminal.Launch{
 			Kind:          terminal.KindExec,
@@ -235,30 +216,25 @@ func (s *Server) handleOpenTerminal(w http.ResponseWriter, r *http.Request) {
 		}
 	default:
 		if kind == "" {
-			syserr.WriteError(w, syserr.BadRequest("kind is required: GLANCES or EXEC"))
-		} else {
-			syserr.WriteError(w, syserr.BadRequest("kind must be GLANCES or EXEC, got: "+req.Kind))
+			return none, syserr.BadRequest("kind is required: GLANCES or EXEC")
 		}
-		return
+		return none, syserr.BadRequest("kind must be GLANCES or EXEC, got: " + req.Kind)
 	}
 
-	created, err := s.deps.Terminals.Create(launch, callerSubject(r))
+	created, err := s.deps.Terminals.Create(launch, callerSubject(requestOf(ctx)))
 	if err != nil {
-		syserr.WriteError(w, err)
-		return
+		return none, err
 	}
-	status := http.StatusOK
 	if created.Fresh {
-		status = http.StatusCreated
+		return apigen.OpenTerminal201(created.Session.View()), nil
 	}
-	syserr.WriteJSON(w, status, created.Session.View())
+	return apigen.OpenTerminal200(created.Session.View()), nil
 }
 
-func (s *Server) handleCloseTerminal(w http.ResponseWriter, r *http.Request) {
-	id, err := uuid.Parse(r.PathValue("id"))
+func (s *Server) handleCloseTerminal(ctx context.Context, call apigen.CloseTerminalCall) (none apigen.CloseTerminalAnswer, _ error) {
+	id, err := uuid.Parse(call.ID())
 	if err != nil || !s.deps.Terminals.Terminate(id) {
-		syserr.WriteError(w, syserr.NotFound("no such terminal: "+r.PathValue("id")))
-		return
+		return none, syserr.NotFound("no such terminal: " + call.ID())
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return apigen.CloseTerminal204(), nil
 }

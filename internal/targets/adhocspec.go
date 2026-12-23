@@ -10,27 +10,15 @@ import (
 	"strconv"
 	"strings"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
-// AdhocSpec is all that a person's CLI gets to start (qits-4754). No runner's slot policy stands
-// between it and that person's Docker, so it has these fields and no others: nothing in it can ask
-// for a mount, a privilege or a network.
-type AdhocSpec struct {
-	Image  string            `json:"image"`
-	Env    map[string]string `json:"env,omitempty"`
-	User   string            `json:"user,omitempty"`
-	Limits *AdhocLimits      `json:"limits,omitempty"`
-}
-
-// AdhocLimits are the container's limits.
-type AdhocLimits struct {
-	Memory      string `json:"memory,omitempty"`
-	MemorySwap  string `json:"memorySwap,omitempty"`
-	PidsLimit   *int64 `json:"pidsLimit,omitempty"`
-	CPUs        string `json:"cpus,omitempty"`
-	OOMScoreAdj *int   `json:"oomScoreAdj,omitempty"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	AdhocSpec   = apigen.ClaimedLeaseSpec
+	AdhocLimits = apigen.ClaimedLeaseSpecLimits
+)
 
 var (
 	adhocSpecKeys  = []string{"image", "env", "user", "limits"}
@@ -125,12 +113,12 @@ func checkAdhocLimits(l *AdhocLimits) error {
 			return syserr.BadRequest("spec.limits." + name + " is not a valid docker size: " + strconv.Quote(size))
 		}
 	}
-	if l.CPUs != "" {
-		if n, err := strconv.ParseFloat(l.CPUs, 64); err != nil || n < 0 || math.IsInf(n, 0) || math.IsNaN(n) {
-			return syserr.BadRequest("spec.limits.cpus is a number of CPUs, not " + strconv.Quote(l.CPUs))
+	if l.Cpus != "" {
+		if n, err := strconv.ParseFloat(l.Cpus, 64); err != nil || n < 0 || math.IsInf(n, 0) || math.IsNaN(n) {
+			return syserr.BadRequest("spec.limits.cpus is a number of CPUs, not " + strconv.Quote(l.Cpus))
 		}
 	}
-	if l.OOMScoreAdj != nil && (*l.OOMScoreAdj < -1000 || *l.OOMScoreAdj > 1000) {
+	if l.OomScoreAdj != nil && (*l.OomScoreAdj < -1000 || *l.OomScoreAdj > 1000) {
 		return syserr.BadRequest("spec.limits.oomScoreAdj is between -1000 and 1000")
 	}
 	return nil

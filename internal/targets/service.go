@@ -328,21 +328,21 @@ func isUniqueViolation(err error) bool {
 // ReservationsInput is a target's reservations as a caller sends them. A ci or agent member from an
 // older CLI is ignored (qits-4010: CI removed; qits-4213: AGENT removed).
 type ReservationsInput struct {
-	Workspace *int `json:"workspace"`
-	Desk      *int `json:"desk"`
+	Workspace *int
+	Desk      *int
 }
 
 type CreateTargetInput struct {
-	Name         string             `json:"name"`
-	Description  *string            `json:"description"`
-	Reservations *ReservationsInput `json:"reservations"`
-	Slots        *int               `json:"slots"`
+	Name         string
+	Description  *string
+	Reservations *ReservationsInput
+	Slots        *int
 }
 
 type PatchTargetInput struct {
 	// Name renames the target (qits-4999); nil leaves it. Its id stays, and all that hangs on it.
 	Name                   *string
-	Description            *string `json:"description"`
+	Description            *string
 	HasDescription         bool
 	Reservations           *ReservationsInput
 	Maximums               map[SlotType]*int
@@ -1477,7 +1477,7 @@ func (s *Service) TargetsUsage(ctx context.Context) (TargetsUsageView, error) {
 		var mem, stor TargetUsageBytesView
 		var sampledAt *time.Time
 		if hasSample {
-			cpu = TargetUsageCPUView{BusyPercent: sample.CPUBusyPercent, Cores: sample.CPUCount}
+			cpu = TargetUsageCPUView{BusyPercent: sample.CPUBusyPercent, Cores: int32Ptr(sample.CPUCount)}
 			mem = TargetUsageBytesView{UsedBytes: sample.MemoryUsedBytes, TotalBytes: sample.MemoryTotalBytes}
 			stor = TargetUsageBytesView{UsedBytes: sample.DiskUsedBytes, TotalBytes: sample.DiskTotalBytes}
 			ts := sample.SampledAt
@@ -1489,20 +1489,20 @@ func (s *Service) TargetsUsage(ctx context.Context) (TargetsUsageView, error) {
 			Online:          state == runner.ConnConnected || state == runner.ConnUpgrading,
 			ConnectionState: string(state),
 			Quarantined:     targetQuarantined(t),
-			CPU:             cpu,
+			Cpu:             cpu,
 			Memory:          mem,
 			Storage:         stor,
 			ReleaseMemory:   s.releaseMemoryView(ctx, t),
 			Leases: TargetUsageLeasesView{
-				Running: runningByTarget[t.ID],
-				Queued:  queuedByTarget[t.ID],
+				Running: int32(runningByTarget[t.ID]),
+				Queued:  int32(queuedByTarget[t.ID]),
 			},
 			SampledAt: sampledAt,
 		})
 	}
 	s.usageMu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return TargetsUsageView{Targets: out, UnplacedQueued: unplaced}, nil
+	return TargetsUsageView{Targets: out, UnplacedQueued: int32(unplaced)}, nil
 }
 
 // --- Validation & Helper functions ---

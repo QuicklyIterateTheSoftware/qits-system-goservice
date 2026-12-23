@@ -44,7 +44,7 @@ func TestRunnerPinIsTheTargetsOwnImageElseTheServicePin(t *testing.T) {
 	if got := r.svc.RunnerPin(r.targetRow(lab)); got != want {
 		t.Fatalf("pin with its own image = %+v", got)
 	}
-	if v.RunnerImage == nil || *v.RunnerImage != ownImage || v.RunnerPin != want {
+	if v.RunnerImage == nil || *v.RunnerImage != ownImage || pinOf(v) != want {
 		t.Fatalf("view = %v %+v", v.RunnerImage, v.RunnerPin)
 	}
 	// Another target keeps the service pin.
@@ -68,7 +68,7 @@ func TestRunnerPinAHelloAtTheTargetsOwnImageServes(t *testing.T) {
 	if ack := s.last(protocol.TypeAck); ack == nil || ack["slots"] != 4 {
 		t.Fatalf("its Ack = %v, want 4 slots", ack)
 	}
-	if v, _ := r.svc.GetTargetView(r.ctx, lab); v.ConnectionState != "CONNECTED" {
+	if v, _ := r.svc.GetTargetView(r.ctx, lab); v.ConnectionState.String() != "CONNECTED" {
 		t.Fatalf("it reads %s", v.ConnectionState)
 	}
 }
@@ -88,7 +88,7 @@ func TestRunnerPinAHelloAtTheServicePinUpgradesToTheTargetsOwnImage(t *testing.T
 	if ack := s.last(protocol.TypeAck); ack == nil || ack["slots"] != 0 {
 		t.Fatalf("its Ack = %v, want 0 slots", ack)
 	}
-	if v, _ := r.svc.GetTargetView(r.ctx, lab); v.ConnectionState != "UPGRADING" || v.UpgradingTo == nil || *v.UpgradingTo != ownPin {
+	if v, _ := r.svc.GetTargetView(r.ctx, lab); v.ConnectionState.String() != "UPGRADING" || v.UpgradingTo == nil || *v.UpgradingTo != ownPin {
 		t.Fatalf("it reads %s %v", v.ConnectionState, v.UpgradingTo)
 	}
 }
@@ -115,7 +115,7 @@ func TestRunnerPinAChangeReachesAConnectedRunnerAtOnce(t *testing.T) {
 	if ack := s.last(protocol.TypeAck); ack == nil || ack["slots"] != 0 {
 		t.Fatalf("the draining Ack = %v", ack)
 	}
-	if v.ConnectionState != "UPGRADING" || v.UpgradingTo == nil || *v.UpgradingTo != ownPin {
+	if v.ConnectionState.String() != "UPGRADING" || v.UpgradingTo == nil || *v.UpgradingTo != ownPin {
 		t.Fatalf("after the set it reads %s %v", v.ConnectionState, v.UpgradingTo)
 	}
 	s.clear()
@@ -131,7 +131,7 @@ func TestRunnerPinAChangeReachesAConnectedRunnerAtOnce(t *testing.T) {
 	if ack := s.last(protocol.TypeAck); ack == nil || ack["slots"] != 4 {
 		t.Fatalf("the serving Ack = %v", ack)
 	}
-	if v.RunnerImage != nil || v.RunnerPin.Source != runner.PinSourceService || v.ConnectionState != "CONNECTED" {
+	if v.RunnerImage != nil || v.RunnerPin.Source.String() != runner.PinSourceService || v.ConnectionState.String() != "CONNECTED" {
 		t.Fatalf("after the clear it reads %v %+v %s", v.RunnerImage, v.RunnerPin, v.ConnectionState)
 	}
 	if r.auditOutcomes(targets.AuditRunnerImageSet, "SET") != 1 || r.auditOutcomes(targets.AuditRunnerImageClear, "CLEARED") != 1 {
@@ -235,7 +235,7 @@ func TestRunnerPinAGoImageUpgradesAndInstalls(t *testing.T) {
 	if err != nil {
 		t.Fatalf("set: %v", err)
 	}
-	if want := (runner.Pin{Version: goPin, Image: goImage, Source: runner.PinSourceTarget}); v.RunnerPin != want {
+	if want := (runner.Pin{Version: goPin, Image: goImage, Source: runner.PinSourceTarget}); pinOf(v) != want {
 		t.Fatalf("pin = %+v", v.RunnerPin)
 	}
 	s := r.connectWith(lab, helloAt(leasePin))
@@ -277,7 +277,7 @@ func TestRunnerPinTheServicePinNamesTheImageToo(t *testing.T) {
 			if err != nil {
 				t.Fatalf("view: %v", err)
 			}
-			if want := (runner.Pin{Version: c.pin, Image: c.image, Source: runner.PinSourceService}); v.RunnerPin != want {
+			if want := (runner.Pin{Version: c.pin, Image: c.image, Source: runner.PinSourceService}); pinOf(v) != want {
 				t.Fatalf("pin = %+v, want %+v", v.RunnerPin, want)
 			}
 			for _, subject := range []string{"reg-lab", "an-operator"} {

@@ -223,8 +223,8 @@ func TestTargetViewShowsItsCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatalf("view: %v", err)
 	}
-	if v.Capabilities["kvm"] != true || v.Capabilities["releaseIsolation"] != true {
-		t.Fatalf("capabilities = %v, want kvm and releaseIsolation", v.Capabilities)
+	if c := object(v.Capabilities); c["kvm"] != true || c["releaseIsolation"] != true {
+		t.Fatalf("capabilities = %s, want kvm and releaseIsolation", v.Capabilities)
 	}
 	raw, _ := json.Marshal(v)
 	var m map[string]any

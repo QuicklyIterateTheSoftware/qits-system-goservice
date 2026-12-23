@@ -170,7 +170,7 @@ func TestExecStatesRefreshReconcilesMissedExit(t *testing.T) {
 	if len(gotIDs) != 1 || gotIDs[0] != execListID {
 		t.Fatalf("runner execIds = %v, want [%s]", gotIDs, execListID)
 	}
-	if len(views) != 1 || views[0].State != "EXITED" || views[0].ExitCode == nil || *views[0].ExitCode != 0 || views[0].EndedAt == nil {
+	if len(views) != 1 || views[0].State.String() != "EXITED" || views[0].ExitCode == nil || *views[0].ExitCode != 0 || views[0].EndedAt == nil {
 		t.Fatalf("ListLeaseExecs view = %+v, want EXITED with exitCode=0 and endedAt set", views)
 	}
 	if views[0].StartedAt == nil {
@@ -202,7 +202,7 @@ func TestExecStatesRefreshReconcilesMissedExit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetLeaseExecView: %v", err)
 	}
-	if view.State != "EXITED" || view.ExitCode == nil || *view.ExitCode != 0 || view.EndedAt == nil {
+	if view.State.String() != "EXITED" || view.ExitCode == nil || *view.ExitCode != 0 || view.EndedAt == nil {
 		t.Fatalf("GetLeaseExecView = %+v, want EXITED with exitCode=0 and endedAt set", view)
 	}
 	if n := outbox.countExecChanged(execGetID, "EXITED"); n != 1 {
@@ -226,7 +226,7 @@ func TestExecStatesRefreshReconcilesMissedExit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetLeaseExecView (runner error): %v", err)
 	}
-	if view.State != "RUNNING" {
+	if view.State.String() != "RUNNING" {
 		t.Fatalf("expected RUNNING on runner ERROR, got %+v", view)
 	}
 
@@ -245,7 +245,7 @@ func TestExecStatesRefreshReconcilesMissedExit(t *testing.T) {
 		t.Fatalf("GetLeaseExecView (missing from runner): %v", err)
 	}
 	wantMissing := "its runner no longer has it: its container was recreated, or it never started"
-	if view.State != "FAILED" || view.Detail == nil || *view.Detail != wantMissing || view.EndedAt == nil {
+	if view.State.String() != "FAILED" || view.Detail == nil || *view.Detail != wantMissing || view.EndedAt == nil {
 		t.Fatalf("expected FAILED with %q, got %+v", wantMissing, view)
 	}
 	if n := outbox.countExecChanged(execErrID, "FAILED"); n != 1 {
@@ -263,7 +263,7 @@ func TestExecStatesRefreshReconcilesMissedExit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetLeaseExecView (stopped lease): %v", err)
 	}
-	if view.State != "FAILED" || view.Detail == nil || *view.Detail != "its lease is EXITED" || view.EndedAt == nil {
+	if view.State.String() != "FAILED" || view.Detail == nil || *view.Detail != "its lease is EXITED" || view.EndedAt == nil {
 		t.Fatalf("expected FAILED with 'its lease is EXITED', got %+v", view)
 	}
 	if n := outbox.countExecChanged(execStoppedLeaseID, "FAILED"); n != 1 {

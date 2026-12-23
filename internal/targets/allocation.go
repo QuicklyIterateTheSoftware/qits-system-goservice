@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
@@ -378,16 +379,16 @@ func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView
 			entries = append(entries, TargetCapacityView{
 				ID:        g.TargetID,
 				Name:      g.Name,
-				Held:      g.Held,
-				Grantable: g.Grantable,
+				Held:      int32(g.Held),
+				Grantable: int32(g.Grantable),
 				Detail:    g.Detail,
 			})
 		}
 		out = CapacityView{
-			SlotType:  string(slotType),
-			Held:      heldSum,
-			Queued:    queuedCount,
-			Grantable: grantableSum,
+			SlotType:  enum(apigen.ParseSlotType, string(slotType)),
+			Held:      int32(heldSum),
+			Queued:    int32(queuedCount),
+			Grantable: int32(grantableSum),
 			Targets:   entries,
 		}
 		return nil
@@ -1202,13 +1203,13 @@ func (s *Service) releaseMemoryView(ctx context.Context, t store.Target) *Target
 	held := heldOf(provVols, s.poolHoldAt(0), est)
 	reqFree := RequestsTaken(total, s.cpuOf(t), held, est, &atOnce)
 	return &TargetReleaseMemoryView{
-		Total:          total,
-		Used:           used,
-		Free:           maxInt(0, total-used),
-		RequestsAtOnce: atOnce,
-		Provisioned:    len(provVols),
-		RequestsFree:   reqFree,
-		Queued:         s.queuedReleases(ctx),
+		Total:          int32(total),
+		Used:           int32(used),
+		Free:           int32(maxInt(0, total-used)),
+		RequestsAtOnce: int32(atOnce),
+		Provisioned:    int32(len(provVols)),
+		RequestsFree:   int32(reqFree),
+		Queued:         int32(s.queuedReleases(ctx)),
 	}
 }
 

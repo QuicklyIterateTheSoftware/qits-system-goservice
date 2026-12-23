@@ -243,7 +243,7 @@ func TestListViewsAndLimits(t *testing.T) {
 
 func TestCreateRefusals(t *testing.T) {
 	h := newHarness(t, nil)
-	_, err := h.m.Create(Launch{Kind: "TELNET"}, "x")
+	_, err := h.m.Create(Launch{}, "x")
 	refusal(t, err, 400, "")
 
 	broken := NewSessions(testConfig(), dockercli.New(filepath.Join(t.TempDir(), "no-docker"), time.Second, nil), nil)

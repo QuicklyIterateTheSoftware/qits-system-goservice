@@ -121,8 +121,8 @@ func TestProjectALeaseWaitsForARunnerThatKeepsSessionsApart(t *testing.T) {
 				return ok && spec[targets.SpecProject] == projID
 			})
 			view, err := r.svc.GetTargetView(r.ctx, silent)
-			if err != nil || view.Capabilities["projectSessions"] != true {
-				t.Fatalf("view = %v, %v", view.Capabilities, err)
+			if err != nil || object(view.Capabilities)["projectSessions"] != true {
+				t.Fatalf("view = %s, %v", view.Capabilities, err)
 			}
 		})
 	}
@@ -215,7 +215,7 @@ func TestProjectANewSpecAndARefreshKeepTheRule(t *testing.T) {
 	if err != nil {
 		t.Fatalf("replace: %v", err)
 	}
-	if *v.SpecHash == *was.SpecHash || v.State != "RUNNING" || v.Spec[targets.SpecProject] != projID {
+	if *v.SpecHash == *was.SpecHash || v.State != "RUNNING" || object(v.Spec)[targets.SpecProject] != projID {
 		t.Fatalf("rolled = %+v", v)
 	}
 	if spec, ok := projInEstate(s, id); !ok || spec[targets.SpecProject] != projID {
