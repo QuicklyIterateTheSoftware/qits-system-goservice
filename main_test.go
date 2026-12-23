@@ -56,16 +56,6 @@ func emptyDatabase(t *testing.T, setup ...string) string {
 	})
 }
 
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
-}
-
 // idpWithTokenEndpoint fronts the fake IdP with the client-credentials /token endpoint it lacks,
 // so the service's own bearer (eventstream, telemetry, peers) can be minted.
 func idpWithTokenEndpoint(t *testing.T, idp *testkit.Idp) string {
@@ -139,8 +129,8 @@ type service struct {
 	idp     *testkit.Idp
 	onb     *testkit.Onboarding
 	docker  *testkit.FakeDocker
-	port    int
-	base    string
+	base    string // the plain listener, set by launch
+	secure  string // the TLS listener, set by launch when there is one
 	events  *atomic.Int64
 	metrics *atomic.Int64
 }
@@ -156,7 +146,6 @@ func baseEnv(t *testing.T) *service {
 	eventsURL, reads := fakeEvents(t)
 	telURL, metrics := sink(t)
 	peersURL, _ := sink(t)
-	port := freePort(t)
 
 	for k, v := range map[string]string{
 		// A domain that resolves nowhere, and every address it would derive set explicitly, so
@@ -169,7 +158,7 @@ func baseEnv(t *testing.T) *service {
 		"QITS_TLS_KEY_FILE":                        "",
 		"QITS_EVENTSTREAM_NAME_PREFIX":             "",
 		"TMPDIR":                                   t.TempDir(),
-		"QITS_HTTP_PORT":                           fmt.Sprint(port),
+		"QITS_HTTP_PORT":                           "0",
 		"QITS_SHUTDOWN_DELAY":                      "-1s",
 		"QITS_RESOURCE_DB_URL":                     emptyDatabase(t),
 		"QITS_RESOURCE_DB_USERNAME":                "",
@@ -207,7 +196,7 @@ func baseEnv(t *testing.T) *service {
 	} {
 		t.Setenv(k, v)
 	}
-	return &service{idp: idp, onb: onb, docker: fd, port: port, base: fmt.Sprintf("http://127.0.0.1:%d", port), events: reads, metrics: metrics}
+	return &service{idp: idp, onb: onb, docker: fd, events: reads, metrics: metrics}
 }
 
 var plainClient = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
@@ -227,14 +216,43 @@ func get(t *testing.T, c *http.Client, u, bearer string) (int, string) {
 	return res.StatusCode, string(b)
 }
 
-// awaitReady polls the readiness probe until it answers 200 or run gave up.
-func awaitReady(t *testing.T, c *http.Client, base string, done <-chan error) {
+// launch runs serve in the background until it listens. The channel gets what serve returns.
+func launch[R any](t *testing.T, s *service, serve func(listening func(plain, secure net.Addr)) R) <-chan R {
+	t.Helper()
+	done := make(chan R, 1)
+	up := make(chan struct{})
+	go func() {
+		done <- serve(func(plain, secure net.Addr) {
+			s.base = fmt.Sprintf("http://127.0.0.1:%d", plain.(*net.TCPAddr).Port)
+			if secure != nil {
+				s.secure = fmt.Sprintf("https://127.0.0.1:%d", secure.(*net.TCPAddr).Port)
+			}
+			close(up)
+		})
+	}()
+	select {
+	case <-up:
+	case r := <-done:
+		t.Fatalf("the service returned %v before it listened", r)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the service never listened")
+	}
+	return done
+}
+
+func launchRun(t *testing.T, ctx context.Context, s *service) <-chan error {
+	t.Helper()
+	return launch(t, s, func(listening func(plain, secure net.Addr)) error { return run(ctx, listening) })
+}
+
+// awaitReady polls the readiness probe until it answers 200 or the service ended.
+func awaitReady[R any](t *testing.T, c *http.Client, base string, done <-chan R) {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
-		case err := <-done:
-			t.Fatalf("run returned before it was ready: %v", err)
+		case r := <-done:
+			t.Fatalf("the service returned %v before it was ready", r)
 		default:
 		}
 		if res, err := c.Get(base + "/system/q/health/ready"); err == nil {
@@ -248,15 +266,14 @@ func awaitReady(t *testing.T, c *http.Client, base string, done <-chan error) {
 	t.Fatal("the service never became ready")
 }
 
-func awaitReturn(t *testing.T, done <-chan error) error {
+func awaitReturn[R any](t *testing.T, done <-chan R) (r R) {
 	t.Helper()
 	select {
-	case err := <-done:
-		return err
+	case r = <-done:
 	case <-time.After(30 * time.Second):
-		t.Fatal("run did not return after its context ended")
-		return nil
+		t.Fatal("the service did not return after it was stopped")
 	}
+	return r
 }
 
 func eventually(t *testing.T, what string, cond func() bool) {
@@ -278,8 +295,7 @@ func TestRunServesTheWiredServiceAndStopsWithItsContext(t *testing.T) {
 	s := baseEnv(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- run(ctx) }()
+	done := launchRun(t, ctx, s)
 	awaitReady(t, plainClient, s.base, done)
 
 	admin := s.idp.Mint(t, "qits:admin")
@@ -365,8 +381,7 @@ func TestRunDarkWithoutEventstreamOrTelemetry(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- run(ctx) }()
+	done := launchRun(t, ctx, s)
 	awaitReady(t, plainClient, s.base, done)
 	if code, _ := get(t, plainClient, s.base+"/system/api/targets", s.idp.Mint(t, "qits:admin")); code != 200 {
 		t.Errorf("targets = %d", code)
@@ -410,8 +425,7 @@ func TestRunSurvivesABrokenEventstream(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			done := make(chan error, 1)
-			go func() { done <- run(ctx) }()
+			done := launchRun(t, ctx, s)
 			awaitReady(t, plainClient, s.base, done)
 			cancel()
 			if err := awaitReturn(t, done); err != nil {
@@ -464,16 +478,14 @@ func selfSigned(t *testing.T) (certFile, keyFile string) {
 func TestRunServesTLSWithTheDeployersCertificate(t *testing.T) {
 	s := baseEnv(t)
 	certFile, keyFile := selfSigned(t)
-	tlsPort := freePort(t)
 	t.Setenv("QITS_TLS_CERT_FILE", certFile)
 	t.Setenv("QITS_TLS_KEY_FILE", keyFile)
-	t.Setenv("QITS_HTTPS_PORT", fmt.Sprint(tlsPort))
+	t.Setenv("QITS_HTTPS_PORT", "0")
 	t.Setenv("QITS_CERTIFICATES_CLIENT_URL", "https://127.0.0.1:1/certificates/api/public-certificate")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- run(ctx) }()
+	done := launchRun(t, ctx, s)
 
 	pool := x509.NewCertPool()
 	pemBytes, _ := os.ReadFile(certFile)
@@ -482,13 +494,12 @@ func TestRunServesTLSWithTheDeployersCertificate(t *testing.T) {
 		DisableKeepAlives: true,
 		TLSClientConfig:   &tls.Config{RootCAs: pool, ServerName: "localhost"},
 	}}
-	secure := fmt.Sprintf("https://127.0.0.1:%d", tlsPort)
-	awaitReady(t, tlsClient, secure, done)
+	awaitReady(t, tlsClient, s.secure, done)
 
-	if code, _ := get(t, tlsClient, secure+"/system/api/overview", ""); code != 401 {
+	if code, _ := get(t, tlsClient, s.secure+"/system/api/overview", ""); code != 401 {
 		t.Errorf("anonymous over TLS = %d, want 401", code)
 	}
-	if code, body := get(t, tlsClient, secure+"/system/api/targets", s.idp.Mint(t, "qits:admin")); code != 200 {
+	if code, body := get(t, tlsClient, s.secure+"/system/api/targets", s.idp.Mint(t, "qits:admin")); code != 200 {
 		t.Errorf("admin over TLS = %d %s", code, body)
 	}
 	// The plain listener serves too.
@@ -505,46 +516,47 @@ func TestRunServesTLSWithTheDeployersCertificate(t *testing.T) {
 func TestRunRefusesABadConfiguration(t *testing.T) {
 	for _, c := range []struct {
 		name    string
-		prepare func(t *testing.T, s *service)
+		prepare func(t *testing.T)
 		want    string
 	}{
-		{"unreleased workspace image", func(t *testing.T, _ *service) {
+		{"unreleased workspace image", func(t *testing.T) {
 			t.Setenv("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE", "qits/qits-workspace")
 		}, "QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE"},
-		{"unreleased runner image", func(t *testing.T, _ *service) {
+		{"unreleased runner image", func(t *testing.T) {
 			t.Setenv("QITS_SYSTEM_TARGETS_RUNNER_IMAGE", "qits/runner")
 		}, "QITS_SYSTEM_TARGETS_RUNNER_IMAGE"},
-		{"a public Go module prefix", func(t *testing.T, _ *service) {
+		{"a public Go module prefix", func(t *testing.T) {
 			t.Setenv("QITS_GO_MODULE_PREFIX", "github.com")
 		}, "QITS_GO_MODULE_PREFIX"},
-		{"no idp client", func(t *testing.T, _ *service) {
+		{"no idp client", func(t *testing.T) {
 			t.Setenv("QITS_RESOURCE_IDP_CLIENT_ID", "")
 		}, "no idp client configured"},
-		{"half a certificate pair", func(t *testing.T, _ *service) {
+		{"half a certificate pair", func(t *testing.T) {
 			cert, _ := selfSigned(t)
 			t.Setenv("QITS_TLS_CERT_FILE", cert)
 		}, "half a certificate pair"},
-		{"no database configured", func(t *testing.T, _ *service) {
+		{"no database configured", func(t *testing.T) {
 			t.Setenv("QITS_RESOURCE_DB_URL", "")
 		}, "open primary db"},
-		{"database does not exist", func(t *testing.T, _ *service) {
+		{"database does not exist", func(t *testing.T) {
 			u, _ := url.Parse(os.Getenv("QITS_RESOURCE_DB_URL"))
 			u.Path = "/no_such_database"
 			t.Setenv("QITS_RESOURCE_DB_URL", u.String())
 		}, "open primary db"},
-		{"migrations fail", func(t *testing.T, _ *service) {
+		{"migrations fail", func(t *testing.T) {
 			t.Setenv("QITS_RESOURCE_DB_URL", emptyDatabase(t,
 				`CREATE TABLE target (id int)`,
 				`CREATE TABLE schema_migrations (version BIGINT PRIMARY KEY)`))
 		}, "apply migrations"},
-		{"plain port taken", func(t *testing.T, s *service) {
-			l, err := net.Listen("tcp", fmt.Sprintf(":%d", s.port))
+		{"plain port taken", func(t *testing.T) {
+			l, err := net.Listen("tcp", ":0")
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { l.Close() })
+			t.Setenv("QITS_HTTP_PORT", fmt.Sprint(l.Addr().(*net.TCPAddr).Port))
 		}, "address already in use"},
-		{"tls port taken", func(t *testing.T, _ *service) {
+		{"tls port taken", func(t *testing.T) {
 			cert, key := selfSigned(t)
 			t.Setenv("QITS_TLS_CERT_FILE", cert)
 			t.Setenv("QITS_TLS_KEY_FILE", key)
@@ -558,11 +570,11 @@ func TestRunRefusesABadConfiguration(t *testing.T) {
 		}, "address already in use"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := baseEnv(t)
-			c.prepare(t, s)
+			baseEnv(t)
+			c.prepare(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			err := run(ctx)
+			err := run(ctx, nil)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("run = %v, want an error containing %q", err, c.want)
 			}
@@ -575,7 +587,7 @@ func TestStartTurnsSignalsAndErrorsIntoExitCodes(t *testing.T) {
 	t.Run("refused", func(t *testing.T) {
 		baseEnv(t)
 		t.Setenv("QITS_RESOURCE_IDP_CLIENT_ID", "")
-		if code := start(); code != 1 {
+		if code := start(nil); code != 1 {
 			t.Fatalf("start = %d, want 1", code)
 		}
 	})
@@ -583,20 +595,13 @@ func TestStartTurnsSignalsAndErrorsIntoExitCodes(t *testing.T) {
 		s := baseEnv(t)
 		t.Setenv("QITS_EVENTSTREAM_ENABLED", "false")
 		t.Setenv("QITS_TELEMETRY_ENDPOINT", "")
-		code := make(chan int, 1)
-		errs := make(chan error)
-		go func() { code <- start() }()
-		awaitReady(t, plainClient, s.base, errs)
+		done := launch(t, s, start)
+		awaitReady(t, plainClient, s.base, done)
 		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
 			t.Fatal(err)
 		}
-		select {
-		case c := <-code:
-			if c != 0 {
-				t.Fatalf("start after SIGTERM = %d, want 0", c)
-			}
-		case <-time.After(30 * time.Second):
-			t.Fatal("start did not return after SIGTERM")
+		if code := awaitReturn(t, done); code != 0 {
+			t.Fatalf("start after SIGTERM = %d, want 0", code)
 		}
 	})
 }

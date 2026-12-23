@@ -44,17 +44,18 @@ import (
 const Publisher = "qits-system-goservice"
 
 func main() {
-	os.Exit(start())
+	os.Exit(start(nil))
 }
 
-func start() int {
+// start and run report the addresses they listen on to listening, unless it is nil.
+func start(listening func(plain, secure net.Addr)) int {
 	// Ignore SIGHUP so PTY child teardown never kills the service when running as PID 1.
 	signal.Ignore(syscall.SIGHUP)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if err := run(ctx); err != nil {
+	if err := run(ctx, listening); err != nil {
 		fmt.Fprintf(os.Stderr, "qits-system-goservice stopped: %v\n", err)
 		slog.Error("qits-system-goservice stopped", "error", err)
 		return 1
@@ -62,7 +63,7 @@ func start() int {
 	return 0
 }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	cfg := config.FromEnv()
 	if err := cfg.ValidateSlotImages(); err != nil {
 		return err
@@ -356,6 +357,9 @@ func run(ctx context.Context) error {
 	log.Info("qits-system-goservice listening",
 		"addr", plain.Addr().String(),
 		"tls", secure != nil)
+	if listening != nil {
+		listening(plain.Addr(), secure)
+	}
 	return tlsserve.Serve(ctx, handler, opts)
 }
 
