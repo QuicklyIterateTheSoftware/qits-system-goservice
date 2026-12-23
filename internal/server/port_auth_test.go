@@ -103,10 +103,7 @@ func TestPortTokenValidationRefusalsAndRoles(t *testing.T) {
 }
 
 func TestPortAnUnreachableIdentityProviderIsA503(t *testing.T) {
-	dead := httptest.NewServer(http.NotFoundHandler())
-	url := dead.URL
-	dead.Close()
-	base := bareServer(t, &auth.Validator{IdpURL: url + "/idp", Client: &http.Client{Timeout: time.Second}})
+	base := bareServer(t, &auth.Validator{IdpURL: "http://127.0.0.1:1/idp", Client: &http.Client{Timeout: time.Second}})
 	for _, path := range []string{"/system/api/overview", "/system/targets/socket"} {
 		status, _, body := portDo(t, base, "Bearer some.jwt.value", "GET", path, "")
 		if status != 503 || !strings.Contains(body, "cannot check the bearer now") {

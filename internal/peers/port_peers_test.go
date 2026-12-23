@@ -219,9 +219,7 @@ func TestCommissionRetriesTransientIdpFailures(t *testing.T) {
 	}
 
 	// An unreachable idp is a transport error, retryable, and ends past patience.
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
-	_, err = commissioner(gone.URL).RunnerClient(context.Background(), "t")
+	_, err = commissioner("http://127.0.0.1:1").RunnerClient(context.Background(), "t")
 	badGateway(t, err)
 }
 
@@ -622,8 +620,7 @@ func TestArtifactsHasImageTag(t *testing.T) {
 	if _, err := c.HasImageTag(ctx, "qits/qits-system-runner-go", "2026.1222.203357"); err == nil {
 		t.Fatal("a 502 answered no error")
 	}
-	srv.Close()
-	if _, err := c.HasImageTag(ctx, "qits/qits-system-runner-go", "2026.1222.203357"); err == nil {
+	if _, err := NewArtifactsClient("http://127.0.0.1:1", nil, nil, nil).HasImageTag(ctx, "qits/x", "1"); err == nil {
 		t.Fatal("an unreachable qits-artifacts answered no error")
 	}
 	if _, err := NewArtifactsClient("", nil, nil, nil).HasImageTag(ctx, "qits/x", "1"); err == nil {
