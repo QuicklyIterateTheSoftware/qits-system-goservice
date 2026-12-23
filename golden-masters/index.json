@@ -934,7 +934,8 @@
               "user": "1000",
               "limits": {
                 "memory": "8g"
-              }
+              },
+              "project": "00000000-0000-4000-8000-000000000004"
             }
           },
           "status": 201,
@@ -942,7 +943,8 @@
           "frozen": {
             "ids": [
               "$.id",
-              "$.ownerRef"
+              "$.ownerRef",
+              "$.spec.project"
             ],
             "instants": [
               "$.requestedAt"
@@ -1045,7 +1047,8 @@
               "user": "1000",
               "limits": {
                 "memory": "8g"
-              }
+              },
+              "project": "00000000-0000-4000-8000-000000000003"
             }
           },
           "status": 200,
@@ -1053,7 +1056,8 @@
           "frozen": {
             "ids": [
               "$.id",
-              "$.ownerRef"
+              "$.ownerRef",
+              "$.spec.project"
             ],
             "instants": [
               "$.requestedAt"
@@ -1252,14 +1256,16 @@
               "user": "1000",
               "limits": {
                 "memory": "8g"
-              }
+              },
+              "project": "00000000-0000-4000-8000-000000000003"
             }
           },
           "status": 201,
           "file": "a-queued-workspace-lease/createLease.json",
           "frozen": {
             "ids": [
-              "$.id"
+              "$.id",
+              "$.spec.project"
             ],
             "instants": [
               "$.requestedAt"
@@ -1351,14 +1357,16 @@
               "user": "1000",
               "limits": {
                 "memory": "8g"
-              }
+              },
+              "project": "00000000-0000-4000-8000-000000000003"
             }
           },
           "status": 200,
           "file": "a-queued-workspace-lease/replaceLeaseSpec.json",
           "frozen": {
             "ids": [
-              "$.id"
+              "$.id",
+              "$.spec.project"
             ],
             "instants": [
               "$.requestedAt"
@@ -1830,7 +1838,8 @@
               "user": "1000",
               "limits": {
                 "memory": "8g"
-              }
+              },
+              "project": "00000000-0000-4000-8000-000000000003"
             }
           },
           "status": 200,
@@ -1839,7 +1848,8 @@
             "ids": [
               "$.id",
               "$.ownerRef",
-              "$.targetId"
+              "$.targetId",
+              "$.spec.project"
             ],
             "instants": [
               "$.requestedAt",
@@ -2304,7 +2314,8 @@
               "user": "1000",
               "limits": {
                 "memory": "8g"
-              }
+              },
+              "project": "00000000-0000-4000-8000-000000000003"
             }
           },
           "status": 200,
@@ -2312,7 +2323,8 @@
           "frozen": {
             "ids": [
               "$.id",
-              "$.targetId"
+              "$.targetId",
+              "$.spec.project"
             ],
             "instants": [
               "$.requestedAt",
