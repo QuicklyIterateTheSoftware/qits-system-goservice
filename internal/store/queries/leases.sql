@@ -4,13 +4,13 @@ insert into lease (
     pin_target_id, avoid_target_id, target_id, priority, state,
     spec, spec_hash, adopt, detail,
     requested_at, causation_id,
-    release_memory, role, repository, image_build, holder
+    release_memory, role, repository, image_build, holder, reserved
 ) values (
     $1, $2, $3, $4, $5, $6,
     $7, $8, $9, $10, $11,
     $12, $13, $14, $15,
     $16, $17,
-    $18, $19, $20, $21, $22
+    $18, $19, $20, $21, $22, $23
 ) returning *;
 
 -- name: GetLease :one
@@ -120,25 +120,27 @@ where slot_type = $1 and state <> 'ENDED'
 order by requested_at desc, id desc
 limit 1;
 
+-- The slot type here is the one a lease counts as (SlotTypeCounted): a reserved WORKSPACE lease
+-- counts on the DESK reservation (qits-4851). The same in the next two queries.
 -- name: LastGrantedCharges :many
-select distinct on (target_id, slot_type)
-    target_id, slot_type, spec
+select distinct on (target_id, (case when reserved then 'DESK' else slot_type end)::text)
+    target_id, (case when reserved then 'DESK' else slot_type end)::text as slot_type, spec
 from lease
 where target_id is not null and granted_at is not null
-order by target_id, slot_type, granted_at desc, id desc;
+order by target_id, (case when reserved then 'DESK' else slot_type end)::text, granted_at desc, id desc;
 
 -- name: NewestGrantedChargeBySlotType :many
-select distinct on (slot_type)
-    slot_type, spec
+select distinct on ((case when reserved then 'DESK' else slot_type end)::text)
+    (case when reserved then 'DESK' else slot_type end)::text as slot_type, spec
 from lease
 where granted_at is not null and slot_type <> 'ADHOC'
-order by slot_type, granted_at desc, id desc;
+order by (case when reserved then 'DESK' else slot_type end)::text, granted_at desc, id desc;
 
 -- name: UsedCountsByTargetAndSlotType :many
-select target_id, slot_type, count(*)::int as cnt
+select target_id, (case when reserved then 'DESK' else slot_type end)::text as slot_type, count(*)::int as cnt
 from lease
 where target_id is not null and state in ('GRANTED', 'RUNNING', 'ENDING')
-group by target_id, slot_type;
+group by target_id, (case when reserved then 'DESK' else slot_type end)::text;
 
 -- name: RunningLeaseCountsExcludingPreparer :many
 select target_id, count(*)::int as cnt

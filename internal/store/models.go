@@ -56,6 +56,7 @@ type Lease struct {
 	Claimant                 *string
 	ClaimedAt                *time.Time
 	LastReportAt             *time.Time
+	Reserved                 bool
 }
 
 type LeaseExec struct {

@@ -43,6 +43,9 @@ type CreateLeaseInput struct {
 	Requires []string `json:"requires"`
 	// Holder is the person an ADHOC lease is for (qits-4754): the subject of their token.
 	Holder *string `json:"holder"`
+	// Reserved asks for the capacity a target reserves apart from its other workspaces (qits-4851):
+	// only a WORKSPACE lease may.
+	Reserved bool `json:"reserved"`
 }
 
 type LeaseFilter struct {
@@ -106,6 +109,10 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 
 	if err := validateAdhoc(st, in); err != nil {
 		return LeaseView{}, err
+	}
+
+	if in.Reserved && st != SlotWorkspace {
+		return LeaseView{}, syserr.BadRequest("Only a WORKSPACE lease asks for reserved capacity")
 	}
 
 	// Release memory validation
@@ -272,6 +279,7 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 			Repository:    repoName,
 			ImageBuild:    imageBuildBytes,
 			Holder:        in.Holder,
+			Reserved:      in.Reserved,
 		})
 		return cerr
 	})

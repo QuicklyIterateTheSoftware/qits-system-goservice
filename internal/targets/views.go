@@ -253,6 +253,7 @@ type RegistrationCheckView struct {
 type LeaseView struct {
 	ID                     string         `json:"id"`
 	SlotType               string         `json:"slotType"`
+	Reserved               bool           `json:"reserved,omitempty"`
 	OwnerApp               string         `json:"ownerApp"`
 	OwnerRef               string         `json:"ownerRef"`
 	ProjectID              *string        `json:"projectId"`
@@ -443,6 +444,7 @@ func LeaseToView(l store.Lease) LeaseView {
 	return LeaseView{
 		ID:                     l.ID,
 		SlotType:               l.SlotType,
+		Reserved:               l.Reserved,
 		OwnerApp:               l.OwnerApp,
 		OwnerRef:               l.OwnerRef,
 		ProjectID:              l.ProjectID,

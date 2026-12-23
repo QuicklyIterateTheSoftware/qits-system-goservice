@@ -327,7 +327,7 @@ func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView
 		queuedCount := 0
 		var requests []AllocRequest
 		for _, l := range queuedRows {
-			if l.SlotType == string(slotType) {
+			if SlotTypeCounted(l) == slotType {
 				queuedCount++
 			}
 			pinned := strOrEmpty(l.PinTargetID)
@@ -957,10 +957,9 @@ func (s *Service) poolHoldOf(l store.Lease) int {
 const keptMemoryGrace = time.Minute
 
 func (s *Service) requestOf(l store.Lease, pinned string) AllocRequest {
-	st, _ := ParseSlotType(l.SlotType)
 	return AllocRequest{
 		LeaseID:      l.ID,
-		Type:         st,
+		Type:         SlotTypeCounted(l),
 		Priority:     int(l.Priority),
 		RequestedAt:  l.RequestedAt,
 		PinnedTo:     pinned,
@@ -1313,4 +1312,15 @@ func leaseToUpdateParams(l store.Lease) store.UpdateLeaseParams {
 		MemoryGeneration:         l.MemoryGeneration,
 		MemoryLimitGeneration:    l.MemoryLimitGeneration,
 	}
+}
+
+// SlotTypeCounted is the slot type l counts as when leases are placed: its own, and DESK for a
+// reserved WORKSPACE lease (qits-4851), which takes the capacity a target's DESK reservation holds.
+// The aggregate queries over leases count the same way.
+func SlotTypeCounted(l store.Lease) SlotType {
+	if l.Reserved {
+		return SlotDesk
+	}
+	st, _ := ParseSlotType(l.SlotType)
+	return st
 }

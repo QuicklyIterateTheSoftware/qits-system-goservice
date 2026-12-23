@@ -266,6 +266,11 @@ components:
             \ token, which only they may claim the lease with. Required on an ADHOC\
             \ lease, refused on any other type. An ADHOC lease takes no releaseMemory,\
             \ repository, imageBuild, pinTargetId, avoidTargetId, adopt or requires"
+        reserved:
+          type: boolean
+          description: "Asks for the capacity a target reserves apart from its other\
+            \ workspaces (qits-4851), which no other WORKSPACE lease may take. Only\
+            \ on a WORKSPACE lease; default false"
         requires:
           type: array
           items:
@@ -608,6 +613,10 @@ components:
         targetName:
           type: string
           description: The name of the target it is on
+        reserved:
+          type: boolean
+          description: "True on a WORKSPACE lease that asked for reserved capacity\
+            \ (qits-4851); absent otherwise"
         priority:
           type: integer
           format: int32
