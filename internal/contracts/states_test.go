@@ -468,6 +468,8 @@ func (p *providerStates) tenantLease(ten gmTenant, state string) map[string]stri
 	p.env.Idp.GrantBearer(ten.bearer, ten.client, "qits:system")
 	if state == "RUNNING" {
 		p.connectRunner(6)
+		// The consumers' new specs name their project (qits-4739). After the Hello, which sets these.
+		p.execSQL(`update target set capabilities = capabilities || '{"projectSessions":true}'::jsonb where id=$1`, gmTargetID)
 	}
 	out := map[string]string{
 		"authorization": ten.bearer,
