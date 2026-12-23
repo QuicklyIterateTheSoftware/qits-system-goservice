@@ -268,34 +268,40 @@ type SignInView struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// signInSlot is what one sign-in holds: a runner runs one per harness.
+type signInSlot struct{ targetID, harness string }
+
 type SignInManager struct {
 	registry *Registry
 	timeout  time.Duration
 
 	mu       sync.Mutex
 	sessions map[string]*SignInView // by signInId
-	byTarget map[string]string      // targetId -> active signInId
+	active   map[signInSlot]string  // -> active signInId
 }
 
 func NewSignInManager(registry *Registry, timeout time.Duration) *SignInManager {
 	if timeout <= 0 {
-		timeout = 5 * time.Minute
+		timeout = 10*time.Minute + 30*time.Second // the runners' 10 minutes and a margin
 	}
 	return &SignInManager{
 		registry: registry,
 		timeout:  timeout,
 		sessions: map[string]*SignInView{},
-		byTarget: map[string]string{},
+		active:   map[signInSlot]string{},
 	}
 }
 
 func (m *SignInManager) Start(targetID, harness string) (*SignInView, error) {
 	now := time.Now().UTC()
+	slot := signInSlot{targetID, harness}
 	m.mu.Lock()
-	if existingID, ok := m.byTarget[targetID]; ok {
-		if existing := m.sessions[existingID]; existing != nil && !isTerminalSignIn(existing.State) && now.Sub(existing.UpdatedAt) < m.timeout {
+	if existingID, ok := m.active[slot]; ok {
+		// From the start, as the runner counts: progress does not prolong a sign-in.
+		if existing := m.sessions[existingID]; existing != nil && !isTerminalSignIn(existing.State) && now.Sub(existing.StartedAt) < m.timeout {
 			m.mu.Unlock()
-			return nil, syserr.Conflict(syserr.SignInInProgress, "A sign-in is already running on target "+targetID)
+			// The landing page follows the first UUID in this message, so the target's stays out of it.
+			return nil, syserr.Conflict(syserr.SignInRunning, "A "+harness+" sign-in is running: "+existingID)
 		}
 	}
 	id := ids.New().String()
@@ -308,15 +314,13 @@ func (m *SignInManager) Start(targetID, harness string) (*SignInView, error) {
 		UpdatedAt: now,
 	}
 	m.sessions[id] = v
-	m.byTarget[targetID] = id
+	m.active[slot] = id
 	m.mu.Unlock()
 
 	if !m.registry.SendToServing(targetID, protocol.BuildSignIn(id, harness), false) {
 		m.mu.Lock()
 		delete(m.sessions, id)
-		if m.byTarget[targetID] == id {
-			delete(m.byTarget, targetID)
-		}
+		m.release(v)
 		m.mu.Unlock()
 		return nil, syserr.Conflict(syserr.TargetOffline, "Target "+targetID+" is not connected")
 	}
@@ -366,9 +370,7 @@ func (m *SignInManager) Cancel(targetID, signInID string) (*SignInView, error) {
 	if !isTerminalSignIn(v.State) {
 		v.State = "CANCELLED"
 		v.UpdatedAt = time.Now().UTC()
-		if m.byTarget[targetID] == signInID {
-			delete(m.byTarget, targetID)
-		}
+		m.release(v)
 	}
 	cp := *v
 	m.mu.Unlock()
@@ -397,32 +399,40 @@ func (m *SignInManager) OnProgress(targetID string, p protocol.SignInProgress) {
 		v.Detail = p.Detail
 	}
 	v.UpdatedAt = time.Now().UTC()
-	if isTerminalSignIn(v.State) && m.byTarget[targetID] == p.SignInID {
-		delete(m.byTarget, targetID)
+	if isTerminalSignIn(v.State) {
+		m.release(v)
 	}
 }
 
 func (m *SignInManager) OnTargetDisconnected(targetID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	id, ok := m.byTarget[targetID]
-	if !ok {
-		return
+	for slot, id := range m.active {
+		if slot.targetID != targetID {
+			continue
+		}
+		if v := m.sessions[id]; v != nil && !isTerminalSignIn(v.State) {
+			v.State = "FAILED"
+			d := "target runner disconnected"
+			v.Detail = &d
+			v.UpdatedAt = time.Now().UTC()
+		}
+		delete(m.active, slot)
 	}
-	if v := m.sessions[id]; v != nil && !isTerminalSignIn(v.State) {
-		v.State = "FAILED"
-		d := "target runner disconnected"
-		v.Detail = &d
-		v.UpdatedAt = time.Now().UTC()
+}
+
+// release frees the slot v holds, unless a later sign-in has taken it. The caller holds mu.
+func (m *SignInManager) release(v *SignInView) {
+	if slot := (signInSlot{v.TargetID, v.Harness}); m.active[slot] == v.SignInID {
+		delete(m.active, slot)
 	}
-	delete(m.byTarget, targetID)
 }
 
 // ResetInMemory clears all sign-in sessions (used by tests).
 func (m *SignInManager) ResetInMemory() {
 	m.mu.Lock()
 	m.sessions = map[string]*SignInView{}
-	m.byTarget = map[string]string{}
+	m.active = map[signInSlot]string{}
 	m.mu.Unlock()
 }
 

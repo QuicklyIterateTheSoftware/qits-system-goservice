@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -320,6 +321,10 @@ func TestPortTargetCommissioningDoors(t *testing.T) {
 	})
 }
 
+// landingSignInID is how the landing page finds the running sign-in in a SIGN_IN_RUNNING message: its
+// first match (SIGN_IN_ID and runningSignInId in qits-landing-app, src/app/core/system/sign-in.ts).
+var landingSignInID = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+
 func TestPortTargetSignInDoors(t *testing.T) {
 	s := connectedLab(t)
 	api := "/system/api/targets/" + s.lab + "/sign-ins"
@@ -368,8 +373,12 @@ func TestPortTargetSignInDoors(t *testing.T) {
 		if sent.Raw["signInId"] != id || sent.Raw["harness"] != "claude" {
 			t.Errorf("signIn frame = %v", sent.Raw)
 		}
-		if st, obj, _ := s.call(s.alice, "POST", api, `{"harness":"claude"}`); st != 409 {
-			t.Errorf("a second start = %d %v, want 409", st, obj)
+		// The target by its id and by its name: the message must lead the page to the sign-in.
+		for _, target := range []string{s.lab, "lab"} {
+			st, obj, _ := s.call(s.alice, "POST", "/system/api/targets/"+target+"/sign-ins", `{"harness":"claude"}`)
+			if st != 409 || obj["code"] != "SIGN_IN_RUNNING" || landingSignInID.FindString(pstr(obj, "message")) != id {
+				t.Errorf("a second start on %s = %d %v, want 409 SIGN_IN_RUNNING naming %s", target, st, obj, id)
+			}
 		}
 
 		progress(id, "claude", "AWAITING_CODE", map[string]any{"url": "https://claude.ai/oauth"})

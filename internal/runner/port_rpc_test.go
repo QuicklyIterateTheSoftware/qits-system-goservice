@@ -29,8 +29,11 @@ func TestManagersDefaultTheirTimeouts(t *testing.T) {
 	if m := NewExecManager(nil, 0); m.timeout != 60*time.Second {
 		t.Errorf("exec timeout = %s", m.timeout)
 	}
-	if m := NewSignInManager(nil, 0); m.timeout != 5*time.Minute {
-		t.Errorf("sign-in timeout = %s", m.timeout)
+	// The runners give a sign-in 10 minutes from its start (Java: SignIns.DEADLINE, Go:
+	// signin.Timing.SignInDeadline); their EXPIRED must come before the service lets go.
+	const runnerDeadline = 10 * time.Minute
+	if m := NewSignInManager(nil, 0); m.timeout <= runnerDeadline || m.timeout > runnerDeadline+time.Minute {
+		t.Errorf("sign-in timeout = %s, want a little more than the runners' %s", m.timeout, runnerDeadline)
 	}
 }
 
@@ -185,7 +188,7 @@ func TestSignInRunsOnTheRunnerAndRelaysTheCode(t *testing.T) {
 	}
 
 	_, err = m.Start("t1", "claude")
-	wantSysErr(t, err, http.StatusConflict, syserr.SignInInProgress)
+	wantSysErr(t, err, http.StatusConflict, syserr.SignInRunning)
 
 	url := "https://claude.ai/oauth"
 	m.OnProgress("t1", protocol.SignInProgress{SignInID: v.SignInID, State: "AWAITING_CODE", URL: &url})
@@ -289,6 +292,40 @@ func TestSignInFailsWhenTheRunnerDisconnects(t *testing.T) {
 	}
 }
 
+// The runner runs one sign-in per harness: another harness is free, and a disconnect ends them all.
+func TestSignInHoldsOnlyItsHarness(t *testing.T) {
+	r := NewRegistry(time.Minute, 0, 0, nil, nil)
+	m := NewSignInManager(r, time.Minute)
+	portGreeted(r, "t1", "c", "c1", "v")
+	portGreeted(r, "t2", "c", "c2", "v")
+	claude, err := m.Start("t1", "claude")
+	if err != nil {
+		t.Fatalf("claude: %v", err)
+	}
+	kimi, err := m.Start("t1", "kimi")
+	if err != nil {
+		t.Fatalf("a claude sign-in held kimi: %v", err)
+	}
+	other, err := m.Start("t2", "claude")
+	if err != nil {
+		t.Fatalf("a sign-in held another target: %v", err)
+	}
+	m.OnTargetDisconnected("t1")
+	for _, id := range []string{claude.SignInID, kimi.SignInID} {
+		if got, _ := m.Get("t1", id); got.State != "FAILED" {
+			t.Errorf("after disconnect = %+v, want FAILED", got)
+		}
+	}
+	if got, _ := m.Get("t2", other.SignInID); got.State != "STARTING" {
+		t.Errorf("the other target's sign-in moved: %+v", got)
+	}
+	for _, harness := range []string{"claude", "kimi"} {
+		if _, err := m.Start("t1", harness); err != nil {
+			t.Errorf("%s is still held after the disconnect: %v", harness, err)
+		}
+	}
+}
+
 func TestSignInRefusals(t *testing.T) {
 	r := NewRegistry(time.Minute, 0, 0, nil, nil)
 	m := NewSignInManager(r, time.Minute)
@@ -319,7 +356,9 @@ func TestSignInPastItsTimeoutNoLongerHoldsTheTarget(t *testing.T) {
 	portGreeted(r, "t1", "c", "c1", "v")
 	v, _ := m.Start("t1", "claude")
 	m.mu.Lock()
-	m.sessions[v.SignInID].UpdatedAt = time.Now().Add(-time.Minute)
+	// The runner counts from the start, so progress in between holds the target no longer.
+	m.sessions[v.SignInID].StartedAt = time.Now().Add(-time.Minute)
+	m.sessions[v.SignInID].UpdatedAt = time.Now().Add(time.Minute)
 	m.mu.Unlock()
 	if _, err := m.Start("t1", "claude"); err != nil {
 		t.Fatalf("an expired sign-in still holds the target: %v", err)

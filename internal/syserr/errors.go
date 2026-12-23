@@ -45,7 +45,7 @@ const (
 	WorkVolumeTargetMismatch    = "WORK_VOLUME_TARGET_MISMATCH"
 	RepositoryNotInProject      = "REPOSITORY_NOT_IN_PROJECT"
 	UnknownMirror               = "UNKNOWN_MIRROR"
-	SignInInProgress            = "SIGN_IN_IN_PROGRESS"
+	SignInRunning               = "SIGN_IN_RUNNING"
 	SignInNotSupported          = "SIGN_IN_NOT_SUPPORTED"
 	NoWorkspaceImage            = "NO_WORKSPACE_IMAGE"
 	ExecInProgress              = "EXEC_IN_PROGRESS"

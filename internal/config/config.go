@@ -352,7 +352,7 @@ func FromEnv() Config {
 			DockerTimeout:           envDuration("QITS_SYSTEM_TARGETS_DOCKER_TIMEOUT", 15*time.Second),
 			ExecTimeout:             envDuration("QITS_SYSTEM_TARGETS_EXEC_TIMEOUT", 60*time.Second),
 			ExecStartTimeout:        envDuration("QITS_SYSTEM_TARGETS_EXEC_START_TIMEOUT", 15*time.Second),
-			SignInTimeout:           envDuration("QITS_SYSTEM_TARGETS_SIGN_IN_TIMEOUT", 5*time.Minute),
+			SignInTimeout:           envDuration("QITS_SYSTEM_TARGETS_SIGN_IN_TIMEOUT", 10*time.Minute+30*time.Second), // the runners' 10 minutes and a margin: their EXPIRED comes first
 			CommissionInterval:      envDuration("QITS_SYSTEM_TARGETS_COMMISSION_INTERVAL", 10*time.Minute),
 			HeartbeatInterval:       envDuration("QITS_SYSTEM_TARGETS_HEARTBEAT_INTERVAL", 20*time.Second),
 			HeartbeatStaleAfter:     envDuration("QITS_SYSTEM_TARGETS_HEARTBEAT_STALE_AFTER", 60*time.Second),

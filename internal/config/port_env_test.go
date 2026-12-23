@@ -153,3 +153,13 @@ func TestFromEnvReadsOverrides(t *testing.T) {
 			cfg.HTTPPort, cfg.EventstreamEnabled, cfg.ShutdownDelay, cfg.TerminalMaxSessions)
 	}
 }
+
+// The runners end a sign-in as EXPIRED 10 minutes after its start (Java: SignIns.DEADLINE, Go:
+// signin.Timing.SignInDeadline). The service holds it a little longer, so that report comes first.
+func TestSignInTimeoutOutlastsTheRunners(t *testing.T) {
+	const runnerDeadline = 10 * time.Minute
+	t.Setenv("QITS_SYSTEM_TARGETS_SIGN_IN_TIMEOUT", "")
+	if got := FromEnv().Targets.SignInTimeout; got <= runnerDeadline || got > runnerDeadline+time.Minute {
+		t.Errorf("sign-in timeout = %s, want a little more than the runners' %s", got, runnerDeadline)
+	}
+}
