@@ -42,6 +42,7 @@ erDiagram
     timestamptz release_memory_requested_at
     text repository
     timestamptz requested_at "not null"
+    boolean reserved "not null"
     jsonb resolvers "not null"
     boolean resolvers_stale "not null"
     text role
