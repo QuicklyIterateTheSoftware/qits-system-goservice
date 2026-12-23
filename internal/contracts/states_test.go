@@ -748,7 +748,7 @@ func (p *providerStates) seedRunningLease(id, slotType, app, ownerRef, workKey, 
 
 func (p *providerStates) aClaudeSignInAwaitingCode() map[string]string {
 	p.aConnectedTarget()
-	view, err := p.env.SignIns.Start(gmTargetID, "claude")
+	view, err := p.env.SignIns.Start(gmTargetID, "claude", false)
 	if err != nil {
 		p.t.Fatalf("start sign-in: %v", err)
 	}

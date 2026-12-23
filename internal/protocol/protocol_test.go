@@ -92,3 +92,15 @@ func TestPullsBeforeDrainAndUpgradeReady(t *testing.T) {
 		t.Fatalf("encoded %s", raw)
 	}
 }
+
+// qits-4997: the Hello capability renewsSignIn is true only when the runner said true.
+func TestRenewsSignIn(t *testing.T) {
+	if !RenewsSignIn(map[string]any{"renewsSignIn": true}) {
+		t.Fatal("renewsSignIn true read false")
+	}
+	for _, caps := range []map[string]any{nil, {"pullsBeforeDrain": true}, {"renewsSignIn": false}, {"renewsSignIn": "true"}, {"renewsSignIn": nil}} {
+		if RenewsSignIn(caps) {
+			t.Errorf("capabilities %v read renewsSignIn true", caps)
+		}
+	}
+}

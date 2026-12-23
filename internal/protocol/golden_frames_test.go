@@ -249,7 +249,8 @@ var sent = map[string]sentFrame{
 	"retire-superseded": {frame: protocol.BuildRetire("superseded by 2026.1222.40000", "SUPERSEDED")},
 	"quarantined":       {frame: protocol.BuildQuarantined("health check failed 3 times", "2026-12-22T04:00:00Z")},
 	"reinstated":        {frame: protocol.BuildReinstated("admin")},
-	"sign-in":           {frame: protocol.BuildSignIn(goldenSignIn, "claude")},
+	"sign-in":           {frame: protocol.BuildSignIn(goldenSignIn, "claude", false)},
+	"sign-in-renew":     {frame: protocol.BuildSignIn(goldenSignIn, "claude", true)},
 	"sign-in-code":      {frame: protocol.BuildSignInCode(goldenSignIn, "abc-123")},
 	"sign-in-cancel":    {frame: protocol.BuildSignInCancel(goldenSignIn)},
 

@@ -121,6 +121,13 @@ func PullsBeforeDrain(caps map[string]any) bool {
 	return v
 }
 
+// RenewsSignIn reads the Hello capability renewsSignIn (qits-4997): true only when the runner said
+// true. A runner without it ignores the signIn frame's renew and reports a present login SUCCEEDED.
+func RenewsSignIn(caps map[string]any) bool {
+	v, _ := caps["renewsSignIn"].(bool)
+	return v
+}
+
 // UpgradeReady is the runner's {"type":"upgradeReady","version":"<v>"} (qits-4786): it pulled v
 // and drains now. Version is always written and null when nil.
 type UpgradeReady struct {
@@ -519,12 +526,18 @@ func BuildHealthCheck(requestID string) map[string]any {
 	}
 }
 
-func BuildSignIn(signInID, harness string) map[string]any {
-	return map[string]any{
+// BuildSignIn asks for a sign-in. renew asks for one although the login is present (qits-4997); it is
+// on the wire only when true.
+func BuildSignIn(signInID, harness string, renew bool) map[string]any {
+	frame := map[string]any{
 		"type":     TypeSignIn,
 		"signInId": signInID,
 		"harness":  harness,
 	}
+	if renew {
+		frame["renew"] = true
+	}
+	return frame
 }
 
 func BuildSignInCode(signInID, code string) map[string]any {

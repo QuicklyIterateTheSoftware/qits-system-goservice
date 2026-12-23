@@ -63,6 +63,7 @@ const (
 	DockerTimeout               = "DOCKER_TIMEOUT"
 	RunnerTimeout               = "RUNNER_TIMEOUT"
 	RunnerTooOld                = "RUNNER_TOO_OLD"
+	RunnerCannotRenew           = "RUNNER_CANNOT_RENEW"
 	HealthCheckFailed           = "HEALTH_CHECK_FAILED"
 	TerminalLimitReached        = "TERMINAL_LIMIT_REACHED"
 	TerminalUnavailable         = "TERMINAL_UNAVAILABLE"
