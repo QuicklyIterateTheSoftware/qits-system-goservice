@@ -523,6 +523,9 @@ func TestRunRefusesABadConfiguration(t *testing.T) {
 		{"unreleased workspace image", func(t *testing.T, _ *service) {
 			t.Setenv("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE", "qits/qits-workspace")
 		}, "QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE"},
+		{"unreleased runner image", func(t *testing.T, _ *service) {
+			t.Setenv("QITS_SYSTEM_TARGETS_RUNNER_IMAGE", "qits/runner")
+		}, "QITS_SYSTEM_TARGETS_RUNNER_IMAGE"},
 		{"no idp client", func(t *testing.T, _ *service) {
 			t.Setenv("QITS_RESOURCE_IDP_CLIENT_ID", "")
 		}, "no idp client configured"},

@@ -67,6 +67,10 @@ func run(ctx context.Context) error {
 	if err := cfg.ValidateSlotImages(); err != nil {
 		return err
 	}
+	pins := runner.NewPins(cfg)
+	if err := pins.Validate(); err != nil {
+		return err
+	}
 
 	tokens, err := auth.FromEnv()
 	if err != nil {
@@ -161,7 +165,6 @@ func run(ctx context.Context) error {
 	execMgr := runner.NewExecManager(registry, cfg.Targets.ExecTimeout)
 	signInMgr := runner.NewSignInManager(registry, cfg.Targets.SignInTimeout)
 	addresses := runner.NewAddresses(cfg)
-	pins := runner.NewPins(cfg)
 	installScript := runner.NewInstallScript(addresses, pins)
 
 	var esBus *eventstream.Bus

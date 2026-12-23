@@ -14,10 +14,11 @@ import (
 
 // Pinned platform images. The runner and mirror-node pins live in
 // Dockerfile.pins so that qits-maintenance bumps them (qits-3983); the values
-// below are parsed from that embedded file.
+// below are parsed from that embedded file. The runner's line decides its image name and version
+// together (qits-4816): the Java and the Go runner are released under names of their own.
 var (
-	PinnedSystemRunnerVersion    = mustPin("SYSTEM_RUNNER")
-	PinnedMirrorNodeImageVersion = mustPin("MIRROR_NODE")
+	PinnedSystemRunnerImage, PinnedSystemRunnerVersion = mustPin("SYSTEM_RUNNER")
+	_, PinnedMirrorNodeImageVersion                    = mustPin("MIRROR_NODE")
 )
 
 // The slot image packages a repository releases (qits-4309). Every slot image name this service
@@ -49,16 +50,17 @@ var ReleasedSlotImageDirectories = map[string]string{
 //go:embed Dockerfile.pins
 var dockerfilePins string
 
-func mustPin(name string) string {
-	v, err := parsePin(dockerfilePins, name)
+func mustPin(name string) (image, tag string) {
+	image, tag, err := parsePin(dockerfilePins, name)
 	if err != nil {
 		panic("config: " + err.Error())
 	}
-	return v
+	return image, tag
 }
 
-// parsePin returns the tag of the `ARG <name>=<image>:<tag>` line in text.
-func parsePin(text, name string) (string, error) {
+// parsePin returns the image, without its registry host, and the tag of the
+// `ARG <name>=<registry>/<image>:<tag>` line in text.
+func parsePin(text, name string) (image, tag string, err error) {
 	prefix := "ARG " + name + "="
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
@@ -68,11 +70,11 @@ func parsePin(text, name string) (string, error) {
 		val := strings.TrimPrefix(line, prefix)
 		i := strings.LastIndex(val, ":")
 		if i < 0 || strings.TrimSpace(val[i+1:]) == "" {
-			return "", fmt.Errorf("pin %s in Dockerfile.pins has no tag", name)
+			return "", "", fmt.Errorf("pin %s in Dockerfile.pins has no tag", name)
 		}
-		return strings.TrimSpace(val[i+1:]), nil
+		return slotImageRepository(val[:i]), strings.TrimSpace(val[i+1:]), nil
 	}
-	return "", fmt.Errorf("pin %s missing from Dockerfile.pins", name)
+	return "", "", fmt.Errorf("pin %s missing from Dockerfile.pins", name)
 }
 
 // Config holds all runtime settings for qits-system-goservice.
@@ -343,7 +345,7 @@ func FromEnv() Config {
 		Targets: TargetsConfig{
 			RunnerPin:               runnerPin,
 			RunnerRegistry:          runnerRegistry,
-			RunnerImage:             envOr("QITS_SYSTEM_TARGETS_RUNNER_IMAGE", "qits/qits-system-runner"),
+			RunnerImage:             envOr("QITS_SYSTEM_TARGETS_RUNNER_IMAGE", PinnedSystemRunnerImage),
 			ReconnectGrace:          envDuration("QITS_SYSTEM_TARGETS_RECONNECT_GRACE", 60*time.Second),
 			HealthInterval:          envDuration("QITS_SYSTEM_TARGETS_HEALTH_INTERVAL", 5*time.Minute),
 			HealthTimeout:           envDuration("QITS_SYSTEM_TARGETS_HEALTH_TIMEOUT", 45*time.Second),
