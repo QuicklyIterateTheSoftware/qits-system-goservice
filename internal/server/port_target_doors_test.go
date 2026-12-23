@@ -398,7 +398,7 @@ func TestPortTargetSignInDoors(t *testing.T) {
 	t.Run("a claude sign-in runs on the runner and the code is relayed to it", func(t *testing.T) {
 		status, started, _ := s.call(s.alice, "POST", api, `{"harness":" Claude "}`)
 		s.expect(status, 202, started)
-		checks(t, started, map[string]any{"targetId": s.lab, "harness": "claude", "state": "STARTING", "url": nil, "userCode": nil, "detail": nil})
+		checks(t, started, map[string]any{"harness": "claude", "state": "STARTING", "url": nil, "userCode": nil, "detail": nil})
 		id := pstr(started, "signInId")
 		sent := s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeSignIn })
 		if sent.Raw["signInId"] != id || sent.Raw["harness"] != "claude" {

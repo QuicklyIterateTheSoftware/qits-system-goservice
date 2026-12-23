@@ -261,7 +261,6 @@ type LeaseView struct {
 	WorkKey                *string        `json:"workKey"`
 	PinTargetID            *string        `json:"pinTargetId"`
 	PinTargetName          *string        `json:"pinTargetName"`
-	AvoidTargetID          *string        `json:"avoidTargetId"`
 	AvoidTargetName        *string        `json:"avoidTargetName"`
 	TargetID               *string        `json:"targetId"`
 	TargetName             *string        `json:"targetName"`
@@ -363,11 +362,10 @@ type TargetCapacityView struct {
 }
 
 type TargetAuditView struct {
-	ID       string    `json:"id"`
-	At       time.Time `json:"at"`
-	Actor    string    `json:"actor"`
-	Roles    string    `json:"roles"`
-	TargetID *string   `json:"targetId"`
+	ID    string    `json:"id"`
+	At    time.Time `json:"at"`
+	Actor string    `json:"actor"`
+	Roles string    `json:"roles"`
 	// TargetName is null for a target that is gone.
 	TargetName *string `json:"targetName"`
 	LeaseID    *string `json:"leaseId"`
@@ -450,7 +448,6 @@ func LeaseToView(l store.Lease) LeaseView {
 		ProjectID:              l.ProjectID,
 		WorkKey:                l.WorkKey,
 		PinTargetID:            l.PinTargetID,
-		AvoidTargetID:          l.AvoidTargetID,
 		TargetID:               l.TargetID,
 		Priority:               l.Priority,
 		State:                  l.State,
@@ -555,7 +552,6 @@ func AuditToView(a store.TargetAudit) TargetAuditView {
 		At:        a.At,
 		Actor:     a.Actor,
 		Roles:     a.Roles,
-		TargetID:  a.TargetID,
 		LeaseID:   a.LeaseID,
 		Operation: a.Operation,
 		Resource:  a.Resource,

@@ -1,18 +1,17 @@
 {
   "dryRun": true,
   "examined": 1,
-  "removedByReason": {},
-  "keptByReason": {
-    "OUT_OF_SCOPE": 1
-  },
-  "removed": [],
+  "failed": [],
   "kept": [
     {
       "name": "qits-system-runner-work-ws-17-00000000",
       "reason": "OUT_OF_SCOPE"
     }
   ],
-  "failed": [],
-  "scope": "OWN",
-  "targetId": "00000000-0000-4000-8000-000000000001"
+  "keptByReason": {
+    "OUT_OF_SCOPE": 1
+  },
+  "removed": [],
+  "removedByReason": {},
+  "scope": "OWN"
 }

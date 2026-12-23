@@ -164,7 +164,7 @@ func TestALeaseIsPinnedByName(t *testing.T) {
 	checks(t, p.want(201, owner, "POST", "/system/api/leases", lease("1", `"pinTargetId":"lab"`)),
 		map[string]any{"pinTargetId": rtLab, "pinTargetName": "lab"})
 	checks(t, p.want(201, owner, "POST", "/system/api/leases", lease("2", `"avoidTargetId":"lab"`)),
-		map[string]any{"avoidTargetId": rtLab, "avoidTargetName": "lab"})
+		map[string]any{"avoidTargetName": "lab"})
 	p.want(404, owner, "POST", "/system/api/leases", lease("3", `"pinTargetId":"nowhere"`))
 	p.want(404, owner, "PUT", "/system/api/work-volumes/rel-rr-1?targetId=nowhere", "")
 	// lab offers no release memory: the refusal shows that its name was found.

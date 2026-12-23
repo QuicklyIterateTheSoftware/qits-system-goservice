@@ -14,7 +14,7 @@ import (
 
 // A target's host cleanup (qits-4262): POST /system/api/targets/{id}/docker/gc/images | volumes |
 // build-cache. Each validates its body, relays it to the target's runner as a docker frame whose
-// gc carries the request JSON, and answers the runner's report verbatim. What the runner may remove
+// gc carries the request JSON, and answers the runner's report without its targetId. What the runner may remove
 // is the target's hostCleanup scope, which reaches it in every Estate, never this request.
 
 // gcImagesRequest is GC_IMAGES' body and gc, the shape qits-containers-service's gc/images took.
@@ -126,17 +126,29 @@ func (s *Server) relayTargetGC(w http.ResponseWriter, r *http.Request, op string
 		syserr.WriteError(w, err)
 		return
 	}
-	report := ""
-	if res.Body != nil {
-		report = strings.TrimSpace(*res.Body)
-	}
-	if report == "" || !json.Valid([]byte(report)) {
+	report, ok := gcReport(res.Body)
+	if !ok {
 		syserr.WriteError(w, syserr.BadGateway(syserr.DockerFailed, "the runner on "+targetName+" answered "+op+" with no JSON report"))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(report))
+	_, _ = w.Write(report)
+}
+
+// gcReport is the runner's report without targetId, the target's technical id: the caller named
+// the target. Every other member keeps the runner's own value. False when it is no JSON object.
+func gcReport(body *string) ([]byte, bool) {
+	if body == nil {
+		return nil, false
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(*body), &members); err != nil || members == nil {
+		return nil, false
+	}
+	delete(members, "targetId")
+	report, err := json.Marshal(members)
+	return report, err == nil
 }
 
 // mapGCStatus turns a host cleanup op's answer other than OK into the door's refusal. A runner

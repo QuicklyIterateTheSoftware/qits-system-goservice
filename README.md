@@ -55,7 +55,7 @@ the role check. An unknown name is 404 "No target x". Names are unique, and
 text in the form of an id (8-4-4-4-12) is only ever an id: a new target cannot have such a name. Text
 that is neither a name nor an id is 404 without a query. A node is named by its hostname, its id, or `local`.
 
-Answers show `targetName`, `pinTargetName`, `avoidTargetName` and `projectSlug` beside the ids.
+Answers show `targetName`, `pinTargetName` and `projectSlug` beside the ids, and `avoidTargetName` alone.
 `projectSlug` is null while qits-projects does not say it.
 
 `QITS_GOLDEN_UPDATE=true go test -run TestGoldenMasters ./internal/contracts` writes the answers in

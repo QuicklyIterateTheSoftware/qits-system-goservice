@@ -603,8 +603,6 @@ components:
         pinTargetName:
           type: string
           description: The pinned target's name
-        avoidTargetId:
-          $ref: "#/components/schemas/UUID"
         avoidTargetName:
           type: string
           description: The avoided target's name
@@ -1732,8 +1730,6 @@ components:
           type: string
         roles:
           type: string
-        targetId:
-          $ref: "#/components/schemas/UUID"
         targetName:
           type: string
           description: The target's name; null when the target is gone
@@ -1787,8 +1783,6 @@ components:
         scope:
           $ref: "#/components/schemas/HostCleanup"
           description: The scope the runner applied
-        targetId:
-          $ref: "#/components/schemas/UUID"
     TargetBuildCacheGcRequest:
       type: object
       properties:
@@ -1917,8 +1911,6 @@ components:
         scope:
           $ref: "#/components/schemas/HostCleanup"
           description: The scope the runner applied
-        targetId:
-          $ref: "#/components/schemas/UUID"
     TargetImageGcRequest:
       type: object
       properties:
@@ -2262,8 +2254,6 @@ components:
       properties:
         signInId:
           $ref: "#/components/schemas/UUID"
-        targetId:
-          $ref: "#/components/schemas/UUID"
         harness:
           type: string
           description: claude or kimi
@@ -2464,8 +2454,6 @@ components:
         scope:
           $ref: "#/components/schemas/HostCleanup"
           description: The scope the runner applied
-        targetId:
-          $ref: "#/components/schemas/UUID"
     TargetVolumeGcRequest:
       type: object
       properties:

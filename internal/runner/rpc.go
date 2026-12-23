@@ -258,7 +258,7 @@ func (m *ExecManager) Complete(res protocol.ExecResult) {
 
 type SignInView struct {
 	SignInID  string    `json:"signInId"`
-	TargetID  string    `json:"targetId"`
+	TargetID  string    `json:"-"`
 	Harness   string    `json:"harness"`
 	State     string    `json:"state"`
 	URL       *string   `json:"url"`

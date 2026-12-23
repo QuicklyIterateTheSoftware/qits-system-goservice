@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -15,7 +16,7 @@ import (
 )
 
 // HostCleanupTest (qits-4262): a target's host cleanup doors relay their request to the target's
-// runner as a docker frame's gc and answer its report verbatim; the target's hostCleanup scope is
+// runner as a docker frame's gc and answer its report without its targetId; the target's hostCleanup scope is
 // stored, shown, set by PATCH and sent in every Estate.
 
 const hcImagesReport = `{"dryRun":true,"examined":3,"bytesReclaimed":0,"removed":[],"kept":[{"id":"sha256:1","tags":["x:1"],"reason":"OUT_OF_SCOPE"}],"failed":[],"scope":"OWN","targetId":"t"}`
@@ -87,7 +88,23 @@ func asJSON(v any) string {
 	return string(b)
 }
 
-func TestHostCleanupImagesRelaysTheRequestAndAnswersTheReportVerbatim(t *testing.T) {
+// checkReport says whether body is the runner's report without the target's id.
+func checkReport(t *testing.T, body, report string) {
+	t.Helper()
+	var got, want map[string]any
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatalf("body = %s: %v", body, err)
+	}
+	if err := json.Unmarshal([]byte(report), &want); err != nil {
+		t.Fatal(err)
+	}
+	delete(want, "targetId")
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("body = %s, want the runner's report %s without targetId", body, report)
+	}
+}
+
+func TestHostCleanupImagesRelaysTheRequestAndAnswersTheReport(t *testing.T) {
 	s := connectedLab(t)
 	g := &gcRunner{}
 	g.install(s, func(req map[string]any) map[string]any { return dockerResult(req, "OK", hcImagesReport) })
@@ -98,9 +115,7 @@ func TestHostCleanupImagesRelaysTheRequestAndAnswersTheReportVerbatim(t *testing
 	if status != 200 {
 		t.Fatalf("status = %d, want 200; body = %s", status, body)
 	}
-	if body != hcImagesReport {
-		t.Errorf("body = %s, want the runner's report verbatim %s", body, hcImagesReport)
-	}
+	checkReport(t, body, hcImagesReport)
 	frames := g.sent()
 	if len(frames) != 1 {
 		t.Fatalf("runner got %d docker frames, want 1", len(frames))
@@ -122,8 +137,8 @@ func TestHostCleanupImagesRelaysTheRequestAndAnswersTheReportVerbatim(t *testing
 
 // qits-4367: the runner's paced image run keeps a large image BUSY under an image build and the
 // candidates it never reached NOT_ATTEMPTED, and says in stopped why it stopped. The door decodes
-// none of it: the report reaches the caller as the runner wrote it.
-func TestHostCleanupImagesRelaysBusyNotAttemptedAndStoppedVerbatim(t *testing.T) {
+// none of it: every member but targetId reaches the caller as the runner wrote it.
+func TestHostCleanupImagesRelaysBusyNotAttemptedAndStopped(t *testing.T) {
 	s := connectedLab(t)
 	g := &gcRunner{}
 	report := `{"scope":"NODE","targetId":"t","dryRun":false,"examined":3,"bytesReclaimed":5000000,` +
@@ -137,8 +152,18 @@ func TestHostCleanupImagesRelaysBusyNotAttemptedAndStoppedVerbatim(t *testing.T)
 	if status != 200 {
 		t.Fatalf("status = %d, want 200; body = %s", status, body)
 	}
-	if body != report {
-		t.Errorf("body = %s, want the runner's report verbatim %s", body, report)
+	checkReport(t, body, report)
+}
+
+func TestHostCleanupRefusesAReportThatIsNoJSONObject(t *testing.T) {
+	s := connectedLab(t)
+	for _, report := range []string{"", "no json", "null", "[]", `"t"`} {
+		g := &gcRunner{}
+		g.install(s, func(req map[string]any) map[string]any { return dockerResult(req, "OK", report) })
+		status, body := s.rawCall(s.alice, "POST", "/system/api/targets/"+s.lab+"/docker/gc/volumes", "")
+		if status != 502 || !strings.Contains(body, "with no JSON report") {
+			t.Errorf("report %q: status = %d, want 502; body = %s", report, status, body)
+		}
 	}
 }
 
