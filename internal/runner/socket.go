@@ -28,7 +28,7 @@ type TargetCallbacks interface {
 	OnDisconnected(ctx context.Context, targetID string)
 }
 
-// SocketHandler serves /system/targets/socket for qits-system-runner-daemon.
+// SocketHandler serves /system/targets/socket for the target runner (qits-system-runner-godaemon).
 type SocketHandler struct {
 	registry *Registry
 	health   *HealthManager

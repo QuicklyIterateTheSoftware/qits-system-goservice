@@ -258,6 +258,60 @@ func TestLeaseReadsRefreshFromTheRunnerAndAMissingCommandFails(t *testing.T) {
 	}
 }
 
+// qits-4857: a start confirmed while a read asks the runner about the other
+// commands of the lease is not in that answer. It is not missing: the next read
+// asks for it, and it is still running. A command the runner was asked about and
+// did not name still fails.
+func TestLeaseAStartConfirmedDuringARefreshIsNotMissing(t *testing.T) {
+	f := leaseRunningRelease(t)
+	r := f.r
+	f.s = r.connect(f.lab)
+	other := r.runningExec(f.lease, true, time.Minute)
+	fresh := r.runningExec(f.lease, false, 0)
+	var asks [][]string
+	f.s.answer(leaseAnswering(map[string]func(map[string]any) *protocol.ExecResult{
+		"STATES": func(frame map[string]any) *protocol.ExecResult {
+			got := slices.Sorted(slices.Values(frame["execIds"].([]string)))
+			asks = append(asks, got)
+			if len(asks) == 1 {
+				// The start of fresh is confirmed while this answer is on its way.
+				r.exec("update lease_exec set started_at=now() where id=$1", fresh)
+				return leaseOK(protocol.ExecReport{ExecID: other, State: "RUNNING"})
+			}
+			return leaseOK(protocol.ExecReport{ExecID: other, State: "RUNNING"},
+				protocol.ExecReport{ExecID: fresh, State: "RUNNING"})
+		},
+	}))
+	if v, err := r.svc.GetLeaseExecView(r.ctx, f.lease, other); err != nil || v.State != "RUNNING" {
+		t.Fatalf("other = %+v, %v", v, err)
+	}
+	if !slices.Equal(asks[0], []string{other}) {
+		t.Fatalf("the first read asked for %v", asks[0])
+	}
+	if e := r.execRow(fresh); e.State != "RUNNING" {
+		t.Fatalf("a start confirmed during the read was settled %s: %v", e.State, e.Detail)
+	}
+	if n := len(r.outbox.named("TargetExecChanged")); n != 0 {
+		t.Fatalf("TargetExecChanged = %d, want 0", n)
+	}
+	// The next read asks for it, and it survives.
+	if v, err := r.svc.GetLeaseExecView(r.ctx, f.lease, fresh); err != nil || v.State != "RUNNING" {
+		t.Fatalf("fresh = %+v, %v", v, err)
+	}
+	if len(asks) != 2 || !slices.Contains(asks[1], fresh) {
+		t.Fatalf("asks = %v", asks)
+	}
+	// Asked about and not named: really lost.
+	f.s.answer(leaseAnswering(map[string]func(map[string]any) *protocol.ExecResult{
+		"STATES": func(map[string]any) *protocol.ExecResult {
+			return leaseOK(protocol.ExecReport{ExecID: other, State: "RUNNING"})
+		},
+	}))
+	if v, _ := r.svc.GetLeaseExecView(r.ctx, f.lease, fresh); v.State != "FAILED" || !strings.Contains(*v.Detail, "no longer has it") {
+		t.Fatalf("a lost command = %+v", v)
+	}
+}
+
 // aCommandOfALeaseThatStoppedRunningFails / anUnconfirmedStartFailsOnlyOnceItIsOld.
 func TestLeaseACommandOfALeaseThatStoppedFailsAndAnUnconfirmedOneOnlyWhenOld(t *testing.T) {
 	f := leaseRunningRelease(t)

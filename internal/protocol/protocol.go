@@ -1,6 +1,8 @@
 // Package protocol implements the exact WebSocket wire codec shared between
-// qits-system-goservice and qits-system-runner-daemon (matching RunnerCodec +
-// SystemRunnerCodec + SystemRunnerProtocol).
+// qits-system-goservice and the target runner, qits-system-runner-godaemon. It
+// was ported from the Java runner's RunnerCodec + SystemRunnerCodec +
+// SystemRunnerProtocol and spells every frame as they did; qits-system-golib's
+// golden frames are the wire's source now.
 package protocol
 
 import (
@@ -655,7 +657,7 @@ func BuildEstate(leases []map[string]any, purges, warmImages, workVolumes []stri
 	}
 }
 
-// --- Secret key detection (matching SecretKeys.java) ---
+// --- Secret key detection (as the Java runner's SecretKeys.java did) ---
 
 var secretMarkers = []string{"SECRET", "TOKEN", "PASSWORD", "PASSWD", "CREDENTIAL", "PRIVATE_KEY", "API_KEY", "AUTH"}
 

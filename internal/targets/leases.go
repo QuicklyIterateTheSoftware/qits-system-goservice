@@ -1213,13 +1213,15 @@ func (s *Service) refreshRunningExecs(ctx context.Context, l store.Lease) {
 	}
 	now := time.Now().UTC()
 	if l.State != string(LeaseRunning) || l.TargetID == nil {
-		s.settleRunningExecs(ctx, l, running, nil, "its lease is "+l.State, false, now)
+		s.settleRunningExecs(ctx, l, running, nil, nil, "its lease is "+l.State, false, now)
 		return
 	}
 	ids := make([]string, 0, len(running))
+	asked := make(map[string]bool, len(running))
 	for _, r := range running {
 		if r.StartedAt != nil {
 			ids = append(ids, r.ID)
+			asked[r.ID] = true
 		}
 	}
 	reports := make(map[string]protocol.ExecReport, len(ids))
@@ -1235,7 +1237,7 @@ func (s *Service) refreshRunningExecs(ctx context.Context, l store.Lease) {
 			reports[rep.ExecID] = rep
 		}
 	}
-	s.settleRunningExecs(ctx, l, running, reports, runnerMissingExecDetail, true, now)
+	s.settleRunningExecs(ctx, l, running, reports, asked, runnerMissingExecDetail, true, now)
 }
 
 func (s *Service) settleRunningExecs(
@@ -1243,6 +1245,7 @@ func (s *Service) settleRunningExecs(
 	l store.Lease,
 	running []store.LeaseExec,
 	reports map[string]protocol.ExecReport,
+	asked map[string]bool,
 	missing string,
 	fromRunner bool,
 	now time.Time,
@@ -1281,7 +1284,10 @@ func (s *Service) settleRunningExecs(
 					return uerr
 				}
 				finished = append(finished, updated)
-			} else if row.StartedAt != nil || row.CreatedAt.Add(execUnconfirmedGrace).Before(now) || !fromRunner {
+			} else if asked[row.ID] || (row.StartedAt == nil && row.CreatedAt.Add(execUnconfirmedGrace).Before(now)) || !fromRunner {
+				// Missing only from an answer that was asked about it (qits-4857): a start
+				// confirmed while the runner was being asked about the others is not in
+				// that answer, and the next read asks for it.
 				det := missing
 				updated, uerr := q.UpdateLeaseExec(ctx, store.UpdateLeaseExecParams{
 					ID:        row.ID,
