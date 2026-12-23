@@ -23,7 +23,7 @@ func aLab(t *testing.T) *portEnv {
 func TestATargetIsNamedByNameOrID(t *testing.T) {
 	p := aLab(t)
 	schedule := `{"days":["SAT"],"start":"9:00","end":"10:00","zone":"UTC"}`
-	image := `{"runnerImage":"registry.qits.wohlben.eu/qits/qits-system-runner:2026.1223.7"}`
+	image := `{"runnerImage":"registry.qits.wohlben.eu/qits/qits-system-runner-go:2026.1223.7"}`
 	for _, c := range []struct {
 		method, path, body string
 		status             int

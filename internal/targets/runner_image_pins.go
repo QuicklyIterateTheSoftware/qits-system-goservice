@@ -60,8 +60,8 @@ func (s *Service) RunnerImagePins(ctx context.Context) (RunnerImagePins, error) 
 //
 //   - its effective pin (Pins.ForTarget) as PINNED;
 //   - its runner's last reported version as RUNNING. A runner reports no repository, so a version
-//     equal to the effective pin's is kept under that pin's repository and any other under both
-//     runner repositories: an extra keep costs a tag, a missed one deletes a running image.
+//     equal to the effective pin's is kept under that pin's repository and any other under the Go
+//     and the archived Java runner's repositories (runner.KeptRepositories): an extra keep costs a tag, a missed one deletes a running image.
 //
 // The service pin is always listed, marked service. A target without a version and a pin adds
 // nothing; a pin whose image does not parse is logged and skipped, never failing the answer.
@@ -116,7 +116,7 @@ func BuildRunnerImagePins(pins *runner.Pins, rows []store.Target, now time.Time,
 			keep(pinRepo, running, t.Name, PinReasonRunning)
 			continue
 		}
-		for _, repo := range runner.RunnerRepositories() {
+		for _, repo := range runner.KeptRepositories() {
 			keep(repo, running, t.Name, PinReasonRunning)
 		}
 	}

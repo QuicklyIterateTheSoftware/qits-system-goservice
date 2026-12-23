@@ -454,7 +454,7 @@ func (s *Server) handleSetTargetRunnerImage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if req.RunnerImage == nil {
-		syserr.WriteError(w, syserr.BadRequest("A runner image is set with {\"runnerImage\": \"<registry>/qits/qits-system-runner:<tag> or <registry>/qits/qits-system-runner-go:<tag>\"}; DELETE clears it"))
+		syserr.WriteError(w, syserr.BadRequest("A runner image is set with {\"runnerImage\": \"<registry>/qits/qits-system-runner-go:<tag>\"}; DELETE clears it"))
 		return
 	}
 	v, err := s.deps.Targets.SetRunnerImage(r.Context(), r.PathValue("id"), *req.RunnerImage, callerOperator(r))

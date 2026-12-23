@@ -16,8 +16,8 @@ import (
 func TestRunnerImageDoors(t *testing.T) {
 	s := connectedLab(t)
 	path := "/system/api/targets/" + s.lab + "/runner-image"
-	own := "registry.qits.wohlben.eu/qits/qits-system-runner:2026.1223.7"
-	svc := "registry.qits.wohlben.eu/qits/qits-system-runner:" + config.PinnedSystemRunnerVersion
+	own := "registry.qits.wohlben.eu/qits/qits-system-runner-go:2026.1223.7"
+	svc := "registry.qits.wohlben.eu/qits/qits-system-runner-go:" + config.PinnedSystemRunnerVersion
 
 	t.Run("a target without its own image reads the service pin", func(t *testing.T) {
 		status, body, _ := s.call(s.alice, "GET", "/system/api/targets/"+s.lab, "")
@@ -46,6 +46,8 @@ func TestRunnerImageDoors(t *testing.T) {
 			`{"runnerImage":"registry.qits.wohlben.eu/qits/workspace:2026.1"}`,
 			`{"runnerImage":"ghcr.io/someone/qits-system-runner:2026.1"}`,
 			`{"runnerImage":"registry.qits.wohlben.eu/qits/qits-system-runner"}`,
+			// The archived Java runner's repository (qits-4294).
+			`{"runnerImage":"registry.qits.wohlben.eu/qits/qits-system-runner:2026.1223.7"}`,
 			`{"runnerImage":"registry.qits.wohlben.eu/qits/qits-system-runner-gox:2026.1"}`,
 			`{"runnerImage":"registry.qits.wohlben.eu/qits/other:2026.1"}`,
 			`{"runnerImage":"registry.qits.wohlben.eu/qits/qits-system-runner-go"}`,
@@ -196,8 +198,9 @@ func TestRunnerImagePinsDoor(t *testing.T) {
 	for _, want := range []string{
 		"qits/qits-system-runner-go:2026.1222.191349 lab PINNED",
 		"qits/qits-system-runner-go:2026.1222.100000 lab RUNNING",
+		// A reported version is still kept under the archived Java runner's repository too (qits-4294).
 		"qits/qits-system-runner:2026.1222.100000 lab RUNNING",
-		"service qits/qits-system-runner:" + config.PinnedSystemRunnerVersion,
+		"service qits/qits-system-runner-go:" + config.PinnedSystemRunnerVersion,
 	} {
 		if !seen[want] {
 			t.Errorf("missing %q in %v", want, body)

@@ -178,15 +178,16 @@ func (p *Pins) Image() string {
 	return p.Repository() + ":" + p.version
 }
 
-// Repository is the service pin's repository without a tag: <registry>/qits/qits-system-runner (the
-// Java runner's) or <registry>/qits/qits-system-runner-go (the Go runner's), as the pin says.
+// Repository is the service pin's repository without a tag: <registry>/qits/qits-system-runner-go,
+// the Go runner's, the only runner since the Java runner was archived (qits-4294).
 func (p *Pins) Repository() string {
 	return p.repository(p.imageRepo)
 }
 
-// Validate refuses a service pin no release produces (qits-4816): its image must be one of the
-// runner repositories, and an image other than the pinned one (QITS_SYSTEM_TARGETS_RUNNER_IMAGE)
-// needs a version of its own, for the two repositories never share one. It does not ask the
+// Validate refuses a service pin no release produces (qits-4816): its image must be the Go
+// runner's repository (the Java runner's was archived, qits-4294), and an image other than the
+// pinned one (QITS_SYSTEM_TARGETS_RUNNER_IMAGE) needs a version of its own, for two repositories
+// never share one. It does not ask the
 // registry, so a registry outage cannot stop the service.
 func (p *Pins) Validate() error {
 	if !slices.Contains(runnerRepositories, p.imageRepo) {
@@ -223,9 +224,8 @@ type Pin struct {
 // runs this pin already, when nothing is pinned, or when it reported no version.
 //
 // The Hello carries only the runner's version, not its image repository, so versions alone are
-// compared: a Java and a Go runner on the same version are not told apart. That cannot happen in
-// practice, since every release tags a fresh calver timestamp and the two repositories never share
-// a version.
+// compared. Every release tags a fresh calver timestamp, so a runner still on a version of the
+// archived Java runner (qits-4294) never matches a Go pin and is told to upgrade to it.
 func (p Pin) UpgradeFrom(runnerVersion string) string {
 	if p.Version == "" || runnerVersion == "" || runnerVersion == p.Version {
 		return ""
@@ -245,17 +245,21 @@ func (p *Pins) ForTarget(override *string) Pin {
 	return Pin{Version: p.version, Image: p.Image(), Source: PinSourceService}
 }
 
-// GoImageRepository is the Go runner's image repository, qits/qits-system-runner-go. It is separate
-// from protocol.ImageRepository (the Java runner's) for the Go runner's staged rollout:
-// qits-maintenance bumps the service pin to the newest version of the image it names, so a Go build
-// published under the Java name would roll every target to Go at once. Published under its own name
-// it reaches only the targets pinned to it, until the service pin names it (qits-4816). The service
-// pin has named it since qits-4818; the Java runner is being archived as of 2026-12-24 and its
-// repository stays accepted only until qits-4294 removes it.
+// GoImageRepository is the Go runner's image repository, qits/qits-system-runner-go, and the only
+// runner image a target or the service pin may name. The Go runner was published under a name of
+// its own for its staged rollout (qits-4816) and the service pin has named it since qits-4818. The
+// Java runner, protocol.ImageRepository, was archived on 2026-12-23 (qits-4294): it gets no new tags
+// and is no longer accepted, so the Go runner is the only runner.
 const GoImageRepository = "qits/qits-system-runner-go"
 
 // runnerRepositories are the repositories, without registry, a target's runner image may be a tag of.
-var runnerRepositories = []string{protocol.ImageRepository, GoImageRepository}
+var runnerRepositories = []string{GoImageRepository}
+
+// keptRepositories are the repositories a version a runner reports may be a tag of, for the
+// registry gc (qits-4786): the Go runner's and the archived Java runner's (qits-4294). A runner
+// reports no repository, and one not yet upgraded off a Java version still runs that image, so a
+// reported version is kept under both until no target runs a Java version.
+var keptRepositories = []string{GoImageRepository, protocol.ImageRepository}
 
 // repository is repo on the pin's registry host; the bare repo with no registry host.
 func (p *Pins) repository(repo string) string {
@@ -266,14 +270,13 @@ func (p *Pins) repository(repo string) string {
 }
 
 // ParseImage checks that ref is a runner image a target may be pinned to and answers its tag: a
-// tag of the Java runner's repository, <registry>/qits/qits-system-runner:<tag>, or of the Go
-// runner's, <registry>/qits/qits-system-runner-go:<tag>, on the service pin's registry. The install
+// tag of the Go runner's repository, <registry>/qits/qits-system-runner-go:<tag>, on the service
+// pin's registry. The archived Java runner's repository is refused like any other (qits-4294). The install
 // script renders the target's full image and the runner's self-rollover pulls the same one. A
 // digest, another registry or another repository is refused.
 func (p *Pins) ParseImage(ref string) (string, error) {
 	ref = strings.TrimSpace(ref)
-	want := fmt.Sprintf("A target's runnerImage is %s:<tag> or %s:<tag>",
-		p.repository(protocol.ImageRepository), p.repository(GoImageRepository))
+	want := fmt.Sprintf("A target's runnerImage is %s:<tag>", p.repository(GoImageRepository))
 	if ref == "" {
 		return "", syserr.BadRequest(want + ", not an empty value")
 	}
@@ -301,10 +304,10 @@ func (p *Pins) ParseImage(ref string) (string, error) {
 	return tag, nil
 }
 
-// RunnerRepositories are the repositories, without registry, a target's runner image may be a tag
-// of: the Java runner's and the Go runner's (qits-4786: a version a runner reports without its
-// repository may be a tag of either).
-func RunnerRepositories() []string { return append([]string(nil), runnerRepositories...) }
+// KeptRepositories are the repositories, without registry, the registry gc keeps a reported runner
+// version under (keptRepositories): the Go runner's and the archived Java runner's (qits-4786: a
+// version a runner reports without its repository may be a tag of either).
+func KeptRepositories() []string { return append([]string(nil), keptRepositories...) }
 
 // Coordinates splits an image reference on the service pin's registry into its repository without
 // the registry host (qits/qits-system-runner-go) and its tag (qits-4786). A digest, a reference
@@ -368,7 +371,7 @@ func (s *InstallScript) ScriptFor(ver string) (string, error) {
 }
 
 // ScriptForImage renders install.sh installing image, a target's own runner image (qits-4294): a
-// tag of either runner repository (Pins.ParseImage), which it must be.
+// tag of the Go runner's repository (Pins.ParseImage), which it must be.
 func (s *InstallScript) ScriptForImage(image string) (string, error) {
 	ver, err := s.pins.ParseImage(image)
 	if err != nil {

@@ -15,10 +15,10 @@ import (
 
 const (
 	ownPin   = "2026.1223.7"
-	ownImage = "registry.qits.wohlben.eu/qits/qits-system-runner:" + ownPin
+	ownImage = "registry.qits.wohlben.eu/qits/qits-system-runner-go:" + ownPin
 	goPin    = "2026.1224.9"
 	goImage  = "registry.qits.wohlben.eu/qits/qits-system-runner-go:" + goPin
-	svcImage = "registry.qits.wohlben.eu/qits/qits-system-runner:" + leasePin
+	svcImage = "registry.qits.wohlben.eu/qits/qits-system-runner-go:" + leasePin
 )
 
 var pinOp = targets.Operator{Actor: "alice", Roles: "qits:admin"}
@@ -183,6 +183,8 @@ func TestRunnerPinRefusesAnotherRepositoryAndAnUnknownTarget(t *testing.T) {
 		"registry.qits.wohlben.eu/qits/workspace:2026.1",
 		"docker.io/library/alpine:3",
 		"registry.qits.wohlben.eu/qits/qits-system-runner",
+		// The archived Java runner's repository (qits-4294).
+		"registry.qits.wohlben.eu/qits/qits-system-runner:" + ownPin,
 		"registry.qits.wohlben.eu/qits/qits-system-runner-gox:2026.1",
 		"registry.qits.wohlben.eu/qits/other:2026.1",
 		"registry.qits.wohlben.eu/qits/qits-system-runner@sha256:" + strings.Repeat("a", 64),
@@ -224,7 +226,7 @@ func TestRunnerPinTheInstallScriptOfATargetInstallsItsOwnImage(t *testing.T) {
 }
 
 // A target pinned to the Go runner's image: a runner on another version is upgraded to that image,
-// and install.sh installs it, not the Java repository at the Go tag.
+// and install.sh installs it, not the archived Java runner's repository at the Go tag (qits-4294).
 func TestRunnerPinAGoImageUpgradesAndInstalls(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
 	lab := r.target("lab", 0)
@@ -255,15 +257,15 @@ func TestRunnerPinAGoImageUpgradesAndInstalls(t *testing.T) {
 	}
 }
 
-// The service pin's image and version hold every target without an image of its own, whichever
-// runner it names (qits-4816): in the view, the Upgrade of a Hello, install.sh and the audit. Moved
-// from one runner to the other a runner on the old version upgrades to the other image, and moved
-// back it rolls back; one at the pinned version serves.
+// The service pin's image and version hold every target without an image of its own (qits-4816):
+// in the view, the Upgrade of a Hello, install.sh and the audit. Moved to a newer Go runner version
+// a runner on the old version upgrades to the new image, and moved back it rolls back; one at the
+// pinned version serves. The Go runner is the only runner since the Java runner was archived
+// (qits-4294).
 func TestRunnerPinTheServicePinNamesTheImageToo(t *testing.T) {
-	javaImage, javaPin := svcImage, leasePin
 	for _, c := range []struct{ name, repo, pin, image, from, fromImage string }{
-		{"java to go", runner.GoImageRepository, goPin, goImage, javaPin, javaImage},
-		{"go back to java", protocol.ImageRepository, javaPin, javaImage, goPin, goImage},
+		{"forward", runner.GoImageRepository, goPin, goImage, leasePin, svcImage},
+		{"back", runner.GoImageRepository, leasePin, svcImage, goPin, goImage},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := leaseNewRig(t, func(cfg *config.Config) {

@@ -12,21 +12,6 @@
       ]
     },
     {
-      "image": "qits/qits-system-runner",
-      "version": "frozen-token-1",
-      "targets": [
-        {
-          "name": "workstation",
-          "reason": "PINNED"
-        },
-        {
-          "name": "workstation",
-          "reason": "RUNNING"
-        }
-      ],
-      "service": true
-    },
-    {
       "image": "qits/qits-system-runner-go",
       "version": "2026.1023.1",
       "targets": [
@@ -55,6 +40,21 @@
           "reason": "PINNED"
         }
       ]
+    },
+    {
+      "image": "qits/qits-system-runner-go",
+      "version": "frozen-token-1",
+      "targets": [
+        {
+          "name": "workstation",
+          "reason": "PINNED"
+        },
+        {
+          "name": "workstation",
+          "reason": "RUNNING"
+        }
+      ],
+      "service": true
     }
   ]
 }

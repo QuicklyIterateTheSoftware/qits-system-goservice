@@ -209,23 +209,23 @@ with nothing to warn beforehand and no history to read afterwards. Now:
 
 The runner image is pinned for the whole service by `SYSTEM_RUNNER` in `internal/config/Dockerfile.pins`
 (which qits-maintenance bumps). That line decides the image and its version together (qits-4816):
-`qits/qits-system-runner-go` is the Go runner, and since 2026-12-23 (qits-4818) the line names it,
-so every target without its own image runs it. `qits/qits-system-runner` was the Java runner, which
-is being archived as of 2026-12-24 and gets no new tags; the service still accepts its name until
-qits-4294 removes it. Two variables override it, each its own
-half: `QITS_SYSTEM_TARGETS_RUNNER_PIN` the version, `QITS_SYSTEM_TARGETS_RUNNER_IMAGE` the name
-(without a registry host). The service refuses to start with a name no runner is released under, and
-with the other runner's name but no version for it. A version alone is taken for the image the line
-names and is not checked, so remove or set it anew when the line moves to the other image.
+`qits/qits-system-runner-go` is the Go runner, the only runner: since 2026-12-23 (qits-4818) the
+line names it, so every target without its own image runs it. `qits/qits-system-runner` was the
+Java runner, archived on 2026-12-23 (qits-4294); it gets no new tags and is no longer accepted
+anywhere. Two variables override the line, each its own half: `QITS_SYSTEM_TARGETS_RUNNER_PIN` the
+version, `QITS_SYSTEM_TARGETS_RUNNER_IMAGE` the name (without a registry host). The service refuses
+to start with a name no runner is released under, the archived Java runner's included. A version
+alone is taken for the image the line names and is not checked.
 
 A target may carry its own runner image instead, so a runner build can be trialled on one target
 while the others stay on the service pin:
 
 - `PUT /system/api/targets/{id}/runner-image` `{"runnerImage": "registry.qits.<domain>/qits/qits-system-runner-go:<tag>"}`
   sets it; `DELETE` on the same path clears it, and the target follows the service pin again. Only
-  a tag of the Go runner's repository (`qits/qits-system-runner-go`) or, until qits-4294 removes
-  it, the archived Java runner's (`qits/qits-system-runner`) on the service pin's registry is taken (no digest, other registry or repository): anything else answers
-  400. `install.sh` for such a target installs its full image. Roles: `qits:admin`, `qits:admin-agent`, `qits:desk-admin`. Each
+  a tag of the Go runner's repository (`qits/qits-system-runner-go`) on the service pin's registry
+  is taken (no digest, other registry or repository, the archived Java runner's
+  `qits/qits-system-runner` included): anything else answers 400. A target stored with a Java
+  runner image before the archive follows the service pin. `install.sh` for such a target installs its full image. Roles: `qits:admin`, `qits:admin-agent`, `qits:desk-admin`. Each
   set and clear is a target audit row (`RUNNER_IMAGE_SET`, `RUNNER_IMAGE_CLEAR`) with who.
 - The target's **effective pin** is its own image when set, else the service pin. It is what the
   runner's Hello is held to (a runner on another version is Acked with 0 slots, which drains it, and
@@ -252,9 +252,10 @@ every node that has the artifacts mirror on, so set it before the first node.
   stored target whatever its connection: its effective pin (`PINNED`) and the version its runner
   last reported (`RUNNING`), plus the service pin itself (`"service": true`). `image` is
   `<repo>/<image>` without the registry host. A runner reports no repository, so a running version
-  other than its pin's is listed under both `qits/qits-system-runner` and
-  `qits/qits-system-runner-go`. Roles: those of `GET /system/api/targets` (`qits:system` included,
-  which qits-orchestrator's registry gc calls with).
+  other than its pin's is listed under both `qits/qits-system-runner-go` and the archived Java
+  runner's `qits/qits-system-runner`, which a runner not yet upgraded off a Java version still
+  runs. Roles: those of `GET /system/api/targets` (`qits:system` included, which
+  qits-orchestrator's registry gc calls with).
 - **A pin must be in the registry.** `PUT /system/api/targets/{id}/runner-image` first asks
   qits-artifacts for the image's tags (`GET /artifacts/api/repositories/{repo}/images/{image}/tags`,
   with this service's own token). A tag it does not hold answers 422 `RUNNER_IMAGE_NOT_IN_REGISTRY`;

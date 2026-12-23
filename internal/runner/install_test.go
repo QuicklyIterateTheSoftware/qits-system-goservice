@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
-	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 )
 
 func renderScript(t *testing.T) string {
@@ -16,7 +15,7 @@ func renderScript(t *testing.T) string {
 	cfg := config.Config{Domain: "example.org"}
 	cfg.Targets.RunnerPin = "1.2.3"
 	cfg.Targets.RunnerRegistry = "registry.example.org"
-	cfg.Targets.RunnerImage = protocol.ImageRepository
+	cfg.Targets.RunnerImage = GoImageRepository
 	out, err := NewInstallScript(NewAddresses(cfg), NewPins(cfg)).Script()
 	if err != nil {
 		t.Fatalf("Script: %v", err)

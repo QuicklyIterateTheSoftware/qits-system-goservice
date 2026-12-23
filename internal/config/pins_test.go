@@ -19,9 +19,10 @@ func TestPinsComeFromDockerfilePins(t *testing.T) {
 	}
 }
 
-// The line decides the image and its version together, for the Java and the Go runner (qits-4816).
+// The line decides the image and its version together (qits-4816). Which image is a runner is
+// runner.Pins.Validate's to say, not the parser's: the Go runner's alone (qits-4294).
 func TestParsePinTakesTheImageAndTheTag(t *testing.T) {
-	for _, want := range []string{"qits/qits-system-runner", "qits/qits-system-runner-go"} {
+	for _, want := range []string{"qits/qits-system-runner-go", "qits/other"} {
 		text := "# pins\nARG OTHER=registry.qits.${QITS_DOMAIN}/qits/other:1\n" +
 			"ARG SYSTEM_RUNNER=registry.qits.${QITS_DOMAIN}/" + want + ":2000.101.1\n"
 		image, tag, err := parsePin(text, "SYSTEM_RUNNER")

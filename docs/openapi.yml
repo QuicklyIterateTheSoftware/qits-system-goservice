@@ -1505,7 +1505,9 @@ components:
           description: "PINNED: the target's effective runner pin (its own image, else\
             \ the service pin). RUNNING: the version its runner last reported; a runner\
             \ reports no repository, so a version other than its pin's is listed under\
-            \ both qits/qits-system-runner and qits/qits-system-runner-go"
+            \ both qits/qits-system-runner-go and the archived Java runner's\
+            \ qits/qits-system-runner (qits-4294), which a runner not yet upgraded off a\
+            \ Java version still runs"
           enum:
           - PINNED
           - RUNNING
@@ -1516,11 +1518,11 @@ components:
       properties:
         runnerImage:
           type: string
-          description: "A full image reference of the Java runner's repository,\
-            \ <registry>/qits/qits-system-runner:<tag>, or of the Go runner's,\
+          description: "A full image reference of the Go runner's repository,\
             \ <registry>/qits/qits-system-runner-go:<tag>, e.g.\
-            \ registry.qits.<domain>/qits/qits-system-runner:2026.1222.33227. A\
-            \ digest, another registry or another repository is refused"
+            \ registry.qits.<domain>/qits/qits-system-runner-go:2026.1222.33227. A\
+            \ digest, another registry or another repository is refused, the archived\
+            \ Java runner's (qits-4294) included"
     StartTargetSignInRequest:
       type: object
       required:
@@ -1646,9 +1648,8 @@ components:
           type: string
         runnerImage:
           type: string
-          description: "The target's own runner image (qits-4294), a tag of the Java\
-            \ runner's repository, <registry>/qits/qits-system-runner:<tag>, or of the Go\
-            \ runner's, <registry>/qits/qits-system-runner-go:<tag>; null when it\
+          description: "The target's own runner image (qits-4294), a tag of the Go\
+            \ runner's repository, <registry>/qits/qits-system-runner-go:<tag>; null when it\
             \ has none and follows the service pin. Set by PUT and cleared by DELETE\
             \ /system/api/targets/{id}/runner-image"
         runnerPin:
@@ -2185,7 +2186,7 @@ components:
           type: string
           description: "TARGET when it is the target's own runnerImage, SERVICE when\
             \ it is the service pin (Dockerfile.pins' SYSTEM_RUNNER, or QITS_SYSTEM_TARGETS_RUNNER_IMAGE\
-            \ and QITS_SYSTEM_TARGETS_RUNNER_PIN): the Java or the Go runner's"
+            \ and QITS_SYSTEM_TARGETS_RUNNER_PIN), the Go runner's"
           enum:
           - SERVICE
           - TARGET
@@ -6217,7 +6218,7 @@ paths:
         - "`qits targets runner-image clear` returns the target to the service pin."
         examples:
         - qits targets runner-image set --target lab --image
-          registry.example/qits/qits-system-runner:2026.1222.33227
+          registry.example/qits/qits-system-runner-go:2026.1222.33227
         args:
           id: { option: "--target", completes: targets list }
           body.runnerImage: { option: "--image" }
@@ -6248,9 +6249,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Target"
         "400":
-          description: "No runnerImage, or one that is not a tag of the Java runner's\
-            \ <registry>/qits/qits-system-runner or the Go runner's\
-            \ <registry>/qits/qits-system-runner-go repository"
+          description: "No runnerImage, or one that is not a tag of the Go runner's\
+            \ <registry>/qits/qits-system-runner-go repository (the archived Java runner's\
+            \ <registry>/qits/qits-system-runner is refused too, qits-4294)"
         "422":
           description: "RUNNER_IMAGE_NOT_IN_REGISTRY: qits-artifacts holds no such tag\
             \ of the image (qits-4786). Nothing is stored and no runner is told"
@@ -7028,7 +7029,7 @@ x-qits-action-groups:
       image and SERVICE for the service pin."
     notes:
     - The image must be a tag of the runner's repository at the service pin's registry,
-      <registry>/qits/qits-system-runner:<tag> or <registry>/qits/qits-system-runner-go:<tag>.
+      <registry>/qits/qits-system-runner-go:<tag>.
 x-qits-subtrees:
   /system/q/:
     get:

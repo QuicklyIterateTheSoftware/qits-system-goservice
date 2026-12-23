@@ -418,24 +418,24 @@ func (f *FakeDocker) ResetMarkers() {
 
 // Env is a fully wired qits-system-goservice instance for contract & integration tests.
 type Env struct {
-	Pool      *db.Pool
-	Q         *store.Queries
-	Cfg       config.Config
-	Idp       *Idp
+	Pool       *db.Pool
+	Q          *store.Queries
+	Cfg        config.Config
+	Idp        *Idp
 	Onboarding *Onboarding
 	Artifacts  *Artifacts
 	FakeDocker *FakeDocker
-	Docker    *dockercli.CLI
-	Reads     *reads.Reader
-	Terminals *terminal.Sessions
-	Registry  *runner.Registry
-	Health    *runner.HealthManager
-	DockerRPC *runner.DockerManager
-	ExecRPC   *runner.ExecManager
-	SignIns   *runner.SignInManager
-	Targets   *targets.Service
-	Server    *httptest.Server
-	URL       string
+	Docker     *dockercli.CLI
+	Reads      *reads.Reader
+	Terminals  *terminal.Sessions
+	Registry   *runner.Registry
+	Health     *runner.HealthManager
+	DockerRPC  *runner.DockerManager
+	ExecRPC    *runner.ExecManager
+	SignIns    *runner.SignInManager
+	Targets    *targets.Service
+	Server     *httptest.Server
+	URL        string
 }
 
 // Start boots a migrated DB, fake IDP, fake Docker, runner managers, target service,
@@ -463,9 +463,9 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	cfg.IdpClientSecret = "suite-secret"
 
 	cfg.Targets.RunnerRegistry = "registry.qits.wohlben.eu"
-	// Not the pinned line's: the golden masters name an image, and moving the pin to the other
-	// runner must not change them (qits-4816).
-	cfg.Targets.RunnerImage = protocol.ImageRepository
+	// Named here rather than taken from the pinned line, so the golden masters name the Go runner's
+	// image whatever the line says (qits-4816); the Java runner's was archived (qits-4294).
+	cfg.Targets.RunnerImage = runner.GoImageRepository
 	cfg.Targets.SlotImages = []string{
 		"registry.qits.wohlben.eu/qits/workspace",
 		"registry.qits.wohlben.eu/qits/project-agent",

@@ -18,7 +18,7 @@ func pinsFor(servicePin string) *runner.Pins {
 	var cfg config.Config
 	cfg.Targets.RunnerPin = servicePin
 	cfg.Targets.RunnerRegistry = "registry.qits.wohlben.eu"
-	cfg.Targets.RunnerImage = "qits/qits-system-runner"
+	cfg.Targets.RunnerImage = runner.GoImageRepository
 	return runner.NewPins(cfg)
 }
 
@@ -36,16 +36,18 @@ func TestRunnerImagePins(t *testing.T) {
 		{Name: "lab", RunnerVersion: sp(svc)},
 		// A stored pin that no longer parses falls back to the service pin, as ForTarget does.
 		{Name: "odd", RunnerImage: sp("ghcr.io/x/y@sha256:abc")},
+		// A stored pin to the archived Java runner's image (qits-4294) no longer parses either.
+		{Name: "java", RunnerImage: sp("registry.qits.wohlben.eu/qits/qits-system-runner:2026.1222.100000")},
 	}
 	got := targets.BuildRunnerImagePins(pinsFor(svc), rows, now, nil)
 	want := targets.RunnerImagePins{GeneratedAt: now, Pins: []targets.RunnerImagePin{
 		{Image: "qits/qits-system-runner", Version: "2026.1222.100000", Targets: []targets.RunnerImagePinTarget{{Name: "ws-proof", Reason: "RUNNING"}}},
-		{Image: "qits/qits-system-runner", Version: svc, Service: true, Targets: []targets.RunnerImagePinTarget{
-			{Name: "lab", Reason: "PINNED"}, {Name: "lab", Reason: "RUNNING"}, {Name: "odd", Reason: "PINNED"},
-		}},
 		{Image: "qits/qits-system-runner-go", Version: "2026.1222.100000", Targets: []targets.RunnerImagePinTarget{{Name: "ws-proof", Reason: "RUNNING"}}},
 		{Image: "qits/qits-system-runner-go", Version: "2026.1222.191349", Targets: []targets.RunnerImagePinTarget{{Name: "qits-laptop", Reason: "PINNED"}}},
 		{Image: "qits/qits-system-runner-go", Version: "2026.1222.203357", Targets: []targets.RunnerImagePinTarget{{Name: "ws-proof", Reason: "PINNED"}}},
+		{Image: "qits/qits-system-runner-go", Version: svc, Service: true, Targets: []targets.RunnerImagePinTarget{
+			{Name: "java", Reason: "PINNED"}, {Name: "lab", Reason: "PINNED"}, {Name: "lab", Reason: "RUNNING"}, {Name: "odd", Reason: "PINNED"},
+		}},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("pins =\n%+v\nwant\n%+v", got, want)
@@ -58,10 +60,10 @@ func TestRunnerImagePinsRunningItsPin(t *testing.T) {
 		{Name: "ws-proof", RunnerImage: sp("registry.qits.wohlben.eu/qits/qits-system-runner-go:2026.1222.203357"), RunnerVersion: sp("2026.1222.203357")},
 	}, time.Now(), nil)
 	want := []targets.RunnerImagePin{
-		{Image: "qits/qits-system-runner", Version: "2026.1222.221317", Service: true, Targets: []targets.RunnerImagePinTarget{}},
 		{Image: "qits/qits-system-runner-go", Version: "2026.1222.203357", Targets: []targets.RunnerImagePinTarget{
 			{Name: "ws-proof", Reason: "PINNED"}, {Name: "ws-proof", Reason: "RUNNING"},
 		}},
+		{Image: "qits/qits-system-runner-go", Version: "2026.1222.221317", Service: true, Targets: []targets.RunnerImagePinTarget{}},
 	}
 	if !reflect.DeepEqual(got.Pins, want) {
 		t.Fatalf("pins = %+v", got.Pins)
@@ -70,7 +72,7 @@ func TestRunnerImagePinsRunningItsPin(t *testing.T) {
 
 // Without a service pin and a target without pin or version, nothing is kept and nothing fails.
 // With the service pin on the Go runner (qits-4816) the kept service image is the Go one; a target
-// that still runs a Java version keeps it under both names.
+// that still runs a version of the archived Java runner (qits-4294) keeps it under both names.
 func TestRunnerImagePinsOfAGoServicePin(t *testing.T) {
 	var cfg config.Config
 	cfg.Targets.RunnerPin, cfg.Targets.RunnerImage = "2026.1223.24632", runner.GoImageRepository

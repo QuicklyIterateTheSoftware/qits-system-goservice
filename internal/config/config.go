@@ -16,7 +16,8 @@ import (
 // Pinned platform images. The runner and mirror-node pins live in
 // Dockerfile.pins so that qits-maintenance bumps them (qits-3983); the values
 // below are parsed from that embedded file. The runner's line decides its image name and version
-// together (qits-4816): the Java and the Go runner are released under names of their own.
+// together (qits-4816); the Go runner, qits/qits-system-runner-go, is the only one since the Java
+// runner was archived (qits-4294).
 var (
 	PinnedSystemRunnerImage, PinnedSystemRunnerVersion = mustPin("SYSTEM_RUNNER")
 	_, PinnedMirrorNodeImageVersion                    = mustPin("MIRROR_NODE")

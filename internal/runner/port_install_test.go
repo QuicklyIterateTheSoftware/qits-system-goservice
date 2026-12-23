@@ -25,7 +25,7 @@ func portStatus(t *testing.T, err error) int {
 func portConfig(domain, pin string) config.Config {
 	cfg := config.Config{Domain: domain}
 	cfg.Targets.RunnerPin = pin
-	cfg.Targets.RunnerImage = "qits/qits-system-runner"
+	cfg.Targets.RunnerImage = GoImageRepository
 	return cfg
 }
 
@@ -99,7 +99,7 @@ func TestPinsImage(t *testing.T) {
 func TestScriptRendersThePinnedImageAndEveryPlaceholder(t *testing.T) {
 	out := renderScript(t)
 	for _, want := range []string{
-		"registry.example.org/qits/qits-system-runner:1.2.3",
+		"registry.example.org/qits/qits-system-runner-go:1.2.3",
 		"https://network-access.qits.example.org/network-access",
 		"QITS_SYSTEM_RUNNER_DOCKER_TIMEOUT QITS_SYSTEM_RUNNER_PULL_TIMEOUT",
 		"-v /sys/fs/cgroup:/qits/host-cgroup:ro",

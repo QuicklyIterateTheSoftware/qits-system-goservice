@@ -1,9 +1,9 @@
 # Not built. This file exists so qits-maintenance tracks and bumps these image
 # pins (it only discovers literal ARG defaults in Dockerfile* files, never Go
 # constants). config.go embeds it and derives its pins from these lines (qits-3983).
-# SYSTEM_RUNNER names the default runner as well as its version: qits/qits-system-runner-go is the
-# Go runner (qits-4816), the default since qits-4818. qits/qits-system-runner was the Java runner,
-# which is being archived as of 2026-12-24 and gets no new tags; until then the way back is this
-# line naming qits/qits-system-runner:<tag> again.
+# SYSTEM_RUNNER names the runner image as well as its version: qits/qits-system-runner-go, the Go
+# runner (qits-4816), the default since qits-4818 and the only runner qits-system accepts.
+# qits/qits-system-runner was the Java runner, archived on 2026-12-23 (qits-4294): it gets no new
+# tags and is refused here, so there is no way back to it.
 ARG SYSTEM_RUNNER=registry.qits.${QITS_DOMAIN}/qits/qits-system-runner-go:2026.1223.162424
 ARG MIRROR_NODE=registry.qits.${QITS_DOMAIN}/qits/qits-mirror-node:2026.1223.154422

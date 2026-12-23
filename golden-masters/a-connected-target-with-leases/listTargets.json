@@ -45,7 +45,7 @@
     "runnerImage": null,
     "runnerPin": {
       "version": "frozen-token-1",
-      "image": "registry.qits.wohlben.eu/qits/qits-system-runner:frozen-token-1",
+      "image": "registry.qits.wohlben.eu/qits/qits-system-runner-go:frozen-token-1",
       "source": "SERVICE"
     },
     "hostname": "node-1",

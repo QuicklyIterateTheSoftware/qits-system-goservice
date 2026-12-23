@@ -15,7 +15,7 @@ func pinsFor(t *testing.T) *Pins {
 	cfg := config.Config{Domain: "example.org"}
 	cfg.Targets.RunnerPin = "2026.1222.33227"
 	cfg.Targets.RunnerRegistry = "registry.qits.example.org"
-	cfg.Targets.RunnerImage = "qits/qits-system-runner"
+	cfg.Targets.RunnerImage = GoImageRepository
 	return NewPins(cfg)
 }
 
@@ -24,7 +24,7 @@ func TestPinForATargetWithoutItsOwnImageIsTheServicePin(t *testing.T) {
 	blank := "  "
 	for _, override := range []*string{nil, &blank} {
 		got := p.ForTarget(override)
-		want := Pin{Version: "2026.1222.33227", Image: "registry.qits.example.org/qits/qits-system-runner:2026.1222.33227", Source: PinSourceService}
+		want := Pin{Version: "2026.1222.33227", Image: "registry.qits.example.org/qits/qits-system-runner-go:2026.1222.33227", Source: PinSourceService}
 		if got != want {
 			t.Errorf("ForTarget(%v) = %+v, want %+v", override, got, want)
 		}
@@ -33,7 +33,7 @@ func TestPinForATargetWithoutItsOwnImageIsTheServicePin(t *testing.T) {
 
 func TestPinForATargetWithItsOwnImageIsThatImage(t *testing.T) {
 	p := pinsFor(t)
-	own := "registry.qits.example.org/qits/qits-system-runner:2026.1223.1"
+	own := "registry.qits.example.org/qits/qits-system-runner-go:2026.1223.1"
 	got := p.ForTarget(&own)
 	want := Pin{Version: "2026.1223.1", Image: own, Source: PinSourceTarget}
 	if got != want {
@@ -43,14 +43,19 @@ func TestPinForATargetWithItsOwnImageIsThatImage(t *testing.T) {
 
 func TestPinOfAnImageThatNoLongerParsesFallsBackToTheServicePin(t *testing.T) {
 	p := pinsFor(t)
-	stale := "registry.other.org/qits/qits-system-runner:2026.1223.1"
-	if got := p.ForTarget(&stale); got.Source != PinSourceService || got.Version != "2026.1222.33227" {
-		t.Fatalf("ForTarget = %+v, want the service pin", got)
+	for _, stale := range []string{
+		"registry.other.org/qits/qits-system-runner-go:2026.1223.1",
+		// A target stored with the archived Java runner's image (qits-4294) takes the service pin.
+		"registry.qits.example.org/qits/qits-system-runner:2026.1223.1",
+	} {
+		if got := p.ForTarget(&stale); got.Source != PinSourceService || got.Version != "2026.1222.33227" {
+			t.Errorf("ForTarget(%s) = %+v, want the service pin", stale, got)
+		}
 	}
 }
 
 func TestPinUpgradeFrom(t *testing.T) {
-	pin := Pin{Version: "2026.2", Image: "r/qits/qits-system-runner:2026.2"}
+	pin := Pin{Version: "2026.2", Image: "r/qits/qits-system-runner-go:2026.2"}
 	for runnerVersion, want := range map[string]string{"2026.1": "2026.2", "2026.2": "", "": ""} {
 		if got := pin.UpgradeFrom(runnerVersion); got != want {
 			t.Errorf("UpgradeFrom(%q) = %q, want %q", runnerVersion, got, want)
@@ -63,7 +68,7 @@ func TestPinUpgradeFrom(t *testing.T) {
 
 func TestParseImageTakesOnlyATagOfTheServicePinsRepository(t *testing.T) {
 	p := pinsFor(t)
-	if tag, err := p.ParseImage(" registry.qits.example.org/qits/qits-system-runner:2026.1223.1 "); err != nil || tag != "2026.1223.1" {
+	if tag, err := p.ParseImage(" registry.qits.example.org/qits/qits-system-runner-go:2026.1223.1 "); err != nil || tag != "2026.1223.1" {
 		t.Fatalf("ParseImage = %q, %v", tag, err)
 	}
 	goRef := "registry.qits.example.org/qits/qits-system-runner-go:2026.1224.1"
@@ -80,6 +85,8 @@ func TestParseImageTakesOnlyATagOfTheServicePinsRepository(t *testing.T) {
 		"registry.qits.example.org/qits/qits-system-runner-go",
 		"registry.qits.example.org/qits/qits-system-runner-go@sha256:abcd",
 		"docker.io/qits/qits-system-runner-go:2026.1",
+		// The archived Java runner's repository is refused like any other (qits-4294).
+		"registry.qits.example.org/qits/qits-system-runner:2026.1223.1",
 		"registry.qits.example.org/qits/qits-system-runner",
 		"registry.qits.example.org/qits/qits-system-runner:",
 		"registry.qits.example.org/qits/qits-system-runner@sha256:abcd",
@@ -91,13 +98,14 @@ func TestParseImageTakesOnlyATagOfTheServicePinsRepository(t *testing.T) {
 		"registry.qits.example.org/qits/qits-system-runner:bad tag",
 		"registry.qits.example.org/qits/qits-system-runner:2026.1;rm -rf /",
 	} {
-		if _, err := p.ParseImage(bad); err == nil || !strings.Contains(err.Error(), "registry.qits.example.org/qits/qits-system-runner:<tag> or registry.qits.example.org/qits/qits-system-runner-go:<tag>") {
+		if _, err := p.ParseImage(bad); err == nil || !strings.Contains(err.Error(), "runnerImage is registry.qits.example.org/qits/qits-system-runner-go:<tag>, not") {
 			t.Errorf("ParseImage(%q) = %v, want a 400 naming the repository", bad, err)
 		}
 	}
 }
 
-// The script names the service pin's image, the Java or the Go runner's (qits-4816).
+// The script names the service pin's image, the Go runner's (qits-4816; the only runner since
+// qits-4294).
 func TestScriptForInstallsTheGivenVersionOfThePinnedImage(t *testing.T) {
 	for _, repo := range runnerRepositories {
 		cfg := config.Config{Domain: "example.org"}
@@ -121,22 +129,21 @@ func TestScriptForInstallsTheGivenVersionOfThePinnedImage(t *testing.T) {
 	}
 }
 
-// The pin of Dockerfile.pins is one a release produces, whichever runner it names; an override must
-// be one too (qits-4816).
+// The pin of Dockerfile.pins is one a release produces, the Go runner's; an override must be one
+// too (qits-4816), and the archived Java runner's repository no longer is (qits-4294).
 func TestValidateRefusesAServicePinNoReleaseProduces(t *testing.T) {
-	other := protocol.ImageRepository
-	if config.PinnedSystemRunnerImage == other {
-		other = GoImageRepository
+	if config.PinnedSystemRunnerImage != GoImageRepository {
+		t.Fatalf("Dockerfile.pins names %q, want the Go runner %q", config.PinnedSystemRunnerImage, GoImageRepository)
 	}
 	for _, c := range []struct{ image, version, want string }{
 		{"", "", ""},
 		{"", "2026.1222.33227", ""},
-		{config.PinnedSystemRunnerImage, "", ""},
-		{"/" + other, "2026.1222.33227", ""},
-		{other, "", `to a version of "` + other + `"`},
-		{other, config.PinnedSystemRunnerVersion, `to a version of "` + other + `"`},
+		{GoImageRepository, "", ""},
+		{"/" + GoImageRepository, "2026.1222.33227", ""},
+		{protocol.ImageRepository, "", `"qits/qits-system-runner" (QITS_SYSTEM_TARGETS_RUNNER_IMAGE`},
+		{protocol.ImageRepository, "2026.1222.33227", "released runner images: qits/qits-system-runner-go)"},
 		{"qits/other", "2026.1222.33227", `"qits/other"`},
-		{"registry.qits.example.org/" + other, "2026.1222.33227", "released runner images: "},
+		{"registry.qits.example.org/" + GoImageRepository, "2026.1222.33227", "released runner images: "},
 	} {
 		t.Setenv("QITS_SYSTEM_TARGETS_RUNNER_IMAGE", c.image)
 		t.Setenv("QITS_SYSTEM_TARGETS_RUNNER_PIN", c.version)
@@ -169,7 +176,7 @@ func TestScriptForImageRendersTheGivenImage(t *testing.T) {
 	cfg := config.Config{Domain: "example.org"}
 	cfg.Targets.RunnerPin = "1.2.3"
 	cfg.Targets.RunnerRegistry = "registry.example.org"
-	cfg.Targets.RunnerImage = "qits/qits-system-runner"
+	cfg.Targets.RunnerImage = GoImageRepository
 	s := NewInstallScript(NewAddresses(cfg), NewPins(cfg))
 	img := "registry.example.org/qits/qits-system-runner-go:2026.1224.1"
 	out, err := s.ScriptForImage(img)
@@ -181,6 +188,7 @@ func TestScriptForImageRendersTheGivenImage(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"", "registry.example.org/qits/qits-system-runner-gox:1", "registry.example.org/qits/other:1",
+		"registry.example.org/qits/qits-system-runner:2026.1224.1",
 		"other.example.org/qits/qits-system-runner-go:1", "registry.example.org/qits/qits-system-runner-go:1'; rm -rf /",
 	} {
 		if _, err := s.ScriptForImage(bad); err == nil {

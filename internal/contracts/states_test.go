@@ -26,17 +26,17 @@ const (
 	gmUnknownConfigID = "no-such-config"
 	gmContainerID     = "dev-qits-ci.1.k4g0nn1ld7o272jl7fciatg6m"
 
-	gmTargetID          = "00000000-0000-4000-8000-000000000001"
-	gmLeaseID           = "00000000-0000-4000-8000-000000000002"
+	gmTargetID = "00000000-0000-4000-8000-000000000001"
+	gmLeaseID  = "00000000-0000-4000-8000-000000000002"
 	// gmDeskLeaseID was qits-ci's CI lease before qits-4010 and qits-agents's AGENT lease before qits-4213.
-	gmDeskLeaseID       = "00000000-0000-4000-8000-000000000003"
-	gmWorkspaceLeaseID  = "00000000-0000-4000-8000-000000000004"
-	gmQueuedReleaseID   = "00000000-0000-4000-8000-000000000005"
-	gmExecID            = "00000000-0000-4000-8000-000000000006"
-	gmEarlierExecID     = "00000000-0000-4000-8000-000000000007"
-	gmProjectID         = "00000000-0000-4000-8000-000000000010"
-	gmSizingLeaseID     = "00000000-0000-4000-8000-0000000000c1"
-	gmPinnedTargetID    = "00000000-0000-4000-8000-0000000000d1"
+	gmDeskLeaseID        = "00000000-0000-4000-8000-000000000003"
+	gmWorkspaceLeaseID   = "00000000-0000-4000-8000-000000000004"
+	gmQueuedReleaseID    = "00000000-0000-4000-8000-000000000005"
+	gmExecID             = "00000000-0000-4000-8000-000000000006"
+	gmEarlierExecID      = "00000000-0000-4000-8000-000000000007"
+	gmProjectID          = "00000000-0000-4000-8000-000000000010"
+	gmSizingLeaseID      = "00000000-0000-4000-8000-0000000000c1"
+	gmPinnedTargetID     = "00000000-0000-4000-8000-0000000000d1"
 	gmServicePinTargetID = "00000000-0000-4000-8000-0000000000d2"
 
 	gmLeaseContainer         = "qits-system-runner-lease-" + gmLeaseID + "-00000000"
@@ -133,18 +133,18 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 			p.env.Idp.GrantBearer(gmCIBearer, "dev-qits-ci", "qits:system")
 			return map[string]string{"authorization": gmCIBearer}
 		},
-		"a declared target":                   p.aDeclaredTarget,
-		"a quarantined target":                p.aQuarantinedTarget,
-		"a target with its own memory reserve": p.aTargetWithOwnMemoryReserve,
-		"a target sized by its memory":        p.aTargetSizedByMemory,
-		"a target with a slots setting":       p.aTargetWithSlotsSetting,
-		"a target keeping a node mirror":      p.aTargetKeepingNodeMirror,
-		"a target without a node mirror":      p.aDeclaredTarget,
-		"a target keeping an artifacts mirror": p.aTargetKeepingArtifactsMirror,
-		"a target without an artifacts mirror": p.aDeclaredTarget,
-		"a target keeping an image mirror":    p.aTargetKeepingImageMirror,
-		"a target without an image mirror":    p.aDeclaredTarget,
-		"a target cleaning its whole node":    p.aTargetCleaningItsWholeNode,
+		"a declared target":                        p.aDeclaredTarget,
+		"a quarantined target":                     p.aQuarantinedTarget,
+		"a target with its own memory reserve":     p.aTargetWithOwnMemoryReserve,
+		"a target sized by its memory":             p.aTargetSizedByMemory,
+		"a target with a slots setting":            p.aTargetWithSlotsSetting,
+		"a target keeping a node mirror":           p.aTargetKeepingNodeMirror,
+		"a target without a node mirror":           p.aDeclaredTarget,
+		"a target keeping an artifacts mirror":     p.aTargetKeepingArtifactsMirror,
+		"a target without an artifacts mirror":     p.aDeclaredTarget,
+		"a target keeping an image mirror":         p.aTargetKeepingImageMirror,
+		"a target without an image mirror":         p.aDeclaredTarget,
+		"a target cleaning its whole node":         p.aTargetCleaningItsWholeNode,
 		"a target cleaning only its own resources": p.aDeclaredTarget,
 		"a target pinned to its own runner image":  p.aTargetPinnedToItsOwnRunnerImage,
 		// qits-orchestrator's registry gc reads GET /system/api/pins in this state (qits-4786).
@@ -155,51 +155,51 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"a rotated runner":       p.aRotatedRunner,
 		"target 00000000-0000-4000-8000-000000000001 has registration subject contract-registration-subject": p.aTargetWithLiveRegSubject,
 
-		"an unused work volume":     p.anUnusedWorkVolume,
-		"no such lease":             func() map[string]string { return p.nothingHeld("leaseId", gmLeaseID) },
-		"no such work volume":       func() map[string]string { return p.nothingHeld("workKey", tenantWorkspaces.workKey) },
-		"a queued workspace lease":  func() map[string]string { return p.tenantLease(tenantWorkspaces, "QUEUED") },
-		"a running workspace lease": func() map[string]string { return p.tenantLease(tenantWorkspaces, "RUNNING") },
-		"an unused workspace work volume": func() map[string]string { return p.tenantLease(tenantWorkspaces, "ENDED") },
-		"a queued adhoc lease": func() map[string]string { return p.adhocLease("QUEUED", "", false) },
-		"a running adhoc lease": func() map[string]string { return p.adhocLease("RUNNING", gmClaimant, false) },
-		"an unclaimed adhoc lease of the caller": func() map[string]string { return p.adhocLease("QUEUED", "", true) },
-		"a claimed adhoc lease of the caller": func() map[string]string { return p.adhocLease("GRANTED", gmClaimant, true) },
+		"an unused work volume":                          p.anUnusedWorkVolume,
+		"no such lease":                                  func() map[string]string { return p.nothingHeld("leaseId", gmLeaseID) },
+		"no such work volume":                            func() map[string]string { return p.nothingHeld("workKey", tenantWorkspaces.workKey) },
+		"a queued workspace lease":                       func() map[string]string { return p.tenantLease(tenantWorkspaces, "QUEUED") },
+		"a running workspace lease":                      func() map[string]string { return p.tenantLease(tenantWorkspaces, "RUNNING") },
+		"an unused workspace work volume":                func() map[string]string { return p.tenantLease(tenantWorkspaces, "ENDED") },
+		"a queued adhoc lease":                           func() map[string]string { return p.adhocLease("QUEUED", "", false) },
+		"a running adhoc lease":                          func() map[string]string { return p.adhocLease("RUNNING", gmClaimant, false) },
+		"an unclaimed adhoc lease of the caller":         func() map[string]string { return p.adhocLease("QUEUED", "", true) },
+		"a claimed adhoc lease of the caller":            func() map[string]string { return p.adhocLease("GRANTED", gmClaimant, true) },
 		"an adhoc lease of the caller claimed elsewhere": func() map[string]string { return p.adhocLease("RUNNING", "another-installation", true) },
-		"an ending adhoc lease of the caller": func() map[string]string { return p.adhocLease("ENDING", gmClaimant, true) },
-		"an ended adhoc lease of the caller": func() map[string]string { return p.adhocLease("ENDED", gmClaimant, true) },
-		"a queued desk lease":       func() map[string]string { return p.tenantLease(tenantProjects, "QUEUED") },
-		"a running desk lease":      func() map[string]string { return p.tenantLease(tenantProjects, "RUNNING") },
-		"an unused desk work volume": func() map[string]string { return p.tenantLease(tenantProjects, "ENDED") },
-		"a queued release lease":     func() map[string]string { return p.tenantLease(tenantReleases, "QUEUED") },
+		"an ending adhoc lease of the caller":            func() map[string]string { return p.adhocLease("ENDING", gmClaimant, true) },
+		"an ended adhoc lease of the caller":             func() map[string]string { return p.adhocLease("ENDED", gmClaimant, true) },
+		"a queued desk lease":                            func() map[string]string { return p.tenantLease(tenantProjects, "QUEUED") },
+		"a running desk lease":                           func() map[string]string { return p.tenantLease(tenantProjects, "RUNNING") },
+		"an unused desk work volume":                     func() map[string]string { return p.tenantLease(tenantProjects, "ENDED") },
+		"a queued release lease":                         func() map[string]string { return p.tenantLease(tenantReleases, "QUEUED") },
 		"a running release lease": func() map[string]string {
 			m := p.tenantLease(tenantReleases, "RUNNING")
 			p.runner.OnExec(execAnswer)
 			return m
 		},
-		"a running release lease with a read-only git store": p.aRunningReleaseLeaseReadOnlyGit,
-		"a target offering release memory":                   func() map[string]string { return p.aTargetOfferingReleaseMemory(false) },
-		"a held release work volume":                         func() map[string]string { return p.aTargetOfferingReleaseMemory(true) },
-		"an exited release lease":                            p.anExitedReleaseLease,
-		"a release lease running a command":                  p.aReleaseLeaseRunningCommand,
+		"a running release lease with a read-only git store":   p.aRunningReleaseLeaseReadOnlyGit,
+		"a target offering release memory":                     func() map[string]string { return p.aTargetOfferingReleaseMemory(false) },
+		"a held release work volume":                           func() map[string]string { return p.aTargetOfferingReleaseMemory(true) },
+		"an exited release lease":                              p.anExitedReleaseLease,
+		"a release lease running a command":                    p.aReleaseLeaseRunningCommand,
 		"a release lease running a command after an ended one": p.aReleaseLeaseRunningCommandAfterEnded,
-		"a standing release preparer":                        p.aStandingReleasePreparer,
-		"a target with a release lease":                      p.aTargetWithReleaseLease,
-		"a target reporting its usage":                       p.aTargetReportingUsage,
-		"a target with little memory":                        p.aTargetWithLittleMemory,
+		"a standing release preparer":                          p.aStandingReleasePreparer,
+		"a target with a release lease":                        p.aTargetWithReleaseLease,
+		"a target reporting its usage":                         p.aTargetReportingUsage,
+		"a target with little memory":                          p.aTargetWithLittleMemory,
 
-		"a target asked for by its name":                          p.aTargetAskedForByItsName,
-		"no target of that name":                                  func() map[string]string { return map[string]string{"target": "nowhere"} },
-		"a connected target":                                      p.aConnectedTarget,
-		"a target in maintenance":                                 p.aTargetInMaintenance,
-		"a target with a maintenance schedule":                    p.aTargetWithAMaintenanceSchedule,
-		"a connected target with leases":                          p.aConnectedTargetWithLeases,
+		"a target asked for by its name":                             p.aTargetAskedForByItsName,
+		"no target of that name":                                     func() map[string]string { return map[string]string{"target": "nowhere"} },
+		"a connected target":                                         p.aConnectedTarget,
+		"a target in maintenance":                                    p.aTargetInMaintenance,
+		"a target with a maintenance schedule":                       p.aTargetWithAMaintenanceSchedule,
+		"a connected target with leases":                             p.aConnectedTargetWithLeases,
 		"a connected target with a claude sign-in awaiting its code": p.aClaudeSignInAwaitingCode,
-		"a connected target with a lease container":               p.aConnectedTargetWithLeaseContainer,
-		"a released slot image":                                   p.aReleasedSlotImage,
-		"no terminal":                                             func() map[string]string { return map[string]string{} },
-		"a stopped container":                                     func() map[string]string { return map[string]string{} },
-		"an open exec terminal":                                   p.anOpenExecTerminal,
+		"a connected target with a lease container":                  p.aConnectedTargetWithLeaseContainer,
+		"a released slot image":                                      p.aReleasedSlotImage,
+		"no terminal":                                                func() map[string]string { return map[string]string{} },
+		"a stopped container":                                        func() map[string]string { return map[string]string{} },
+		"an open exec terminal":                                      p.anOpenExecTerminal,
 	}
 }
 
@@ -354,7 +354,7 @@ func (p *providerStates) aTargetCleaningItsWholeNode() map[string]string {
 // (qits-4294), the tag its runner reported, rather than the service pin.
 func (p *providerStates) aTargetPinnedToItsOwnRunnerImage() map[string]string {
 	p.aDeclaredTarget()
-	p.execSQL(`update target set runner_image='registry.qits.wohlben.eu/qits/qits-system-runner:2026.1023.1' where id=$1`, gmTargetID)
+	p.execSQL(`update target set runner_image='registry.qits.wohlben.eu/qits/qits-system-runner-go:2026.1023.1' where id=$1`, gmTargetID)
 	return map[string]string{"targetId": gmTargetID}
 }
 

@@ -196,7 +196,7 @@ func leaseNewRig(t *testing.T, mod func(*config.Config), loginIssues func(*store
 	cfg.IdpClientID = "dev-qits-system"
 	cfg.IdpClientSecret = "suite-secret"
 	cfg.Targets.RunnerPin = leasePin
-	cfg.Targets.RunnerImage = protocol.ImageRepository
+	cfg.Targets.RunnerImage = runner.GoImageRepository
 	cfg.Targets.RunnerRegistry = "registry.qits.wohlben.eu"
 	cfg.Targets.SlotImages = []string{
 		"registry.qits.wohlben.eu/qits/workspace",

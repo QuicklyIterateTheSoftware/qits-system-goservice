@@ -46,10 +46,12 @@ const (
 	TypeUpgradeReady = "upgradeReady"
 
 	// Runner identity roots
-	Kind            = "targets"
-	EnvPrefix       = "QITS_SYSTEM_RUNNER_"
-	LabelRoot       = "qits.system.runner"
-	NamePrefix      = "qits-system-runner"
+	Kind       = "targets"
+	EnvPrefix  = "QITS_SYSTEM_RUNNER_"
+	LabelRoot  = "qits.system.runner"
+	NamePrefix = "qits-system-runner"
+	// ImageRepository is the archived Java runner's image repository (qits-4294): no longer a runner
+	// image a target may name, kept for the registry gc's keeps of runners still on a Java version.
 	ImageRepository = "qits/qits-system-runner"
 	StateDir        = "/var/lib/qits-system-runner"
 	RegisterPath    = "/system/api/targets/{id}/register"
