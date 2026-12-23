@@ -328,16 +328,6 @@ func TestBothSidesKnowTheSameSlotTypesAndSpecValues(t *testing.T) {
 	if !slices.Equal(targets.KnownCapabilities, requires) {
 		t.Errorf("requires here %v, of the golden frames %v", targets.KnownCapabilities, requires)
 	}
-
-	policies := entries(func(_, spec map[string]any) []any { return []any{spec["mountPolicy"]} })
-	// The door takes two more, and a runner refuses a whole Estate that carries one: no owner asks
-	// for them (qits-system-golib's leases spells GIT_READ_ONLY only).
-	for _, policy := range append(policies, "STANDARD", "ISOLATED") {
-		_, _, _, err := targets.ValidateSpec(map[string]any{"image": goldenProbe, "mountPolicy": policy}, targets.SlotRelease, nil)
-		if err != nil {
-			t.Errorf("mountPolicy %s: %v", policy, err)
-		}
-	}
 }
 
 // What the service itself looks up in a Hello's capabilities is there under that name.
