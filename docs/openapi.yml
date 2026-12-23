@@ -1940,6 +1940,16 @@ components:
           type: string
         checkedAt:
           $ref: "#/components/schemas/Instant"
+        readAt:
+          description: When a probe last answered for claude (PRESENT or ABSENT); null when none ever
+            did (qits-4834). A probe with no answer leaves claude and kimi as they were until the
+            first such probe is 15 minutes old.
+          allOf:
+            - $ref: "#/components/schemas/Instant"
+        unansweredSince:
+          description: When the probes stopped answering; null while the last one answered
+          allOf:
+            - $ref: "#/components/schemas/Instant"
     TargetMaintenance:
       type: object
       properties:

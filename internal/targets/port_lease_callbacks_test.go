@@ -340,6 +340,84 @@ func TestLeaseALoginStateIsRecordedAndAChangeAnnounced(t *testing.T) {
 	r.svc.OnLoginState(r.ctx, "00000000-0000-4000-8000-000000000999", protocol.LoginState{Claude: "PRESENT"})
 }
 
+// qits-4834: a probe with no answer says nothing about the login. The last
+// answer stands until the first unanswered probe is LoginUnansweredGrace old;
+// a real ABSENT counts at once.
+func TestLeaseAProbeWithNoAnswerKeepsTheLastAnsweredLoginForAWhile(t *testing.T) {
+	r := leaseNewRig(t, nil, nil)
+	lab := r.target("lab", 0)
+	r.connect(lab)
+	t0 := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) string { return t0.Add(d).Format(time.RFC3339Nano) }
+	grantable := func() int {
+		c, err := r.svc.Capacity(r.ctx, targets.SlotWorkspace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Grantable
+	}
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "PRESENT", Kimi: "ABSENT", CheckedAt: at(0)})
+	announced := len(r.outbox.named("TargetLoginChanged"))
+	signedIn := grantable()
+	if signedIn == 0 {
+		t.Fatal("a signed-in target grants no workspace")
+	}
+
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "UNKNOWN", Kimi: "UNKNOWN", CheckedAt: at(time.Minute)})
+	row := r.targetRow(lab)
+	if *row.LoginClaude != "PRESENT" || *row.LoginKimi != "ABSENT" {
+		t.Fatalf("held = %v %v, want the last answer", *row.LoginClaude, *row.LoginKimi)
+	}
+	if !row.LoginReadAt.Equal(t0) || !row.LoginUnansweredSince.Equal(t0.Add(time.Minute)) ||
+		!row.LoginCheckedAt.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("readAt %v unansweredSince %v checkedAt %v", row.LoginReadAt, row.LoginUnansweredSince, row.LoginCheckedAt)
+	}
+	if n := len(r.outbox.named("TargetLoginChanged")); n != announced {
+		t.Fatal("an unanswered probe announced a change")
+	}
+	if g := grantable(); g != signedIn {
+		t.Fatalf("one unanswered probe cost workspace slots: %d, was %d", g, signedIn)
+	}
+
+	// The next answer ends it.
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "PRESENT", Kimi: "ABSENT", CheckedAt: at(2 * time.Minute)})
+	row = r.targetRow(lab)
+	if !row.LoginReadAt.Equal(t0.Add(2*time.Minute)) || row.LoginUnansweredSince != nil {
+		t.Fatalf("readAt %v unansweredSince %v", row.LoginReadAt, row.LoginUnansweredSince)
+	}
+
+	// Silence for the whole grace reads UNKNOWN, and says since when.
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "UNKNOWN", Kimi: "ABSENT", CheckedAt: at(3 * time.Minute)})
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "UNKNOWN", Kimi: "ABSENT", CheckedAt: at(10 * time.Minute)})
+	if row = r.targetRow(lab); *row.LoginClaude != "PRESENT" {
+		t.Fatal("inside the grace the login is no longer held")
+	}
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "UNKNOWN", Kimi: "ABSENT", CheckedAt: at(3*time.Minute + targets.LoginUnansweredGrace)})
+	row = r.targetRow(lab)
+	if *row.LoginClaude != "UNKNOWN" || !row.LoginUnansweredSince.Equal(t0.Add(3*time.Minute)) ||
+		!row.LoginReadAt.Equal(t0.Add(2*time.Minute)) {
+		t.Fatalf("after the grace = %v since %v readAt %v", *row.LoginClaude, row.LoginUnansweredSince, row.LoginReadAt)
+	}
+	if g := grantable(); g != 0 {
+		t.Fatalf("a login unread for the whole grace still grants %d workspaces", g)
+	}
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "UNKNOWN", Kimi: "ABSENT", CheckedAt: at(30 * time.Minute)})
+	if row = r.targetRow(lab); !row.LoginUnansweredSince.Equal(t0.Add(3 * time.Minute)) {
+		t.Fatal("a later unanswered probe moved when the silence began")
+	}
+
+	// A real ABSENT counts at once, and an UNKNOWN after it holds ABSENT.
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "PRESENT", Kimi: "ABSENT", CheckedAt: at(31 * time.Minute)})
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "ABSENT", Kimi: "ABSENT", CheckedAt: at(32 * time.Minute)})
+	if row = r.targetRow(lab); *row.LoginClaude != "ABSENT" || grantable() != 0 {
+		t.Fatal("an answered ABSENT did not count at once")
+	}
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "UNKNOWN", Kimi: "UNKNOWN", CheckedAt: at(33 * time.Minute)})
+	if row = r.targetRow(lab); *row.LoginClaude != "ABSENT" {
+		t.Fatal("an unanswered probe after ABSENT changed it")
+	}
+}
+
 // TargetCommissionReconcileTest: clients and registration tokens no target names are reaped.
 func TestLeaseOrphanedClientsAndTokensAreReaped(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)

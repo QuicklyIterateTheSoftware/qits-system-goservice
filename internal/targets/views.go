@@ -33,6 +33,10 @@ type TargetLoginView struct {
 	Claude    *string    `json:"claude"`
 	Kimi      *string    `json:"kimi"`
 	CheckedAt *time.Time `json:"checkedAt"`
+	// ReadAt is when a probe last answered for claude (qits-4834), null when none ever did.
+	ReadAt *time.Time `json:"readAt"`
+	// UnansweredSince is when the probes stopped answering, null while the last one answered.
+	UnansweredSince *time.Time `json:"unansweredSince"`
 }
 
 type TargetMemoryView struct {
@@ -711,9 +715,11 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 		Maximums:     slotCountsNullable(targetMaximums(t)),
 		Used:         slotCountsOf(used),
 		Login: TargetLoginView{
-			Claude:    loginOrUnknown(t.LoginClaude),
-			Kimi:      loginOrUnknown(t.LoginKimi),
-			CheckedAt: t.LoginCheckedAt,
+			Claude:          loginOrUnknown(t.LoginClaude),
+			Kimi:            loginOrUnknown(t.LoginKimi),
+			CheckedAt:       t.LoginCheckedAt,
+			ReadAt:          t.LoginReadAt,
+			UnansweredSince: t.LoginUnansweredSince,
 		},
 		CredentialVolume:  t.CredentialVolume,
 		LoginCommand:      claudeCmd,

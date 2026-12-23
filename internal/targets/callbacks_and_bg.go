@@ -498,20 +498,26 @@ func (s *Service) OnLoginState(ctx context.Context, targetID string, login proto
 		if gerr != nil {
 			return gerr
 		}
-		changed = strOrEmpty(t.LoginClaude) != login.Claude || strOrEmpty(t.LoginKimi) != login.Kimi
 		vol := t.CredentialVolume
 		if strings.TrimSpace(login.Volume) != "" {
 			v := login.Volume
 			vol = &v
 		}
-		claude, kimi := login.Claude, login.Kimi
+		next := heldLogin(t, login.Claude, login.Kimi, checkedAt)
+		changed = strOrEmpty(t.LoginClaude) != next.claude || strOrEmpty(t.LoginKimi) != next.kimi
+		if next.held {
+			s.log.Info("a login probe got no answer; the last one stands", "targetId", t.ID,
+				"claude", next.claude, "readAt", next.readAt, "unansweredSince", next.unansweredSince)
+		}
 		var uerr error
 		updated, uerr = q.UpdateTargetLogin(ctx, store.UpdateTargetLoginParams{
-			ID:               t.ID,
-			LoginClaude:      &claude,
-			LoginKimi:        &kimi,
-			LoginCheckedAt:   &checkedAt,
-			CredentialVolume: vol,
+			ID:                   t.ID,
+			LoginClaude:          &next.claude,
+			LoginKimi:            &next.kimi,
+			LoginCheckedAt:       &checkedAt,
+			CredentialVolume:     vol,
+			LoginReadAt:          next.readAt,
+			LoginUnansweredSince: next.unansweredSince,
 		})
 		return uerr
 	})
@@ -524,6 +530,45 @@ func (s *Service) OnLoginState(ctx context.Context, targetID string, login proto
 			s.RequestPass()
 		}
 	}
+}
+
+// LoginUnansweredGrace is how long the last answered login stands while the
+// probes get no answer (qits-4834). The runner asks again a minute after one
+// with no answer, so a slow docker costs no workspace slot; a login nobody
+// could read for longer than this reads UNKNOWN.
+const LoginUnansweredGrace = 15 * time.Minute
+
+type loginOutcome struct {
+	claude, kimi    string
+	readAt          *time.Time
+	unansweredSince *time.Time
+	held            bool
+}
+
+// heldLogin is what a probe of claude and kimi at checkedAt makes of t's login.
+// An answer (PRESENT or ABSENT) counts at once and is the new read. An UNKNOWN
+// says nothing about the login: the last answer stands, kimi's too, until the
+// first probe with no answer is LoginUnansweredGrace old.
+func heldLogin(t store.Target, claude, kimi string, checkedAt time.Time) loginOutcome {
+	if claude != "UNKNOWN" {
+		at := checkedAt
+		return loginOutcome{claude: claude, kimi: kimi, readAt: &at}
+	}
+	last := strOrEmpty(t.LoginClaude)
+	if last != "PRESENT" && last != "ABSENT" {
+		return loginOutcome{claude: claude, kimi: kimi, readAt: t.LoginReadAt, unansweredSince: t.LoginUnansweredSince}
+	}
+	since := checkedAt
+	if t.LoginUnansweredSince != nil {
+		since = *t.LoginUnansweredSince
+	}
+	if checkedAt.Sub(since) >= LoginUnansweredGrace {
+		return loginOutcome{claude: claude, kimi: kimi, readAt: t.LoginReadAt, unansweredSince: &since}
+	}
+	if kimi == "UNKNOWN" && t.LoginKimi != nil {
+		kimi = *t.LoginKimi
+	}
+	return loginOutcome{claude: last, kimi: kimi, readAt: t.LoginReadAt, unansweredSince: &since, held: true}
 }
 
 func (s *Service) OnHealthChecked(ctx context.Context, targetID string, rep protocol.HealthReport) {

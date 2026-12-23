@@ -191,6 +191,8 @@ type Target struct {
 	HostCleanup                        string
 	OnboardingTokenID                  *string
 	RunnerImage                        *string
+	LoginReadAt                        *time.Time
+	LoginUnansweredSince               *time.Time
 }
 
 type TargetAudit struct {
