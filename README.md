@@ -175,7 +175,9 @@ with nothing to warn beforehand and no history to read afterwards. Now:
 The runner image is pinned for the whole service by `SYSTEM_RUNNER` in `internal/config/Dockerfile.pins`
 (which qits-maintenance bumps). That line decides the image and its version together (qits-4816):
 `qits/qits-system-runner` is the Java runner, `qits/qits-system-runner-go` the Go one, and moving the
-default from one to the other is a change of that line alone. Two variables override it, each its own
+default from one to the other is a change of that line alone. Since 2026-12-23 (qits-4818) the
+line names the Go runner, so every target without its own image runs it; setting the line back to
+`qits/qits-system-runner:<tag>` returns them to Java. Two variables override it, each its own
 half: `QITS_SYSTEM_TARGETS_RUNNER_PIN` the version, `QITS_SYSTEM_TARGETS_RUNNER_IMAGE` the name
 (without a registry host). The service refuses to start with a name no runner is released under, and
 with the other runner's name but no version for it. A version alone is taken for the image the line
