@@ -2,12 +2,9 @@ package migrations_test
 
 import (
 	"context"
-	"fmt"
-	"net/url"
 	"os"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-integrations-golib/db"
@@ -19,33 +16,16 @@ func TestMain(m *testing.M) {
 	os.Exit(pgtest.Run(m))
 }
 
-func openEmptyDB(t *testing.T, name string) *db.Pool {
+// openEmptyDB opens a pool on a fresh, unmigrated database.
+func openEmptyDB(t *testing.T) *db.Pool {
 	t.Helper()
-	ctx := context.Background()
-	adminDSN := pgtest.DSN(t)
-	dbName := fmt.Sprintf("mig_%s_%d", name, os.Getpid())
-	conn, err := pgx.Connect(ctx, adminDSN)
+	poolCfg, err := pgxpool.ParseConfig(pgtest.Database(t, nil))
 	if err != nil {
-		t.Fatalf("connect admin postgres: %v", err)
+		t.Fatalf("parse pool config: %v", err)
 	}
-	if _, err := conn.Exec(ctx, "CREATE DATABASE "+dbName); err != nil {
-		_ = conn.Close(ctx)
-		t.Fatalf("create test db %s: %v", dbName, err)
-	}
-	_ = conn.Close(ctx)
-
-	u, err := url.Parse(adminDSN)
+	pool, err := db.Open(context.Background(), poolCfg)
 	if err != nil {
-		t.Fatalf("parse admin dsn: %v", err)
-	}
-	u.Path = "/" + dbName
-	poolCfg, err := pgxpool.ParseConfig(u.String())
-	if err != nil {
-		t.Fatalf("parse pool config %s: %v", dbName, err)
-	}
-	pool, err := db.Open(ctx, poolCfg)
-	if err != nil {
-		t.Fatalf("open test pool %s: %v", dbName, err)
+		t.Fatalf("open test pool: %v", err)
 	}
 	t.Cleanup(pool.Close)
 	return pool
@@ -55,7 +35,7 @@ func TestAdoptFlywaySystemAndEventstreamSchemas(t *testing.T) {
 	ctx := context.Background()
 
 	// 1. Seed a database with the existing V0001 schema (simulating Java Flyway V1-V32 without schema_migrations).
-	pool := openEmptyDB(t, "flyway_system")
+	pool := openEmptyDB(t)
 	migs, err := db.Load(migrations.FS)
 	if err != nil {
 		t.Fatalf("load migrations: %v", err)
@@ -99,7 +79,7 @@ func TestAdoptFlywaySystemAndEventstreamSchemas(t *testing.T) {
 	}
 
 	// 2. Seed an eventstream database with existing tables (simulating Java Flyway V1-V6 without schema_migrations).
-	esPool := openEmptyDB(t, "flyway_eventstream")
+	esPool := openEmptyDB(t)
 	esMigs, err := db.Load(eventstream.Migrations)
 	if err != nil {
 		t.Fatalf("load eventstream migrations: %v", err)
@@ -134,7 +114,7 @@ func TestAdoptFlywaySystemAndEventstreamSchemas(t *testing.T) {
 // keeps everything else, and no CI lease can be stored again.
 func TestNoCISlotTypeClearsStoredCIState(t *testing.T) {
 	ctx := context.Background()
-	pool := openEmptyDB(t, "no_ci")
+	pool := openEmptyDB(t)
 	migs, err := db.Load(migrations.FS)
 	if err != nil {
 		t.Fatalf("load migrations: %v", err)
@@ -212,7 +192,7 @@ func TestNoCISlotTypeClearsStoredCIState(t *testing.T) {
 // maximums keeps everything else, and no AGENT lease can be stored again.
 func TestNoAgentSlotTypeClearsStoredAgentState(t *testing.T) {
 	ctx := context.Background()
-	pool := openEmptyDB(t, "no_agent")
+	pool := openEmptyDB(t)
 	migs, err := db.Load(migrations.FS)
 	if err != nil {
 		t.Fatalf("load migrations: %v", err)
@@ -310,9 +290,9 @@ func TestTheDeskWarmImageCatchesUpToTheWorkspaceImage(t *testing.T) {
 	if idx < 0 {
 		t.Fatal("no V0011")
 	}
-	seed := func(t *testing.T, name string, stmts ...string) *db.Pool {
+	seed := func(t *testing.T, stmts ...string) *db.Pool {
 		t.Helper()
-		pool := openEmptyDB(t, name)
+		pool := openEmptyDB(t)
 		for i := 0; i < idx; i++ {
 			if _, err := pool.Exec(ctx, migs[i].SQL); err != nil {
 				t.Fatalf("seed %s: %v", migs[i].Name, err)
@@ -338,7 +318,7 @@ func TestTheDeskWarmImageCatchesUpToTheWorkspaceImage(t *testing.T) {
 
 	t.Run("the stale project-agent row moves to the workspace image", func(t *testing.T) {
 		// The table as it stood on 2026-12-20.
-		pool := seed(t, "desk_catch_up",
+		pool := seed(t,
 			`INSERT INTO warm_image (slot_type, package_name, version, image, updated_at) VALUES
 				('WORKSPACE', 'qits/workspace', '2026.1220.194722', 'registry.qits.wohlben.eu/qits/workspace:2026.1220.194722', now()),
 				('DESK', 'qits/project-agent', '2026.1220.154118', 'registry.qits.wohlben.eu/qits/project-agent:2026.1220.154118', now())`,
@@ -356,7 +336,7 @@ func TestTheDeskWarmImageCatchesUpToTheWorkspaceImage(t *testing.T) {
 	})
 
 	t.Run("a desk row already newer is not moved back", func(t *testing.T) {
-		pool := seed(t, "desk_newer",
+		pool := seed(t,
 			`INSERT INTO warm_image (slot_type, package_name, version, image, updated_at) VALUES
 				('WORKSPACE', 'qits/workspace', '2026.920.120127', 'r/qits/workspace:2026.920.120127', now()),
 				('DESK', 'qits/workspace', '2026.1220.194722', 'r/qits/workspace:2026.1220.194722', now())`,
@@ -367,7 +347,7 @@ func TestTheDeskWarmImageCatchesUpToTheWorkspaceImage(t *testing.T) {
 	})
 
 	t.Run("no workspace row leaves the desk without one", func(t *testing.T) {
-		pool := seed(t, "desk_empty")
+		pool := seed(t)
 		var n int
 		if err := pool.QueryRow(ctx, `SELECT count(*) FROM warm_image`).Scan(&n); err != nil || n != 0 {
 			t.Fatalf("warm images = %d (err %v), want 0", n, err)

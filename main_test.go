@@ -34,38 +34,26 @@ import (
 
 func TestMain(m *testing.M) { testkit.Main(m) }
 
-var dbSeq atomic.Int64
-
-// emptyDatabase creates a fresh, unmigrated database on the embedded Postgres and answers its
-// postgres:// URL: run() migrates it itself.
+// emptyDatabase creates a fresh, unmigrated database on the embedded Postgres, runs the setup
+// statements on it and answers its postgres:// URL: run() migrates it itself.
 func emptyDatabase(t *testing.T, setup ...string) string {
 	t.Helper()
-	ctx := context.Background()
-	admin := pgtest.DSN(t)
-	name := fmt.Sprintf("main_test_%d_%d", os.Getpid(), dbSeq.Add(1))
-	conn, err := pgx.Connect(ctx, admin)
-	if err != nil {
-		t.Fatalf("connect admin: %v", err)
-	}
-	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, "CREATE DATABASE "+name); err != nil {
-		t.Fatalf("create %s: %v", name, err)
-	}
-	u, _ := url.Parse(admin)
-	u.Path = "/" + name
-	if len(setup) > 0 {
-		c, err := pgx.Connect(ctx, u.String())
+	return pgtest.Database(t, func(ctx context.Context, dsn string) error {
+		if len(setup) == 0 {
+			return nil
+		}
+		c, err := pgx.Connect(ctx, dsn)
 		if err != nil {
-			t.Fatal(err)
+			return fmt.Errorf("connect for setup: %w", err)
 		}
 		defer c.Close(ctx)
 		for _, stmt := range setup {
 			if _, err := c.Exec(ctx, stmt); err != nil {
-				t.Fatalf("setup %q: %v", stmt, err)
+				return fmt.Errorf("setup %q: %w", stmt, err)
 			}
 		}
-	}
-	return u.String()
+		return nil
+	})
 }
 
 func freePort(t *testing.T) int {

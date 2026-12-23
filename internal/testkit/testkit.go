@@ -4,20 +4,14 @@ package testkit
 
 import (
 	"context"
-	"fmt"
-	"net/url"
 	"os"
-	"sync/atomic"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"qits.wohlben.eu/qits-integrations-golib/db"
 	"qits.wohlben.eu/qits-integrations-golib/pgtest"
 	"qits.wohlben.eu/qits-system-goservice/migrations"
 )
-
-var dbSeq atomic.Int64
 
 // Main runs the test package with an embedded Postgres lifecycle.
 func Main(m *testing.M) {
@@ -25,41 +19,22 @@ func Main(m *testing.M) {
 }
 
 // OpenDB creates a fresh database on the embedded Postgres, applies all migrations,
-// and returns an open db.Pool that closes automatically on t.Cleanup.
+// and returns an open db.Pool. On t.Cleanup the pool closes and the database is dropped.
 func OpenDB(t *testing.T) *db.Pool {
 	t.Helper()
 	ctx := context.Background()
-	adminDSN := pgtest.DSN(t)
-
-	dbName := fmt.Sprintf("sys_test_%d_%d", os.Getpid(), dbSeq.Add(1))
-	conn, err := pgx.Connect(ctx, adminDSN)
+	poolCfg, err := pgxpool.ParseConfig(pgtest.Database(t, nil))
 	if err != nil {
-		t.Fatalf("connect admin postgres: %v", err)
-	}
-	if _, err := conn.Exec(ctx, "CREATE DATABASE "+dbName); err != nil {
-		_ = conn.Close(ctx)
-		t.Fatalf("create test db %s: %v", dbName, err)
-	}
-	_ = conn.Close(ctx)
-
-	u, err := url.Parse(adminDSN)
-	if err != nil {
-		t.Fatalf("parse admin dsn: %v", err)
-	}
-	u.Path = "/" + dbName
-
-	poolCfg, err := pgxpool.ParseConfig(u.String())
-	if err != nil {
-		t.Fatalf("parse pool config %s: %v", dbName, err)
+		t.Fatalf("parse pool config: %v", err)
 	}
 	pool, err := db.Open(ctx, poolCfg)
 	if err != nil {
-		t.Fatalf("open test pool %s: %v", dbName, err)
+		t.Fatalf("open test pool: %v", err)
 	}
 	t.Cleanup(pool.Close)
 
 	if _, err := migrations.Apply(ctx, pool); err != nil {
-		t.Fatalf("apply migrations on %s: %v", dbName, err)
+		t.Fatalf("apply migrations: %v", err)
 	}
 	return pool
 }

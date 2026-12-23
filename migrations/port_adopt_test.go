@@ -22,7 +22,7 @@ func tableExists(t *testing.T, pool *db.Pool, table string) bool {
 // A fresh database adopts nothing and gets every migration.
 func TestApplyOnAFreshDatabaseRunsEverything(t *testing.T) {
 	ctx := context.Background()
-	pool := openEmptyDB(t, "port_fresh")
+	pool := openEmptyDB(t)
 	migs, err := db.Load(migrations.FS)
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestApplyOnAFreshDatabaseRunsEverything(t *testing.T) {
 }
 
 func TestAdoptV1WithoutAProbeTableTouchesNothing(t *testing.T) {
-	pool := openEmptyDB(t, "port_noprobe")
+	pool := openEmptyDB(t)
 	if err := migrations.AdoptV1(context.Background(), pool, migrations.FS, "public.target"); err != nil {
 		t.Fatalf("AdoptV1: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestAdoptV1WithoutAProbeTableTouchesNothing(t *testing.T) {
 
 func TestAdoptV1WithoutAV1MigrationSeedsNothing(t *testing.T) {
 	ctx := context.Background()
-	pool := openEmptyDB(t, "port_nov1")
+	pool := openEmptyDB(t)
 	if _, err := pool.Exec(ctx, `CREATE TABLE probe (id int)`); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestAdoptV1Failures(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("migrations that do not load", func(t *testing.T) {
-		pool := openEmptyDB(t, "port_badfs")
+		pool := openEmptyDB(t)
 		if _, err := pool.Exec(ctx, `CREATE TABLE probe (id int)`); err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +80,7 @@ func TestAdoptV1Failures(t *testing.T) {
 	})
 
 	t.Run("a closed pool fails the probe, and Apply with it", func(t *testing.T) {
-		pool := openEmptyDB(t, "port_closed")
+		pool := openEmptyDB(t)
 		pool.Close()
 		err := migrations.AdoptV1(ctx, pool, migrations.FS, "public.target")
 		if err == nil || !strings.Contains(err.Error(), "probe public.target") {
@@ -92,7 +92,7 @@ func TestAdoptV1Failures(t *testing.T) {
 	})
 
 	t.Run("a read-only database cannot hold schema_migrations", func(t *testing.T) {
-		pool := openEmptyDB(t, "port_readonly")
+		pool := openEmptyDB(t)
 		if _, err := pool.Exec(ctx, `CREATE TABLE target (id int)`); err != nil {
 			t.Fatal(err)
 		}
@@ -110,7 +110,7 @@ func TestAdoptV1Failures(t *testing.T) {
 	})
 
 	t.Run("a schema_migrations of another shape refuses the seed", func(t *testing.T) {
-		pool := openEmptyDB(t, "port_othershape")
+		pool := openEmptyDB(t)
 		for _, stmt := range []string{
 			`CREATE TABLE target (id int)`,
 			`CREATE TABLE schema_migrations (version BIGINT PRIMARY KEY)`,
