@@ -269,7 +269,7 @@ func (s *Service) PushEstate(ctx context.Context, targetID string) {
 	if sess == nil {
 		return
 	}
-	frame, err := s.EstateOf(ctx, targetID)
+	frame, err := s.estateFor(ctx, targetID, s.registry.ProjectSessions(sess.Sender.ID()))
 	if err != nil {
 		s.log.Warn("failed building estate frame", "targetId", targetID, "error", err)
 		return

@@ -85,6 +85,26 @@ capable targets: while no connected target is, the lease stays `QUEUED` with the
 connects. A release work volume held with `?requires=kvm` goes only to a capable target. A
 target's view shows what its runner reported under `capabilities`.
 
+## A project's own session files (qits-4739)
+
+A `WORKSPACE` or `DESK` lease may name its project's id in `spec.project`. The runner then gives the
+container a session volume of that project, so it does not see other projects' session files. A runner
+that cannot do this ignores the field and shows the shared files, so it is never given such a lease:
+
+- **Placement** asks only targets whose runner's hello reports `projectSessions` true. While no
+  connected one does, the lease stays `QUEUED` with the detail
+  `waits for a target with projectSessions (connected: lab=no)`; a pin or a work volume on a target
+  without it says `(pinned to: lab=no)`. Another target without it does not hold the lease up.
+- **A door that knows the target** (its place, its work volume or its pin) answers 409
+  `PROJECT_SESSIONS_UNSUPPORTED`: a create, a new spec, and a refresh, which makes the container again.
+- `spec.project` is a letter or digit, then up to 63 letters, digits, `_` or `-`, because it becomes
+  part of a docker volume's name. Anything else is 400, and so is `spec.project` on a `RELEASE` or
+  `IMAGE_BUILD` lease. An `ADHOC` lease's spec does not take it.
+- A lease without a project is placed as before.
+- **When a target's runner is put back to one without `projectSessions`**, a lease it has not started
+  yet is left out of its estate. One that ran already stays in, because the runner would remove its
+  container otherwise. End such leases before you put a runner back.
+
 ## Sign-ins and login issues (qits-4997)
 
 `POST /system/api/targets/{id}/sign-ins` `{"harness": "claude"}` runs the harness's login on the

@@ -1,0 +1,97 @@
+package targets
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strconv"
+
+	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
+	"qits.wohlben.eu/qits-system-goservice/internal/store"
+	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
+)
+
+// A project's own session files (qits-4739): a WORKSPACE or DESK lease may name its project in
+// spec.project, and the runner then gives its container that project's session volume. A runner
+// that does not report projectSessions ignores the field and shows the container every project's
+// files, so such a lease goes only to a runner that does.
+
+// SpecProject is the lease.spec member that names the lease's project.
+const SpecProject = "project"
+
+// reProjectID is what a project id may be: it becomes part of a docker volume's name. The runners'
+// decoder has the same rule, and refuses the whole estate for a bad one.
+var reProjectID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+
+// takesProject reports whether a lease of type st may name a project: the types whose containers
+// run agents, and so have session files.
+func takesProject(st SlotType) bool { return st == SlotWorkspace || st == SlotDesk }
+
+// validateSpecProject refuses (400) a spec.project on a lease that has no session files, and one
+// that is no project id. An ADHOC lease's spec has its own closed list of keys (adhocSpec).
+func validateSpecProject(spec map[string]any, st SlotType) error {
+	v := spec[SpecProject]
+	if v == nil || !st.OnTarget() {
+		return nil
+	}
+	if !takesProject(st) {
+		return syserr.BadRequest(fmt.Sprintf("Only a WORKSPACE or DESK lease takes spec.project, not a %s one", st))
+	}
+	id, ok := v.(string)
+	if !ok {
+		return syserr.BadRequest("spec.project is a project id, as text")
+	}
+	if !reProjectID.MatchString(id) {
+		return syserr.BadRequest("spec.project is a letter or digit, then up to 63 letters, digits, '_' or '-', not " + strconv.Quote(id))
+	}
+	return nil
+}
+
+// ProjectOf is the project a stored lease spec names; "" for none.
+func ProjectOf(specBytes []byte) string {
+	if len(specBytes) == 0 {
+		return ""
+	}
+	var m map[string]any
+	if err := json.Unmarshal(specBytes, &m); err != nil {
+		return ""
+	}
+	id, _ := m[SpecProject].(string)
+	return id
+}
+
+// needsProjectSessions reports whether l may run only on a runner that reports projectSessions.
+func needsProjectSessions(l store.Lease) bool {
+	return takesProject(SlotType(l.SlotType)) && ProjectOf(l.Spec) != ""
+}
+
+// SupportsProjectSessions checks whether target capabilities report projectSessions=true.
+func SupportsProjectSessions(capsBytes []byte) bool {
+	return protocol.ProjectSessions(CapabilitiesOf(capsBytes))
+}
+
+// neededCapabilities is what l's target must report true: what its owner asked for (requires), and
+// projectSessions when its spec names a project. The second is not stored in requires, because a
+// new spec keeps the requires and may name no project.
+func neededCapabilities(l store.Lease) []string {
+	requires := RequiresOf(l.Spec)
+	if !needsProjectSessions(l) {
+		return requires
+	}
+	return append(append([]string(nil), requires...), protocol.CapabilityProjectSessions)
+}
+
+// requireProjectSessionsWhereKnown refuses (409) a lease with a project whose target is known and
+// does not report projectSessions. A lease with no known target waits in the queue for one.
+func (s *Service) requireProjectSessionsWhereKnown(ctx context.Context, q *store.Queries, st SlotType, specBytes []byte, ownerApp string, workKey, pinTargetID, placedOn *string) error {
+	if !takesProject(st) || ProjectOf(specBytes) == "" {
+		return nil
+	}
+	t, known := knownTarget(ctx, q, ownerApp, workKey, pinTargetID, placedOn)
+	if !known || SupportsProjectSessions(t.Capabilities) {
+		return nil
+	}
+	return syserr.Conflict(syserr.ProjectSessionsUnsupported,
+		fmt.Sprintf("A lease with spec.project requires projectSessions, which target %s's runner does not support", t.Name))
+}

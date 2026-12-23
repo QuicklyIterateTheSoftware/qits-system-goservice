@@ -202,13 +202,21 @@ components:
           description: Higher first; default 0
         spec:
           $ref: "#/components/schemas/JsonNode"
-          description: "LeaseSpec{image, env, user, limits, mountPolicy}. mountPolicy\
+          description: "LeaseSpec{image, env, user, limits, mountPolicy, project}. mountPolicy\
             \ (qits-3510) is GIT_READ_ONLY or absent, and only a RELEASE request's\
             \ own lease takes it: its git store, <workKey>/git, is mounted read-only\
             \ at /workspace/git and /work/<workKey>/git. Only a runner that reports\
             \ releaseIsolation is sent one; the lease waits QUEUED until its target's\
             \ does. When the target its work volume or pin names is known already\
             \ and its runner does not, the create answers 409 RELEASE_ISOLATION_UNSUPPORTED.\
+            \ project (qits-4739) is the id of the project a WORKSPACE or DESK lease is\
+            \ for, refused on a RELEASE or IMAGE_BUILD one: a letter or digit, then up to\
+            \ 63 letters, digits, '_' or '-'. The container gets that project's session\
+            \ volume, so it does not see other projects' session files. Only a runner that\
+            \ reports projectSessions is sent one; while no connected target does, the lease\
+            \ waits QUEUED with the detail \"waits for a target with projectSessions (connected:\
+            \ <name>=no, ...)\". When the target its work volume or pin names is known already\
+            \ and its runner does not, the create answers 409 PROJECT_SESSIONS_UNSUPPORTED.\
             \ An ADHOC lease's spec (qits-4754) takes only image, env, user and limits\
             \ {memory, memorySwap, pidsLimit, cpus, oomScoreAdj}, any other key is refused,\
             \ and its image must name this platform's own registry"
@@ -1668,8 +1676,9 @@ components:
           type: object
           additionalProperties: true
           description: "The capabilities the runner's hello reported (qits-4171),\
-            \ e.g. {\"kvm\": true, \"releaseIsolation\": true}; a lease that requires\
-            \ one is placed only where it is true. Absent before a hello"
+            \ e.g. {\"kvm\": true, \"releaseIsolation\": true, \"projectSessions\": true};\
+            \ a lease that requires one is placed only where it is true. Absent before\
+            \ a hello"
         registered:
           type: boolean
         registeredAt:
@@ -2729,6 +2738,7 @@ paths:
             \ a RELEASE lease's work key does not start with rel-, or MOUNT_POLICY_NOT_ALLOWED:\
             \ a mountPolicy on a lease that is not a RELEASE request's; UNKNOWN_CAPABILITY:\
             \ requires names a capability other than kvm, or one twice (qits-4171).\
+            \ A spec.project that is no project id, or on a RELEASE or IMAGE_BUILD lease (qits-4739).\
             \ Also a holder on any type but ADHOC, and an ADHOC lease without one"
         "403":
           description: "REPOSITORY_NOT_IN_PROJECT: the repository is not of the lease's own project"
@@ -2740,7 +2750,9 @@ paths:
             \ the target of its volume holds as many requests as it builds at once\
             \ (qits-4037), so move it, or purge the volume and hold it again; CAPABILITY_UNSUPPORTED:\
             \ pinTargetId names a target whose runner reports a required capability\
-            \ as not true (qits-4171)"
+            \ as not true (qits-4171); PROJECT_SESSIONS_UNSUPPORTED: a spec.project, and\
+            \ the runner of the target its work volume or pin names does not report projectSessions\
+            \ (qits-4739)"
         "401":
           description: Not Authorized
       tags:
@@ -3345,7 +3357,9 @@ paths:
           description: "NO_SUCH_LEASE: no such lease"
         "409":
           description: "LEASE_NOT_RUNNING: the lease is not RUNNING; LEASE_IS_ADHOC: its holder's\
-            \ machine runs it, not a target (qits-4754)"
+            \ machine runs it, not a target (qits-4754); PROJECT_SESSIONS_UNSUPPORTED: its\
+            \ spec names a project, and its target's runner no longer reports projectSessions\
+            \ (qits-4739)"
         "401":
           description: Not Authorized
       tags:
@@ -3487,6 +3501,7 @@ paths:
                 $ref: "#/components/schemas/Lease"
         "400":
           description: "A malformed spec, IMAGE_NOT_ALLOWED, or MOUNT_POLICY_NOT_ALLOWED;\
+            \ a spec.project that is no project id, or on a RELEASE or IMAGE_BUILD lease;\
             \ on an ADHOC lease also an unknown key or an image outside this platform's registry"
         "403":
           description: "NOT_YOUR_LEASE: only the owner's, for an operator too"
@@ -3495,7 +3510,9 @@ paths:
         "409":
           description: "LEASE_ENDING: it is ending or ended; LEASE_CLAIMED: an ADHOC lease\
             \ whose holder claimed it (qits-4754); LEASE_IS_PREPARER; RELEASE_ISOLATION_UNSUPPORTED:\
-            \ a mountPolicy on a lease whose target's runner does not report releaseIsolation"
+            \ a mountPolicy on a lease whose target's runner does not report releaseIsolation;\
+            \ PROJECT_SESSIONS_UNSUPPORTED: a spec.project on a lease whose target's runner\
+            \ does not report projectSessions (qits-4739)"
         "401":
           description: Not Authorized
       tags:

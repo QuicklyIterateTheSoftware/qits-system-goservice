@@ -130,6 +130,17 @@ func RenewsSignIn(caps map[string]any) bool {
 	return v
 }
 
+// CapabilityProjectSessions is the Hello capability projectSessions (qits-4739): the runner gives a
+// container whose lease's spec names a project that project's session volume.
+const CapabilityProjectSessions = "projectSessions"
+
+// ProjectSessions reads it: true only when the runner said true. A runner without it ignores
+// spec.project and shows the container every project's session files.
+func ProjectSessions(caps map[string]any) bool {
+	v, _ := caps[CapabilityProjectSessions].(bool)
+	return v
+}
+
 // UpgradeReady is the runner's {"type":"upgradeReady","version":"<v>"} (qits-4786): it pulled v
 // and drains now. Version is always written and null when nil.
 type UpgradeReady struct {

@@ -395,8 +395,17 @@ func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView
 	return out, err
 }
 
-// EstateOf builds the desired-state Estate frame for a connected target.
+// EstateOf builds the desired-state Estate frame for a connected target, with every lease in it.
 func (s *Service) EstateOf(ctx context.Context, targetID string) (map[string]any, error) {
+	return s.estateFor(ctx, targetID, true)
+}
+
+// estateFor is EstateOf for a runner that keeps projects' session files apart, or does not. The
+// second is not told of a GRANTED lease with a project (qits-4739): it would start the container
+// with every project's session files. Placement asks what the target last reported, and another
+// runner may be connected by now. A lease that ran already stays in: without it the runner would
+// remove its container, and it leaves one alone whose spec did not change.
+func (s *Service) estateFor(ctx context.Context, targetID string, projectSessions bool) (map[string]any, error) {
 	tid := targetID
 	leaseRows, err := s.q.ListTargetEstateLeases(ctx, &tid)
 	if err != nil {
@@ -405,6 +414,10 @@ func (s *Service) EstateOf(ctx context.Context, targetID string) (map[string]any
 	entries := make([]map[string]any, 0, len(leaseRows))
 	for _, l := range leaseRows {
 		if l.State == string(LeaseQueued) {
+			continue
+		}
+		if l.State == string(LeaseGranted) && !projectSessions && needsProjectSessions(l) {
+			s.log.Warn("a granted lease with a project is kept from a runner without projectSessions", "leaseId", l.ID, "targetId", targetID)
 			continue
 		}
 		desired := "ENDED"
@@ -966,7 +979,7 @@ func (s *Service) requestOf(l store.Lease, pinned string) AllocRequest {
 		ChargeBytes:  ChargeOfSpec(l.Spec),
 		Avoiding:     strOrEmpty(l.AvoidTargetID),
 		ReleaseUnits: int32OrZero(l.ReleaseMemory),
-		Requires:     RequiresOf(l.Spec),
+		Requires:     neededCapabilities(l),
 	}
 }
 

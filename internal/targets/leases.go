@@ -224,6 +224,9 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 		if err := s.requireIsolationWhereKnown(ctx, canonSpec, ownerApp, in.WorkKey, in.PinTargetID, nil); err != nil {
 			return LeaseView{}, err
 		}
+		if err := s.requireProjectSessionsWhereKnown(ctx, s.q, st, canonSpec, ownerApp, in.WorkKey, in.PinTargetID, nil); err != nil {
+			return LeaseView{}, err
+		}
 	}
 	if err := s.requireCapabilitiesWhereKnown(ctx, requires, in.PinTargetID); err != nil {
 		return LeaseView{}, err
@@ -342,13 +345,12 @@ func (s *Service) applyReleaseLimit(spec map[string]any, st SlotType, releaseMem
 	return cp
 }
 
-func (s *Service) requireIsolationWhereKnown(ctx context.Context, specBytes []byte, ownerApp string, workKey, pinTargetID, placedOn *string) error {
-	if MountPolicyOf(specBytes) == "" {
-		return nil
-	}
+// knownTarget is the target a lease runs on, or must: where it is placed, else its work volume's,
+// else its pin; false while nothing says one, or for one that does not exist.
+func knownTarget(ctx context.Context, q *store.Queries, ownerApp string, workKey, pinTargetID, placedOn *string) (store.Target, bool) {
 	targetID := strOrEmpty(placedOn)
 	if targetID == "" && workKey != nil {
-		if vol, err := s.q.GetWorkVolume(ctx, store.GetWorkVolumeParams{OwnerApp: ownerApp, WorkKey: *workKey}); err == nil {
+		if vol, err := q.GetWorkVolume(ctx, store.GetWorkVolumeParams{OwnerApp: ownerApp, WorkKey: *workKey}); err == nil {
 			targetID = vol.TargetID
 		}
 	}
@@ -356,13 +358,18 @@ func (s *Service) requireIsolationWhereKnown(ctx context.Context, specBytes []by
 		targetID = strOrEmpty(pinTargetID)
 	}
 	if targetID == "" {
+		return store.Target{}, false
+	}
+	t, err := q.GetTarget(ctx, targetID)
+	return t, err == nil
+}
+
+func (s *Service) requireIsolationWhereKnown(ctx context.Context, specBytes []byte, ownerApp string, workKey, pinTargetID, placedOn *string) error {
+	if MountPolicyOf(specBytes) == "" {
 		return nil
 	}
-	t, err := s.q.GetTarget(ctx, targetID)
-	if err != nil {
-		return nil
-	}
-	if !SupportsReleaseIsolation(t.Capabilities) {
+	t, known := knownTarget(ctx, s.q, ownerApp, workKey, pinTargetID, placedOn)
+	if known && !SupportsReleaseIsolation(t.Capabilities) {
 		return syserr.Conflict(syserr.ReleaseIsolationUnsupported,
 			fmt.Sprintf("A lease with spec.mountPolicy requires releaseIsolation, which target %s's runner does not support", t.Name))
 	}
@@ -528,6 +535,10 @@ func (s *Service) ReplaceLeaseSpec(ctx context.Context, id, ownerApp string, giv
 		if isAdhoc(l) && l.Claimant != nil {
 			// qits-4754: nothing tells the holder's CLI of a new spec, and a repeated claim must answer the same.
 			return syserr.Conflict(syserr.LeaseClaimed, fmt.Sprintf("Lease %s is claimed; its holder runs the spec it got. End it and create a new lease", id))
+		}
+		// Asked of the locked row: a pass may have placed the lease since it was read above.
+		if err := s.requireProjectSessionsWhereKnown(ctx, q, st, canon, ownerApp, l.WorkKey, l.PinTargetID, l.TargetID); err != nil {
+			return err
 		}
 		l.Spec = canon
 		l.SpecHash = &hash
@@ -698,6 +709,11 @@ func (s *Service) refreshOneLease(ctx context.Context, id string) (store.Lease, 
 		}
 		if l.State != string(LeaseRunning) {
 			return syserr.Conflict(syserr.LeaseNotRunning, fmt.Sprintf("Lease %s is %s; only a RUNNING lease is refreshed", id, l.State))
+		}
+		// A refresh makes the container again. A target whose runner was put back to an older one
+		// would make it with every project's session files (qits-4739).
+		if err := s.requireProjectSessionsWhereKnown(ctx, q, SlotType(l.SlotType), l.Spec, l.OwnerApp, l.WorkKey, l.PinTargetID, l.TargetID); err != nil {
+			return err
 		}
 		l.Generation++
 		var uerr error

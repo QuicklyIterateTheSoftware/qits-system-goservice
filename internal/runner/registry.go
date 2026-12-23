@@ -371,6 +371,15 @@ func (r *Registry) RenewsSignIn(targetID string) bool {
 	return s != nil && protocol.RenewsSignIn(s.Capabilities)
 }
 
+// ProjectSessions reports whether the runner on connection connID said in its Hello that it keeps
+// projects' session files apart (qits-4739).
+func (r *Registry) ProjectSessions(connID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s := r.byConnID[connID]
+	return s != nil && protocol.ProjectSessions(s.Capabilities)
+}
+
 // ConnectionStateOf returns (CONNECTED|UPGRADING|DISCONNECTED, upgradingTo, runnerVersion).
 func (r *Registry) ConnectionStateOf(targetID string) (ConnectionState, *string, *string) {
 	r.mu.Lock()

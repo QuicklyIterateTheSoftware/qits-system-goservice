@@ -348,6 +348,10 @@ func TestTheServiceReadsAGoldenHellosCapabilities(t *testing.T) {
 	if !targets.SupportsReleaseIsolation(row.Capabilities) || caps["releaseIsolation"] != true {
 		t.Errorf("releaseIsolation of %s", row.Capabilities)
 	}
+	// Golden frames older than qits-4739 do not have it, and then it reads false.
+	if want, _ := caps[protocol.CapabilityProjectSessions].(bool); targets.SupportsProjectSessions(row.Capabilities) != want {
+		t.Errorf("projectSessions of %s, want %t", row.Capabilities, want)
+	}
 	if view.Hostname == nil || *view.Hostname != caps["hostname"] || view.EngineID == nil || *view.EngineID != caps["engineId"] {
 		t.Errorf("hostname %v, engineId %v, want those of %v", view.Hostname, view.EngineID, caps)
 	}

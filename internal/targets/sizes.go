@@ -250,6 +250,9 @@ func ValidateSpec(spec map[string]any, slotType SlotType, allowedImagePrefixes [
 	if user, ok := specUser(spec["user"]); ok && RootUser(user) {
 		return nil, nil, "", syserr.BadRequest("A slot never runs as root (spec.user " + user + ")")
 	}
+	if err := validateSpecProject(spec, slotType); err != nil {
+		return nil, nil, "", err
+	}
 	canon, err := CanonicalJSON(spec)
 	if err != nil {
 		return nil, nil, "", syserr.BadRequest("spec could not be encoded as JSON")
