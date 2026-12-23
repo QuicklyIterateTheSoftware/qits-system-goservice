@@ -218,6 +218,11 @@ func TestAllocATargetViewSaysWhatItsRunnerIsDoing(t *testing.T) {
 	f := newOfflineFleet(t)
 	f.allocExec("update target set login_checked_at=now(), credential_volume='qits-cred-lab' where id=$1", f.lab)
 	f.reg.MarkLoginSeen(f.lab)
+	// Without a workspace image there is no command to run (qits-4813).
+	if v, err := f.svc.GetTargetView(f.ctx, f.lab); err != nil || v.LoginCommand != nil || v.KimiLoginCommand != nil {
+		t.Fatalf("login commands without a workspace image: %v %v %v", v.LoginCommand, v.KimiLoginCommand, err)
+	}
+	setWarm(t, f.ctx, f.q, "2026.1220.194722")
 	v, err := f.svc.GetTargetView(f.ctx, f.lab)
 	if err != nil || v.LoginCommand == nil || v.KimiLoginCommand == nil ||
 		!strings.Contains(*v.LoginCommand, "qits-cred-lab") || *v.LoginCommand == *v.KimiLoginCommand {

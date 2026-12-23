@@ -47,6 +47,7 @@ const (
 	UnknownMirror               = "UNKNOWN_MIRROR"
 	SignInInProgress            = "SIGN_IN_IN_PROGRESS"
 	SignInNotSupported          = "SIGN_IN_NOT_SUPPORTED"
+	NoWorkspaceImage            = "NO_WORKSPACE_IMAGE"
 	ExecInProgress              = "EXEC_IN_PROGRESS"
 	ExecTimeout                 = "EXEC_TIMEOUT"
 	ExecFailed                  = "EXEC_FAILED"

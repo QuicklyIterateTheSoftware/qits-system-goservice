@@ -6,7 +6,8 @@ import (
 )
 
 // The defaults name only released slot images (qits-4309): the Go port defaulted the workspace
-// image and the login probe's fallback to qits/qits-workspace, which nothing releases.
+// image to qits/qits-workspace, which nothing releases. The login probe has no default image
+// (qits-4813): no version is released on every platform. A configured version is taken.
 func TestTheDefaultSlotImagesAreReleased(t *testing.T) {
 	t.Setenv("QITS_DOMAIN", "example.test")
 	t.Setenv("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE", "")
@@ -20,9 +21,12 @@ func TestTheDefaultSlotImagesAreReleased(t *testing.T) {
 	if cfg.Targets.WorkspaceImage != "qits/workspace" {
 		t.Errorf("WorkspaceImage = %q, want qits/workspace", cfg.Targets.WorkspaceImage)
 	}
-	want := "registry.qits.example.test/qits/workspace:" + PinnedWorkspaceImageVersion
-	if cfg.Targets.ProbeImageFallback != want {
-		t.Errorf("ProbeImageFallback = %q, want %q", cfg.Targets.ProbeImageFallback, want)
+	if cfg.Targets.ProbeImageFallback != "" {
+		t.Errorf("ProbeImageFallback = %q, want none", cfg.Targets.ProbeImageFallback)
+	}
+	t.Setenv("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE_VERSION", "2026.1223.2456")
+	if got, want := FromEnv().Targets.ProbeImageFallback, "registry.qits.example.test/qits/workspace:2026.1223.2456"; got != want {
+		t.Errorf("ProbeImageFallback = %q, want %q", got, want)
 	}
 }
 

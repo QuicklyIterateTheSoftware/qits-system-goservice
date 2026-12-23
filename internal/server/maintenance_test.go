@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 	"qits.wohlben.eu/qits-system-goservice/internal/testkit"
@@ -82,9 +83,9 @@ type maintenanceSuite struct {
 }
 
 // connectedLab is a target lab of 4 slots, its runner connected.
-func connectedLab(t *testing.T) *maintenanceSuite {
+func connectedLab(t *testing.T, mods ...func(*config.Config)) *maintenanceSuite {
 	t.Helper()
-	env := testkit.Start(t)
+	env := testkit.Start(t, mods...)
 	bus := &recordingOutbox{}
 	env.Targets.Events().SetOutbox(bus)
 	s := &maintenanceSuite{t: t, env: env, bus: bus, lab: ids.New().String()}

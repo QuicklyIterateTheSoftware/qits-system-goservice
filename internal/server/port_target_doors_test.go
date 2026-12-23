@@ -1,12 +1,14 @@
 package server_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 )
 
@@ -88,6 +90,23 @@ func TestPortTargetDeclareReadAndRoles(t *testing.T) {
 			t.Errorf("agent install.sh = %d, want 403", st)
 		}
 	})
+}
+
+// qits-4813: before the first workspace image a sign-in is refused in plain words, and no runner is
+// asked; after the first release it starts.
+func TestPortTargetSignInWaitsForAWorkspaceImage(t *testing.T) {
+	s := connectedLab(t, func(c *config.Config) { c.Targets.ProbeImageFallback = "" })
+	api := "/system/api/targets/" + s.lab + "/sign-ins"
+	status, obj, _ := s.call(s.alice, "POST", api, `{"harness":"claude"}`)
+	s.expect(status, 409, obj)
+	if obj["code"] != "NO_WORKSPACE_IMAGE" || !strings.Contains(fmt.Sprint(obj["message"]), "no workspace image yet") {
+		t.Errorf("refusal = %v", obj)
+	}
+	if err := s.env.Targets.OnSoftwareRelease(context.Background(), "qits/workspace", "2026.1223.2456", nil); err != nil {
+		t.Fatalf("software release: %v", err)
+	}
+	status, obj, _ = s.call(s.alice, "POST", api, `{"harness":"claude"}`)
+	s.expect(status, 202, obj)
 }
 
 func TestPortTargetPatchDoor(t *testing.T) {
