@@ -355,3 +355,28 @@ func TestHostCleanupScopeIsStoredShownAndSentInTheEstate(t *testing.T) {
 		t.Errorf("host_cleanup took 'ALL', want the check constraint to refuse it")
 	}
 }
+
+// A target is renamed by its old name, and is found by the new one only (qits-4999).
+func TestRenameTargetThroughTheDoor(t *testing.T) {
+	s := connectedLab(t)
+	status, obj, _ := s.call(s.alice, "PATCH", "/system/api/targets/lab", `{"name":"build-box"}`)
+	s.expect(status, 200, obj)
+	s.want(obj, "name", "build-box")
+	s.want(obj, "id", s.lab)
+	if status, obj, _ = s.call(s.alice, "GET", "/system/api/targets/lab", ""); status != 404 {
+		t.Errorf("the old name = %d %v, want 404", status, obj)
+	}
+	status, obj, _ = s.call(s.alice, "GET", "/system/api/targets/build-box", "")
+	s.expect(status, 200, obj)
+	s.want(obj, "id", s.lab)
+
+	// Null leaves it, as absent does.
+	status, obj, _ = s.call(s.alice, "PATCH", "/system/api/targets/build-box", `{"name":null}`)
+	s.expect(status, 200, obj)
+	s.want(obj, "name", "build-box")
+	for _, bad := range []string{`{"name":7}`, `{"name":""}`, `{"name":"usage"}`} {
+		if status, obj, _ = s.call(s.alice, "PATCH", "/system/api/targets/build-box", bad); status != 400 {
+			t.Errorf("PATCH %s = %d %v, want 400", bad, status, obj)
+		}
+	}
+}

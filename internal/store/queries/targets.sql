@@ -60,6 +60,9 @@ update target set
 where id = $1
 returning *;
 
+-- name: RenameTarget :exec
+update target set name = $2 where id = $1;
+
 -- name: UpdateTargetHello :one
 update target set
     slots_reported = $2,

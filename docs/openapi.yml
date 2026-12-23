@@ -1076,6 +1076,14 @@ components:
     PatchTargetRequest:
       type: object
       properties:
+        name:
+          type: string
+          description: "The target's new name (qits-4999), under the rules of the\
+            \ create: a lower-case letter, then up to 63 lower-case letters, digits\
+            \ and hyphens, unique, not in the form of an id and not `capacity`, `usage`\
+            \ or `warm-images`. The id stays, and with it the runner, the leases,\
+            \ the sign-ins and the settings; the old name is free at once. Absent\
+            \ or null leaves it"
         description:
           type: string
           description: Blank clears it; absent leaves it
@@ -4501,8 +4509,9 @@ paths:
         - qits:agent
   /system/api/targets/{id}:
     patch:
-      summary: "Change a target's description, reservations, maximums, node memory\
-        \ reserve, slots setting, node mirror, release memory or host cleanup scope"
+      summary: "Change a target's name, description, reservations, maximums, node\
+        \ memory reserve, slots setting, node mirror, release memory or host cleanup\
+        \ scope"
       operationId: patchTarget
       parameters:
       - name: id
@@ -4525,7 +4534,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Target"
         "400":
-          description: "A malformed description, reservation, maximum, node memory\
+          description: "A malformed or reserved name; a malformed description, reservation, maximum, node memory\
             \ reserve, slots setting, release memory or hostCleanup (OWN or NODE); SLOTS_EXCEED_MEMORY: the target's\
             \ reported memory can never hold the maximum or the reservations, and\
             \ the message names the limit; RELEASE_MEMORY_EXCEEDS_MEMORY: the release\
@@ -4533,7 +4542,7 @@ paths:
         "404":
           description: No such target
         "409":
-          description: "RESERVATIONS_EXCEED_TOTAL: their sum is above the target's\
+          description: "TARGET_NAME_TAKEN: another target has the new name; RESERVATIONS_EXCEED_TOTAL: their sum is above the target's\
             \ effective slots total as the patch leaves it; MAXIMUM_BELOW_RESERVATION:\
             \ a type's maximum is below its reservation; RELEASE_NEEDS_MIRRORS: the\
             \ patch turns the git or artifacts node mirror off while the target offers\

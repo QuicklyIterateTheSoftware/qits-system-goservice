@@ -674,6 +674,20 @@ func (q *Queries) ListTargets(ctx context.Context) ([]Target, error) {
 	return items, nil
 }
 
+const renameTarget = `-- name: RenameTarget :exec
+update target set name = $2 where id = $1
+`
+
+type RenameTargetParams struct {
+	ID   string
+	Name string
+}
+
+func (q *Queries) RenameTarget(ctx context.Context, arg RenameTargetParams) error {
+	_, err := q.db.Exec(ctx, renameTarget, arg.ID, arg.Name)
+	return err
+}
+
 const updateTarget = `-- name: UpdateTarget :one
 update target set
     description = $2,

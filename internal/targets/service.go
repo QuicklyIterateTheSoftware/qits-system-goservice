@@ -336,6 +336,8 @@ type CreateTargetInput struct {
 }
 
 type PatchTargetInput struct {
+	// Name renames the target (qits-4999); nil leaves it. Its id stays, and all that hangs on it.
+	Name                   *string
 	Description            *string `json:"description"`
 	HasDescription         bool
 	Reservations           *ReservationsInput
@@ -397,18 +399,39 @@ func (s *Service) getTarget(ctx context.Context, id string) (store.Target, error
 	return t, nil
 }
 
-func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (TargetRegistrationView, error) {
-	if !reTargetName.MatchString(in.Name) {
-		return TargetRegistrationView{}, syserr.BadRequest(
-			fmt.Sprintf("A target's name is a lower-case letter, then up to 63 lower-case letters, digits and hyphens; not '%s'", in.Name))
+// validateTargetName says whether a target, new or renamed, may have this name.
+func validateTargetName(name string) error {
+	if !reTargetName.MatchString(name) {
+		return syserr.BadRequest(
+			fmt.Sprintf("A target's name is a lower-case letter, then up to 63 lower-case letters, digits and hyphens; not '%s'", name))
 	}
 	// The API takes a name wherever it takes an id.
-	if _, err := uuid.Parse(in.Name); err == nil {
-		return TargetRegistrationView{}, syserr.BadRequest("A target cannot be named '" + in.Name + "': it reads as an id")
+	if _, err := uuid.Parse(name); err == nil {
+		return syserr.BadRequest("A target cannot be named '" + name + "': it reads as an id")
 	}
 	// GET /targets/<name> is another read for these.
-	if in.Name == "capacity" || in.Name == "usage" || in.Name == "warm-images" {
-		return TargetRegistrationView{}, syserr.BadRequest("A target cannot be named '" + in.Name + "': the API has a path of that name")
+	if name == "capacity" || name == "usage" || name == "warm-images" {
+		return syserr.BadRequest("A target cannot be named '" + name + "': the API has a path of that name")
+	}
+	return nil
+}
+
+// requireNameFree refuses a name another target has; ownID is the target that may have it already.
+// Two changes at once both pass it: the unique constraint refuses the second.
+func (s *Service) requireNameFree(ctx context.Context, name, ownID string) error {
+	if t, err := s.q.GetTargetByName(ctx, name); err == nil && t.ID != ownID {
+		return nameTaken(name)
+	}
+	return nil
+}
+
+func nameTaken(name string) error {
+	return syserr.Conflict(syserr.TargetNameTaken, "Target name "+name+" is taken")
+}
+
+func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (TargetRegistrationView, error) {
+	if err := validateTargetName(in.Name); err != nil {
+		return TargetRegistrationView{}, err
 	}
 	if in.Description != nil && len(*in.Description) > DescriptionMax {
 		return TargetRegistrationView{}, syserr.BadRequest(
@@ -421,8 +444,8 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (Targe
 	if err := validateInstallSlots(in.Slots, resSum); err != nil {
 		return TargetRegistrationView{}, err
 	}
-	if _, err := s.q.GetTargetByName(ctx, in.Name); err == nil {
-		return TargetRegistrationView{}, syserr.Conflict(syserr.TargetNameTaken, "Target name "+in.Name+" is taken")
+	if err := s.requireNameFree(ctx, in.Name, ""); err != nil {
+		return TargetRegistrationView{}, err
 	}
 	if err := s.install.RequireRenderable(); err != nil {
 		return TargetRegistrationView{}, err
@@ -475,7 +498,7 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (Targe
 	if err != nil {
 		s.commissioner.DeleteToken(ctx, issued.TokenID)
 		if isUniqueViolation(err) {
-			return TargetRegistrationView{}, syserr.Conflict(syserr.TargetNameTaken, "Target name "+in.Name+" is taken")
+			return TargetRegistrationView{}, nameTaken(in.Name)
 		}
 		return TargetRegistrationView{}, err
 	}
@@ -508,6 +531,11 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (Targe
 }
 
 func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInput) (TargetView, error) {
+	if in.Name != nil {
+		if err := validateTargetName(*in.Name); err != nil {
+			return TargetView{}, err
+		}
+	}
 	if in.HasDescription && in.Description != nil && len(*in.Description) > DescriptionMax {
 		return TargetView{}, syserr.BadRequest(fmt.Sprintf("A target's description is at most %d characters", DescriptionMax))
 	}
@@ -535,6 +563,11 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 	existing, err := s.getTarget(ctx, id)
 	if err != nil {
 		return TargetView{}, err
+	}
+	if in.Name != nil {
+		if err := s.requireNameFree(ctx, *in.Name, id); err != nil {
+			return TargetView{}, err
+		}
 	}
 	offeredBefore := targetReleaseMemoryBytes(existing) > 0
 	if in.HasReleaseMemory && in.ReleaseMemory != nil && *in.ReleaseMemory > 0 && !offeredBefore {
@@ -565,6 +598,7 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 	var patched store.Target
 	var slotsMoved, mirrorMoved, scopeMoved bool
 	var releasedClients []string
+	var nameBefore string
 
 	err = s.withTx(ctx, func(q *store.Queries) error {
 		t, gerr := q.GetTargetForUpdate(ctx, id)
@@ -573,6 +607,17 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 				return syserr.NotFound("No target " + id)
 			}
 			return gerr
+		}
+
+		nameBefore = t.Name
+		if in.Name != nil && *in.Name != t.Name {
+			if rerr := q.RenameTarget(ctx, store.RenameTargetParams{ID: id, Name: *in.Name}); rerr != nil {
+				if isUniqueViolation(rerr) {
+					return nameTaken(*in.Name)
+				}
+				return rerr
+			}
+			t.Name = *in.Name
 		}
 
 		// Mirrors
@@ -715,6 +760,9 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 	for _, cid := range releasedClients {
 		s.commissioner.DecommissionClient(ctx, cid)
 	}
+	if patched.Name != nameBefore {
+		s.renamed(ctx, patched, nameBefore)
+	}
 	if slotsMoved || mirrorMoved {
 		s.SendAck(ctx, patched.ID)
 		s.RequestPass()
@@ -725,6 +773,18 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 	}
 	used, _ := s.usedCountsByTarget(ctx, s.q)
 	return s.TargetToView(ctx, patched, used[patched.ID], s.releaseMemoryView(ctx, patched)), nil
+}
+
+// renamed tells all who hold the target's name of the new one (qits-4999). The gauges read it from
+// usageNames, a queued lease's detail is written by the next pass, and TargetLoginChanged carries it
+// to the consumers that keep it. The runner knows its target by id only, so it is told nothing.
+func (s *Service) renamed(ctx context.Context, t store.Target, before string) {
+	s.log.Info("target renamed", "targetId", t.ID, "from", before, "to", t.Name)
+	s.usageMu.Lock()
+	s.usageNames[t.ID] = t.Name
+	s.usageMu.Unlock()
+	s.events.LoginChanged(ctx, t)
+	s.RequestPass()
 }
 
 func (s *Service) ResetNodeMirror(ctx context.Context, id, mirror string) (TargetView, error) {

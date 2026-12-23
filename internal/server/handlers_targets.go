@@ -59,6 +59,14 @@ func (s *Server) handlePatchTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := targets.PatchTargetInput{}
+	if b, ok := raw["name"]; ok && string(b) != "null" {
+		var v string
+		if err := json.Unmarshal(b, &v); err != nil {
+			syserr.WriteError(w, syserr.BadRequest("A target's name is a text, not "+string(b)))
+			return
+		}
+		in.Name = &v
+	}
 	if b, ok := raw["description"]; ok {
 		in.HasDescription = true
 		if string(b) != "null" {

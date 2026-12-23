@@ -58,6 +58,14 @@ that is neither a name nor an id is 404 without a query. A node is named by its 
 Answers show `targetName`, `pinTargetName` and `projectSlug` beside the ids, and `avoidTargetName` alone.
 `projectSlug` is null while qits-projects does not say it.
 
+**A target can be renamed** (qits-4999): `PATCH /system/api/targets/{id}` `{"name": "<new name>"}`,
+under the rules of the create (400 for a malformed or reserved name, 409 `TARGET_NAME_TAKEN`); absent
+or null leaves it. The id stays, and runner, leases, sign-ins and settings hang on the id, so nothing
+moves on the node. From then on the old name is an unknown name, so a script that uses it answers 404.
+Events and metrics carry the new name; a `TargetLoginChanged` is published at once so that consumers
+learn it. What was written before keeps the old name: past events, ended leases' details and the
+title and text of an open sign-in issue, which is still resolved, because it is found by the id.
+
 `QITS_GOLDEN_UPDATE=true go test -run TestGoldenMasters ./internal/contracts` writes the answers in
 `golden-masters/`. A new state or operation goes into `index.json` by hand first.
 
