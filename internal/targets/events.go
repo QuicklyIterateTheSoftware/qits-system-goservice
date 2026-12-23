@@ -315,6 +315,31 @@ func (e *Events) TargetDeleted(ctx context.Context, targetID, targetName string)
 	}
 }
 
+// targetRenamedEvent: a target has another name (qits-4999). Its id is the same, and so is all else.
+type targetRenamedEvent struct {
+	EventID      string    `json:"eventId"`
+	TargetID     string    `json:"targetId"`
+	TargetName   string    `json:"targetName"`
+	PreviousName string    `json:"previousName"`
+	OccurredAt   time.Time `json:"occurredAt"`
+}
+
+func (e *Events) TargetRenamed(ctx context.Context, targetID, targetName, previousName string) {
+	if e == nil || e.outbox == nil {
+		return
+	}
+	ev := targetRenamedEvent{
+		EventID:      ids.New().String(),
+		TargetID:     targetID,
+		TargetName:   targetName,
+		PreviousName: previousName,
+		OccurredAt:   time.Now().UTC(),
+	}
+	if err := e.outbox.Publish(ctx, "TargetRenamed", ev); err != nil {
+		e.log.Warn("failed to publish TargetRenamed", "targetId", targetID, "error", err)
+	}
+}
+
 func (e *Events) OomKilled(ctx context.Context, target store.Target, delta int64, projectIDs, leaseIDs []string) {
 	if e == nil || e.outbox == nil || delta <= 0 {
 		return

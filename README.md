@@ -62,9 +62,14 @@ Answers show `targetName`, `pinTargetName` and `projectSlug` beside the ids, and
 under the rules of the create (400 for a malformed or reserved name, 409 `TARGET_NAME_TAKEN`); absent
 or null leaves it. The id stays, and runner, leases, sign-ins and settings hang on the id, so nothing
 moves on the node. From then on the old name is an unknown name, so a script that uses it answers 404.
-Events and metrics carry the new name; a `TargetLoginChanged` is published at once so that consumers
-learn it. What was written before keeps the old name: past events, ended leases' details and the
+Events and metrics carry the new name. A `TargetRenamed` event (`targetId`, `targetName`,
+`previousName`) says so to other services, and a `TargetLoginChanged` with the login as it was follows
+for the consumers that keep the name from that one. What was written before keeps the old name: past events, ended leases' details and the
 title and text of an open sign-in issue, which is still resolved, because it is found by the id.
+
+**A new name is a DNS label**, on create and on rename: a lower-case letter, then lower-case letters,
+digits and hyphens, at most 63 characters, no hyphen at the end. Until qits-4999 a name could have 64
+characters and end with a hyphen: a target named so keeps working and is found by that name.
 
 `QITS_GOLDEN_UPDATE=true go test -run TestGoldenMasters ./internal/contracts` writes the answers in
 `golden-masters/`. A new state or operation goes into `index.json` by hand first.

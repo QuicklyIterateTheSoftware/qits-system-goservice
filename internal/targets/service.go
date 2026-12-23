@@ -39,11 +39,15 @@ const (
 )
 
 var (
+	// reTargetName finds a target by its name: every name one was ever given, so it stays wide.
 	reTargetName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
-	reWorkKey    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
-	reDockerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
-	reRepoName   = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}$`)
-	reCommitSHA  = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	// reNewTargetName is what a target may be called from now on: a DNS label, as a node has its
+	// target's name (qits-4999).
+	reNewTargetName = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	reWorkKey       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	reDockerName    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
+	reRepoName      = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}$`)
+	reCommitSHA     = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 // UsageSample is the latest live CPU/memory/disk reading from a target's runner (in-memory by design).
@@ -399,11 +403,12 @@ func (s *Service) getTarget(ctx context.Context, id string) (store.Target, error
 	return t, nil
 }
 
-// validateTargetName says whether a target, new or renamed, may have this name.
-func validateTargetName(name string) error {
-	if !reTargetName.MatchString(name) {
+// validateNewTargetName says whether a target, new or renamed, may be given this name. A name a
+// target has already is never asked: older ones may break this rule.
+func validateNewTargetName(name string) error {
+	if !reNewTargetName.MatchString(name) {
 		return syserr.BadRequest(
-			fmt.Sprintf("A target's name is a lower-case letter, then up to 63 lower-case letters, digits and hyphens; not '%s'", name))
+			fmt.Sprintf("A target's name is a DNS label: a lower-case letter, then lower-case letters, digits and hyphens, at most 63 in all and no hyphen at the end; not '%s'", name))
 	}
 	// The API takes a name wherever it takes an id.
 	if _, err := uuid.Parse(name); err == nil {
@@ -430,7 +435,7 @@ func nameTaken(name string) error {
 }
 
 func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (TargetRegistrationView, error) {
-	if err := validateTargetName(in.Name); err != nil {
+	if err := validateNewTargetName(in.Name); err != nil {
 		return TargetRegistrationView{}, err
 	}
 	if in.Description != nil && len(*in.Description) > DescriptionMax {
@@ -531,11 +536,6 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (Targe
 }
 
 func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInput) (TargetView, error) {
-	if in.Name != nil {
-		if err := validateTargetName(*in.Name); err != nil {
-			return TargetView{}, err
-		}
-	}
 	if in.HasDescription && in.Description != nil && len(*in.Description) > DescriptionMax {
 		return TargetView{}, syserr.BadRequest(fmt.Sprintf("A target's description is at most %d characters", DescriptionMax))
 	}
@@ -564,7 +564,10 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 	if err != nil {
 		return TargetView{}, err
 	}
-	if in.Name != nil {
+	if in.Name != nil && *in.Name != existing.Name {
+		if err := validateNewTargetName(*in.Name); err != nil {
+			return TargetView{}, err
+		}
 		if err := s.requireNameFree(ctx, *in.Name, id); err != nil {
 			return TargetView{}, err
 		}
@@ -776,13 +779,15 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 }
 
 // renamed tells all who hold the target's name of the new one (qits-4999). The gauges read it from
-// usageNames, a queued lease's detail is written by the next pass, and TargetLoginChanged carries it
-// to the consumers that keep it. The runner knows its target by id only, so it is told nothing.
+// usageNames, and a queued lease's detail is written by the next pass. TargetRenamed is for other
+// services; TargetLoginChanged, with the login as it was, reaches the consumers that keep the name
+// from it already. The runner knows its target by id only, so it is told nothing.
 func (s *Service) renamed(ctx context.Context, t store.Target, before string) {
 	s.log.Info("target renamed", "targetId", t.ID, "from", before, "to", t.Name)
 	s.usageMu.Lock()
 	s.usageNames[t.ID] = t.Name
 	s.usageMu.Unlock()
+	s.events.TargetRenamed(ctx, t.ID, t.Name, before)
 	s.events.LoginChanged(ctx, t)
 	s.RequestPass()
 }
@@ -1702,5 +1707,5 @@ func (s *Service) RequireWorkspaceImage() error {
 	return nil
 }
 
-// IsTargetName says whether a target may have this name.
+// IsTargetName says whether text can be the name of an existing target.
 func IsTargetName(text string) bool { return reTargetName.MatchString(text) }

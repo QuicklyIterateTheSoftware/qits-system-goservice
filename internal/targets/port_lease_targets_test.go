@@ -345,6 +345,11 @@ func TestRenamedTargetKeepsAllThatHangsOnItsID(t *testing.T) {
 	if got := r.svc.StorageReadings(time.Now()); len(got) != 1 || got[0].TargetName != "ubuntu-16gb-fsn1-1" {
 		t.Fatalf("the gauges name %+v", got)
 	}
+	renames := r.outbox.named("TargetRenamed")
+	if len(renames) != 1 || renames[0].payload["targetId"] != id || renames[0].payload["targetName"] != "ubuntu-16gb-fsn1-1" ||
+		renames[0].payload["previousName"] != "localhost" {
+		t.Fatalf("renames = %v", renames)
+	}
 	evs := r.outbox.named("TargetLoginChanged")
 	if len(evs) != events+1 || evs[events].payload["targetName"] != "ubuntu-16gb-fsn1-1" || evs[events].payload["targetId"] != id {
 		t.Fatalf("events = %v", evs)
@@ -354,7 +359,7 @@ func TestRenamedTargetKeepsAllThatHangsOnItsID(t *testing.T) {
 	if _, err := r.svc.PatchTarget(r.ctx, id, targets.PatchTargetInput{Name: leasePtr("ubuntu-16gb-fsn1-1")}); err != nil {
 		t.Fatalf("the same name: %v", err)
 	}
-	if n := len(r.outbox.named("TargetLoginChanged")); n != events+1 {
+	if n := len(r.outbox.named("TargetLoginChanged")) + len(r.outbox.named("TargetRenamed")); n != events+2 {
 		t.Fatalf("the same name was published: %d", n)
 	}
 	if _, err := r.svc.PatchTarget(r.ctx, r.target("edge", 0), targets.PatchTargetInput{Name: leasePtr("localhost")}); err != nil {
@@ -374,7 +379,7 @@ func TestCreateAndRenameRefuseTheSameNames(t *testing.T) {
 		status int
 		code   string
 	}{
-		{"", 400, ""}, {"Lab", 400, ""}, {"1lab", 400, ""}, {"a.b", 400, ""}, {"lab\n", 400, ""}, {strings.Repeat("a", 65), 400, ""},
+		{"", 400, ""}, {"Lab", 400, ""}, {"1lab", 400, ""}, {"a.b", 400, ""}, {"a_b", 400, ""}, {"lab-", 400, ""}, {"lab\n", 400, ""}, {strings.Repeat("a", 64), 400, ""},
 		{"capacity", 400, ""}, {"usage", 400, ""}, {"warm-images", 400, ""},
 		{"a1a25641-1c9d-764b-89ef-c5cfb830e3f9", 400, ""}, {"a1a256411c9d764b89efc5cfb830e3f9", 400, ""},
 		{"edge", 409, syserr.TargetNameTaken},
@@ -389,6 +394,26 @@ func TestCreateAndRenameRefuseTheSameNames(t *testing.T) {
 	}
 	_, err := r.svc.PatchTarget(r.ctx, "00000000-0000-4000-8000-000000000999", targets.PatchTargetInput{Name: leasePtr("new")})
 	leaseWant(t, err, 404, "")
+}
+
+// A target named before names were DNS labels keeps its name, whatever is patched, until it is given
+// another one; the longest label is a name.
+func TestOlderTargetNamesKeepWorking(t *testing.T) {
+	r := leaseNewRig(t, nil, nil)
+	for _, old := range []string{"lab-", strings.Repeat("a", 64)} {
+		id := r.target(old, 0)
+		if !targets.IsTargetName(old) {
+			t.Fatalf("%s is not looked up", old)
+		}
+		v, err := r.svc.PatchTarget(r.ctx, id, targets.PatchTargetInput{Name: &old, Description: leasePtr("kept"), HasDescription: true})
+		if err != nil || v.Name != old || v.Description == nil {
+			t.Fatalf("%s = %+v, %v", old, v, err)
+		}
+	}
+	longest := strings.Repeat("b", 63)
+	if v, err := r.svc.PatchTarget(r.ctx, r.target("old-", 0), targets.PatchTargetInput{Name: &longest}); err != nil || v.Name != longest {
+		t.Fatalf("63 characters: %v", err)
+	}
 }
 
 func TestLeasePatchTargetSetsItsSettingsAndTellsItsRunner(t *testing.T) {

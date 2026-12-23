@@ -294,7 +294,8 @@ components:
       properties:
         name:
           type: string
-          description: "[a-z][a-z0-9-]{0,63}, unique"
+          description: "A DNS label: [a-z]([a-z0-9-]{0,61}[a-z0-9])?, unique, not in the form of an id\
+            \ and not `capacity`, `usage` or `warm-images`"
         description:
           type: string
           description: "Free text, at most 1024 characters"
@@ -1079,10 +1080,10 @@ components:
         name:
           type: string
           description: "The target's new name (qits-4999), under the rules of the\
-            \ create: a lower-case letter, then up to 63 lower-case letters, digits\
-            \ and hyphens, unique, not in the form of an id and not `capacity`, `usage`\
+            \ create: a DNS label, [a-z]([a-z0-9-]{0,61}[a-z0-9])?, unique, not in the form of an id and not `capacity`, `usage`\
             \ or `warm-images`. The id stays, and with it the runner, the leases,\
-            \ the sign-ins and the settings; the old name is free at once. Absent\
+            \ the sign-ins and the settings; the old name is free at once, and a TargetRenamed\
+            \ event names both. Its present name is no change. Absent\
             \ or null leaves it"
         description:
           type: string
