@@ -200,6 +200,16 @@ while the others stay on the service pin:
   upgrade; a draining runner whose pin moved back to the version it runs serves again. A target
   without a connected runner takes it at its next Hello.
 
+## The prefix of the platform's Go modules (qits-4823)
+
+`QITS_GO_MODULE_PREFIX` is what the platform's own Go modules start with, as the sources' `go.mod`
+files carry it. Default `qits.<QITS_DOMAIN>`. Set it (the same in qits-artifacts-goservice and
+qits-release-service) on a platform whose domain is not the sources'. Each target's Ack names it to
+the runner (`nodeMirror.goModulePrefix`), and the node's artifacts mirror answers a hosted Go lookup
+outside it with 404 itself. No address follows it. It must be `qits.` and a domain name; any other
+value, a blank one too, stops the start. A changed value replaces the mirror container of
+every node that has the artifacts mirror on, so set it before the first node.
+
 ## Runner image tags the registry keeps (qits-4786)
 
 - **`GET /system/api/pins`** answers every runner image tag the registry gc must keep, for every

@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"fmt"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -82,8 +83,12 @@ type Config struct {
 	AppName     string
 	Environment string
 	Domain      string
-	HTTPPort    int
-	HTTPSPort   int
+	// GoPrefix is QITS_GO_MODULE_PREFIX, nil when unset: the prefix the sources' go.mod files
+	// carry, on a platform of another domain than theirs (qits-4823). Read it through
+	// GoModulePrefix.
+	GoPrefix  *string
+	HTTPPort  int
+	HTTPSPort int
 
 	// Database & eventstream
 	DatabaseURL            string
@@ -305,10 +310,17 @@ func FromEnv() Config {
 		probeFallback = fmt.Sprintf("%s/%s:%s", strings.TrimRight(runnerRegistry, "/"), strings.Trim(workspaceImage, "/"), wsVersion)
 	}
 
+	var goPrefix *string
+	if v, ok := os.LookupEnv("QITS_GO_MODULE_PREFIX"); ok {
+		v = strings.TrimSpace(v)
+		goPrefix = &v
+	}
+
 	return Config{
 		AppName:                appName,
 		Environment:            env,
 		Domain:                 domain,
+		GoPrefix:               goPrefix,
 		HTTPPort:               envInt("QITS_HTTP_PORT", 8080),
 		HTTPSPort:              envInt("QITS_HTTPS_PORT", 443),
 		DatabaseURL:            strings.TrimSpace(os.Getenv("QITS_RESOURCE_POSTGRESQL_DB_URL")),
@@ -414,6 +426,31 @@ func FromEnv() Config {
 			LoginIssuesInterval:    envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_INTERVAL", 60*time.Second),
 		},
 	}
+}
+
+// goPrefixRule is a prefix QITS_GO_MODULE_PREFIX takes, the rule of qits-artifacts and
+// qits-release: qits.<a domain of two labels or more>, as every source names its modules.
+var goPrefixRule = regexp.MustCompile(`^qits(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?){2,}$`)
+
+// ValidateGoModulePrefix refuses a QITS_GO_MODULE_PREFIX that is no such prefix. Set but blank is
+// refused too: it is a value that went missing.
+func (c Config) ValidateGoModulePrefix() error {
+	if c.GoPrefix != nil && !goPrefixRule.MatchString(*c.GoPrefix) {
+		return fmt.Errorf("QITS_GO_MODULE_PREFIX %q is not a module prefix such as qits.example.org", *c.GoPrefix)
+	}
+	return nil
+}
+
+// GoModulePrefix is the prefix of the platform's own Go modules: QITS_GO_MODULE_PREFIX, else
+// qits.<QITS_DOMAIN>. Empty without either.
+func (c Config) GoModulePrefix() string {
+	if c.GoPrefix != nil {
+		return *c.GoPrefix
+	}
+	if d := strings.TrimSpace(c.Domain); d != "" {
+		return "qits." + d
+	}
+	return ""
 }
 
 // ValidateSlotImages refuses a configured slot image name no release produces (qits-4309):

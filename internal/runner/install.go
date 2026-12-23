@@ -64,6 +64,9 @@ type Addresses struct {
 	// onboardingPublic is qits-onboarding's public one-line script, the base every install line
 	// pipes (qits-4232).
 	onboardingPublic string
+	// goModulePrefix is what the platform's own Go modules start with (qits-4823): no address, so
+	// it need not be the domain's.
+	goModulePrefix string
 }
 
 // NewAddresses constructs Addresses from runtime Config.
@@ -76,6 +79,7 @@ func NewAddresses(cfg config.Config) *Addresses {
 		eventsURL:        serviceBase(cfg.EventsURL, "/events"),
 		projectsURL:      serviceBase(cfg.Targets.ProjectsURL, "/projects"),
 		onboardingPublic: strings.TrimRight(strings.TrimSpace(cfg.Targets.OnboardingPublicBase), "/"),
+		goModulePrefix:   cfg.GoModulePrefix(),
 	}
 	if d != "" {
 		a.serviceBase = "https://system.qits." + d
@@ -136,12 +140,7 @@ func (a *Addresses) MirrorURL() string {
 	}
 	return ""
 }
-func (a *Addresses) GoModulePrefix() string {
-	if a.domain == "" {
-		return ""
-	}
-	return "qits." + a.domain
-}
+func (a *Addresses) GoModulePrefix() string { return a.goModulePrefix }
 func (a *Addresses) RegistryMirrors() map[string]string {
 	m := map[string]string{}
 	mirror := a.MirrorHost()

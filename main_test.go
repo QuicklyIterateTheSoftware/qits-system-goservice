@@ -526,6 +526,9 @@ func TestRunRefusesABadConfiguration(t *testing.T) {
 		{"unreleased runner image", func(t *testing.T, _ *service) {
 			t.Setenv("QITS_SYSTEM_TARGETS_RUNNER_IMAGE", "qits/runner")
 		}, "QITS_SYSTEM_TARGETS_RUNNER_IMAGE"},
+		{"a public Go module prefix", func(t *testing.T, _ *service) {
+			t.Setenv("QITS_GO_MODULE_PREFIX", "github.com")
+		}, "QITS_GO_MODULE_PREFIX"},
 		{"no idp client", func(t *testing.T, _ *service) {
 			t.Setenv("QITS_RESOURCE_IDP_CLIENT_ID", "")
 		}, "no idp client configured"},

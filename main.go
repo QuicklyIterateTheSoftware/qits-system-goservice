@@ -67,6 +67,9 @@ func run(ctx context.Context) error {
 	if err := cfg.ValidateSlotImages(); err != nil {
 		return err
 	}
+	if err := cfg.ValidateGoModulePrefix(); err != nil {
+		return err
+	}
 	pins := runner.NewPins(cfg)
 	if err := pins.Validate(); err != nil {
 		return err
