@@ -42,6 +42,8 @@ type leaseEvent struct {
 type leaseOutbox struct {
 	mu     sync.Mutex
 	events []leaseEvent
+	// onNext runs once, inside the next publish.
+	onNext func()
 }
 
 func (o *leaseOutbox) Publish(_ context.Context, name string, payload any) error {
@@ -50,8 +52,19 @@ func (o *leaseOutbox) Publish(_ context.Context, name string, payload any) error
 	_ = json.Unmarshal(raw, &m)
 	o.mu.Lock()
 	o.events = append(o.events, leaseEvent{name: name, payload: m})
+	fn := o.onNext
+	o.onNext = nil
 	o.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
 	return nil
+}
+
+func (o *leaseOutbox) next(fn func()) {
+	o.mu.Lock()
+	o.onNext = fn
+	o.mu.Unlock()
 }
 
 func (o *leaseOutbox) named(name string) []leaseEvent {

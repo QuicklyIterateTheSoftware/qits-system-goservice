@@ -1132,7 +1132,7 @@ func (s *Service) QuarantineTarget(ctx context.Context, id, reason string) (Targ
 	if strings.TrimSpace(reason) == "" {
 		return TargetView{}, syserr.BadRequest("A quarantine reason is required")
 	}
-	t, began, err := s.quarantineFor(ctx, id, strings.TrimSpace(reason), nil)
+	t, began, err := s.quarantineFor(ctx, id, strings.TrimSpace(reason))
 	if err != nil {
 		return TargetView{}, err
 	}
@@ -1149,43 +1149,48 @@ type unstartedLeaseInfo struct {
 	SettledAt time.Time
 }
 
-func (s *Service) quarantineFor(ctx context.Context, id, reason string, unstarted *unstartedLeaseInfo) (store.Target, bool, error) {
+func (s *Service) quarantineFor(ctx context.Context, id, reason string) (store.Target, bool, error) {
 	var updated store.Target
 	var began bool
 	err := s.withTx(ctx, func(q *store.Queries) error {
-		t, gerr := q.GetTargetForUpdate(ctx, id)
-		if gerr != nil {
-			if errors.Is(gerr, pgx.ErrNoRows) {
-				return syserr.NotFound("No target " + id)
-			}
-			return gerr
-		}
-		now := time.Now().UTC()
-		if unstarted != nil {
-			lid := unstarted.LeaseID
-			t.UnstartedLeaseID = &lid
-			t.UnstartedLeaseGrantedAt = unstarted.GrantedAt
-			st := unstarted.SettledAt
-			t.UnstartedLeaseAt = &st
-		}
-		if t.QuarantinedAt == nil {
-			began = true
-			t.QuarantinedAt = &now
-		}
-		r := reason
-		t.QuarantineReason = &r
-		var uerr error
-		updated, uerr = q.UpdateTargetQuarantine(ctx, store.UpdateTargetQuarantineParams{
-			ID:                      id,
-			QuarantinedAt:           t.QuarantinedAt,
-			QuarantineReason:        t.QuarantineReason,
-			UnstartedLeaseID:        t.UnstartedLeaseID,
-			UnstartedLeaseGrantedAt: t.UnstartedLeaseGrantedAt,
-			UnstartedLeaseAt:        t.UnstartedLeaseAt,
-		})
-		return uerr
+		var err error
+		updated, began, err = quarantineInTx(ctx, q, id, reason, nil)
+		return err
 	})
 	return updated, began, err
+}
+
+func quarantineInTx(ctx context.Context, q *store.Queries, id, reason string, unstarted *unstartedLeaseInfo) (store.Target, bool, error) {
+	t, gerr := q.GetTargetForUpdate(ctx, id)
+	if gerr != nil {
+		if errors.Is(gerr, pgx.ErrNoRows) {
+			return store.Target{}, false, syserr.NotFound("No target " + id)
+		}
+		return store.Target{}, false, gerr
+	}
+	now := time.Now().UTC()
+	if unstarted != nil {
+		lid := unstarted.LeaseID
+		t.UnstartedLeaseID = &lid
+		t.UnstartedLeaseGrantedAt = unstarted.GrantedAt
+		st := unstarted.SettledAt
+		t.UnstartedLeaseAt = &st
+	}
+	began := t.QuarantinedAt == nil
+	if began {
+		t.QuarantinedAt = &now
+	}
+	r := reason
+	t.QuarantineReason = &r
+	updated, uerr := q.UpdateTargetQuarantine(ctx, store.UpdateTargetQuarantineParams{
+		ID:                      id,
+		QuarantinedAt:           t.QuarantinedAt,
+		QuarantineReason:        t.QuarantineReason,
+		UnstartedLeaseID:        t.UnstartedLeaseID,
+		UnstartedLeaseGrantedAt: t.UnstartedLeaseGrantedAt,
+		UnstartedLeaseAt:        t.UnstartedLeaseAt,
+	})
+	return updated, began, uerr
 }
 
 func (s *Service) notifyQuarantined(ctx context.Context, t store.Target) {
