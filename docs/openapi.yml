@@ -1564,7 +1564,7 @@ components:
           type: string
           description: "The manual fallback, run on the target's node: the sign-in\
             \ doors need no shell. Null until a loginState arrived on the current\
-            \ connection"
+            \ connection, and while there is no workspace image yet"
         kimiLoginCommand:
           type: string
         connected:
@@ -6239,7 +6239,8 @@ paths:
           description: No such target
         "409":
           description: "TARGET_UNAVAILABLE: the target is not connected; SIGN_IN_RUNNING:\
-            \ a sign-in for that harness has not settled, and the message names it"
+            \ a sign-in for that harness has not settled, and the message names it; NO_WORKSPACE_IMAGE:\
+            \ no workspace image was released yet, and a sign-in runs in it"
         "401":
           description: Not Authorized
         "403":

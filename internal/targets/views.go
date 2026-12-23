@@ -679,11 +679,12 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 	var claudeCmd, kimiCmd *string
 	if t.LoginCheckedAt != nil && connState != runner.ConnDisconnected && s.registry.LoginSeen(t.ID) {
 		vol := strOrEmpty(t.CredentialVolume)
-		img := s.probeImage()
-		c := runner.LoginCommand(vol, img, "claude")
-		k := runner.LoginCommand(vol, img, "kimi")
-		claudeCmd = &c
-		kimiCmd = &k
+		if img := s.probeImage(); img != "" {
+			c := runner.LoginCommand(vol, img, "claude")
+			k := runner.LoginCommand(vol, img, "kimi")
+			claudeCmd = &c
+			kimiCmd = &k
+		}
 	}
 
 	var unstarted *TargetUnstartedLeaseView

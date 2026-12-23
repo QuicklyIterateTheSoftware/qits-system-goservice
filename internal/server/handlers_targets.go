@@ -377,6 +377,10 @@ func (s *Server) handleStartSignIn(w http.ResponseWriter, r *http.Request) {
 		syserr.WriteError(w, err)
 		return
 	}
+	if err := s.deps.Targets.RequireWorkspaceImage(); err != nil {
+		syserr.WriteError(w, err)
+		return
+	}
 	v, err := s.deps.Targets.SignInManager().Start(r.PathValue("id"), h)
 	if err != nil {
 		syserr.WriteError(w, err)

@@ -146,8 +146,8 @@ func TestLeaseAMovedProbeImageReSendsTheAck(t *testing.T) {
 	lab := r.target("lab", 0)
 	s := r.connect(lab)
 	first := s.last(protocol.TypeAck)["probeImage"]
-	if first != r.cfg.Targets.ProbeImageFallback {
-		t.Fatalf("the first probe image = %v, want the fallback", first)
+	if first != nil {
+		t.Fatalf("the first probe image = %v, want none before a workspace image is known", first)
 	}
 	if n := r.svc.RefreshProbeImages(r.ctx); n != 0 {
 		t.Fatalf("an unmoved probe image re-sent %d Acks", n)

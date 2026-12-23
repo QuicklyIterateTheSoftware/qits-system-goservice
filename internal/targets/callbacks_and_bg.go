@@ -153,6 +153,8 @@ func (s *Service) sendAckTo(ctx context.Context, t store.Target, sess *runner.Se
 	probe := s.probeImage()
 	if probe != "" {
 		ext["probeImage"] = probe
+	} else {
+		s.log.Info("no workspace image yet: the runner does not probe its logins", "targetId", t.ID)
 	}
 	if t.MaxReleaseMemory != nil && *t.MaxReleaseMemory > 0 {
 		ext["builderMemory"] = int(*t.MaxReleaseMemory)

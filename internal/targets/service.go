@@ -1616,7 +1616,8 @@ func (s *Service) capacityBeforeReleaseOf(t store.Target, globalReserve int64) *
 // the image of the most recently requested live WORKSPACE (then DESK) lease, so one long-running
 // workspace on a superseded image pinned the probe for the whole estate, long after that image
 // had left the registry. The newest lease image is now only the fallback for an estate with no
-// warm image yet, and the configured fallback after that.
+// warm image yet, and the configured fallback after that. "" is no workspace image yet, as on a
+// fresh platform before its first qits/workspace release (qits-4813).
 func (s *Service) probeImage() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -1629,6 +1630,16 @@ func (s *Service) probeImage() string {
 		}
 	}
 	return s.cfg.Targets.ProbeImageFallback
+}
+
+// RequireWorkspaceImage refuses a sign-in while there is no workspace image to run it in, which
+// the runner would only answer with "the host named no probe image" (qits-4813).
+func (s *Service) RequireWorkspaceImage() error {
+	if s.probeImage() == "" {
+		return syserr.Conflict(syserr.NoWorkspaceImage,
+			"There is no workspace image yet: a sign-in runs in it, so start again once "+config.WorkspaceImagePackage+" has been released")
+	}
+	return nil
 }
 
 // IsTargetName says whether a target may have this name.

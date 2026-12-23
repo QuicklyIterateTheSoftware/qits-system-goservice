@@ -439,8 +439,8 @@ type Env struct {
 }
 
 // Start boots a migrated DB, fake IDP, fake Docker, runner managers, target service,
-// and the full HTTP + WebSocket server wrapped with auth.Normalizer.
-func Start(t *testing.T) *Env {
+// and the full HTTP + WebSocket server wrapped with auth.Normalizer. mods change its configuration.
+func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	t.Helper()
 	pool := OpenDB(t)
 	idp := NewIdp(t)
@@ -468,6 +468,7 @@ func Start(t *testing.T) *Env {
 		"registry.qits.wohlben.eu/qits/project-agent",
 		"registry.qits.wohlben.eu/qits/build-images",
 	}
+	cfg.Targets.ProbeImageFallback = "registry.qits.wohlben.eu/qits/workspace:2026.1"
 	cfg.Targets.DockerTimeout = 3 * time.Second
 	cfg.Targets.ExecTimeout = 3 * time.Second
 	cfg.Targets.SignInTimeout = 5 * time.Second
@@ -476,6 +477,9 @@ func Start(t *testing.T) *Env {
 	cfg.Targets.NodeMemoryReserve = "2g"
 	cfg.Targets.OnboardingURL = onb.URL + "/onboarding"
 	cfg.Targets.OnboardingPublicBase = "https://public.qits.wohlben.eu/onboarding"
+	for _, mod := range mods {
+		mod(&cfg)
+	}
 
 	cli := dockercli.New(cfg.DockerBinary, cfg.DockerTimeout, log)
 	reader := reads.New(cli, 5000, 1048576)

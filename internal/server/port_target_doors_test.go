@@ -1,12 +1,14 @@
 package server_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 )
 
@@ -88,6 +90,23 @@ func TestPortTargetDeclareReadAndRoles(t *testing.T) {
 			t.Errorf("agent install.sh = %d, want 403", st)
 		}
 	})
+}
+
+// qits-4813: before the first workspace image a sign-in is refused in plain words, and no runner is
+// asked; after the first release it starts.
+func TestPortTargetSignInWaitsForAWorkspaceImage(t *testing.T) {
+	s := connectedLab(t, func(c *config.Config) { c.Targets.ProbeImageFallback = "" })
+	api := "/system/api/targets/" + s.lab + "/sign-ins"
+	status, obj, _ := s.call(s.alice, "POST", api, `{"harness":"claude"}`)
+	s.expect(status, 409, obj)
+	if obj["code"] != "NO_WORKSPACE_IMAGE" || !strings.Contains(fmt.Sprint(obj["message"]), "no workspace image yet") {
+		t.Errorf("refusal = %v", obj)
+	}
+	if err := s.env.Targets.OnSoftwareRelease(context.Background(), "qits/workspace", "2026.1223.2456", nil); err != nil {
+		t.Fatalf("software release: %v", err)
+	}
+	status, obj, _ = s.call(s.alice, "POST", api, `{"harness":"claude"}`)
+	s.expect(status, 202, obj)
 }
 
 func TestPortTargetPatchDoor(t *testing.T) {
@@ -399,6 +418,24 @@ func TestPortTargetSignInDoors(t *testing.T) {
 				t.Errorf("%s %s = %d, want 404", c.method, c.path, st)
 			}
 		}
+	})
+
+	t.Run("a sign-in the runner reports expired says so and frees the target at once", func(t *testing.T) {
+		s.env.SignIns.ResetInMemory()
+		status, started, _ := s.call(s.alice, "POST", api, `{"harness":"claude"}`)
+		s.expect(status, 202, started)
+		id := pstr(started, "signInId")
+		progress(id, "claude", "EXPIRED", map[string]any{"detail": "nobody finished the sign-in in time"})
+		checks(t, awaitState(id, "EXPIRED"), map[string]any{"detail": "nobody finished the sign-in in time"})
+		if st, obj, _ := s.call(s.alice, "POST", api+"/"+id+"/code", `{"code":"late"}`); st != 409 {
+			t.Errorf("a code for an expired sign-in = %d %v, want 409", st, obj)
+		}
+		status, next, _ := s.call(s.alice, "POST", api, `{"harness":"claude"}`)
+		s.expect(status, 202, next)
+		// A late cancel leaves the old one expired.
+		status, obj, _ := s.call(s.alice, "DELETE", api+"/"+id, "")
+		s.expect(status, 202, obj)
+		checks(t, obj, map[string]any{"state": "EXPIRED"})
 	})
 
 	t.Run("a runner that disconnects fails its sign-in", func(t *testing.T) {

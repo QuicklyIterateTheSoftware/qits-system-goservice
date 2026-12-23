@@ -20,10 +20,6 @@ var (
 	PinnedMirrorNodeImageVersion = mustPin("MIRROR_NODE")
 )
 
-// PinnedWorkspaceImageVersion is the workspace image tag of the login probe's last-resort image
-// (ProbeImageFallback), used only while no lease and no warm image names a newer one.
-const PinnedWorkspaceImageVersion = "2026.1216.171628"
-
 // The slot image packages a repository releases (qits-4309). Every slot image name this service
 // is configured with must be one of them, or sit under one of the released directories; a name
 // no release produces is refused at startup (ValidateSlotImages) instead of quietly pinning,
@@ -201,7 +197,10 @@ type TargetsConfig struct {
 	WorkspaceImage          string
 	WorkspaceImageVersion   string
 	WarmImagePackages       map[string][]string // packageName -> the slot types it warms
-	ProbeImageFallback      string
+	// ProbeImageFallback is the login probe's image while no warm image and no lease names one:
+	// only a configured version, never a default. A fresh platform has released no qits/workspace,
+	// so any version written here would name an image it does not have (qits-4813).
+	ProbeImageFallback string
 
 	// External peers for targets
 	ProjectsURL string
@@ -210,8 +209,8 @@ type TargetsConfig struct {
 	// https://onboarding.qits.<domain>/onboarding): every install line mints a TARGET token there
 	// (qits-4232). OnboardingPublicBase is the public one-line script the line pipes
 	// (QITS_ONBOARDING_PUBLIC_BASE, default https://public.qits.<domain>/onboarding).
-	OnboardingURL          string
-	OnboardingPublicBase   string
+	OnboardingURL        string
+	OnboardingPublicBase string
 	// ArtifactsURL is qits-artifacts' private base (QITS_ARTIFACTS_URL, default
 	// https://registry.qits.<domain>/artifacts): a target's runner image is pinned only to a tag
 	// it holds (qits-4786).
@@ -295,12 +294,12 @@ func FromEnv() Config {
 	}
 
 	runnerPin := envOr("QITS_SYSTEM_TARGETS_RUNNER_PIN", PinnedSystemRunnerVersion)
-	wsVersion := envOr("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE_VERSION", PinnedWorkspaceImageVersion)
+	wsVersion := envOr("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE_VERSION", "")
 	mirrorVer := envOr("QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE_VERSION", PinnedMirrorNodeImageVersion)
 
 	workspaceImage := envOr("QITS_SYSTEM_TARGETS_WORKSPACE_IMAGE", WorkspaceImagePackage)
 	probeFallback := ""
-	if runnerRegistry != "" {
+	if runnerRegistry != "" && wsVersion != "" {
 		probeFallback = fmt.Sprintf("%s/%s:%s", strings.TrimRight(runnerRegistry, "/"), strings.Trim(workspaceImage, "/"), wsVersion)
 	}
 

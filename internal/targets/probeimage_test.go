@@ -2,6 +2,8 @@ package targets_test
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -9,6 +11,7 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/ids"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
+	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
 // qits-4307: the login-probe image travelled only in the Ack of a runner's startup handshake, so
@@ -232,5 +235,38 @@ func TestASessionNotYetAckedIsNotSentTheProbeImage(t *testing.T) {
 	}
 	if got := sender.acks(); len(got) != 0 {
 		t.Fatalf("an unacked session was sent Acks %v", got)
+	}
+}
+
+// qits-4813: a platform no workspace image was released on yet names none, neither in the Ack nor
+// to a person who starts a sign-in; its first release reaches the connected runner at once.
+func TestWithoutAWorkspaceImageNoneIsNamedUntilTheFirstRelease(t *testing.T) {
+	ctx := context.Background()
+	svc, q := newWarmService(t)
+	reg := svc.Registry()
+	connect := func(tid, client string, s *recordingSender) {
+		reg.Register(tid, client, s)
+		reg.MarkGreeted(ctx, s.id, "2026.1220.172648", nil, "")
+	}
+	tid, sender := probeTarget(t, ctx, q, connect)
+	svc.SendAck(ctx, tid)
+	svc.EstateTick(ctx)
+	if got := sender.acks(); len(got) != 1 || got[0] != "" {
+		t.Fatalf("Acks without a workspace image = %q, want one naming none", got)
+	}
+	err := svc.RequireWorkspaceImage()
+	var se *syserr.Error
+	if !errors.As(err, &se) || se.Status != 409 || se.Code != syserr.NoWorkspaceImage || !strings.Contains(se.Message, "no workspace image yet") {
+		t.Fatalf("a sign-in without a workspace image = %v, want 409 %s", err, syserr.NoWorkspaceImage)
+	}
+
+	if err := svc.OnSoftwareRelease(ctx, "qits/workspace", "2026.1220.194722", nil); err != nil {
+		t.Fatalf("software release: %v", err)
+	}
+	if got := sender.acks(); len(got) != 2 || got[1] != probeNew {
+		t.Fatalf("Acks after the first release = %q, want a second naming %s", got, probeNew)
+	}
+	if err := svc.RequireWorkspaceImage(); err != nil {
+		t.Fatalf("a sign-in after the first release: %v", err)
 	}
 }

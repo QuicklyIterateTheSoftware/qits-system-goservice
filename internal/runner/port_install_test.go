@@ -218,7 +218,7 @@ func TestLoginCommand(t *testing.T) {
 		{"vol", "img", "claude", "docker run --rm -it -v vol:/home/developer/.claude img claude"},
 		{"vol", "img", "", "docker run --rm -it -v vol:/home/developer/.claude img claude"},
 		{"vol", "img", " KIMI ", "docker run --rm -it -v vol:/home/developer/.claude -v vol-kimi:/home/developer/.kimi img kimi login"},
-		{" ", "", "claude", "docker run --rm -it -v qits-system-runner-credentials:/home/developer/.claude qits/qits-workspace:latest claude"},
+		{" ", "img", "claude", "docker run --rm -it -v qits-system-runner-credentials:/home/developer/.claude img claude"},
 	} {
 		if got := LoginCommand(c.volume, c.image, c.harness); got != c.want {
 			t.Errorf("LoginCommand(%q,%q,%q) = %s", c.volume, c.image, c.harness, got)
