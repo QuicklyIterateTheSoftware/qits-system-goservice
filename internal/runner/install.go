@@ -28,8 +28,9 @@ const (
 		"    set -- \"$@\" --device /dev/kmsg:/dev/kmsg:r --cap-add SYSLOG\n" +
 		"  fi\n" +
 		"  set -- \"$@\" \\\n"
-	// kvmBlock is InstallScript.KVM_BLOCK of qits-runner-javalib (qits-2397), byte for byte: this
-	// service only ever serves the system runner's script, the one kind that uses kvm.
+	// kvmBlock is, byte for byte, the KVM_BLOCK of the Java runner toolkit's InstallScript
+	// (qits-runner-javalib, qits-2397), which this script was ported from: this service only ever
+	// serves the system runner's script, the one kind that uses kvm.
 	kvmBlock = "\n" +
 		"  # This kind hands /dev/kvm on to its leases, where the node has one: docker run --device\n" +
 		"  # fails outright on a host without it, and a runner start must not.\n" +
@@ -248,7 +249,9 @@ func (p *Pins) ForTarget(override *string) Pin {
 // from protocol.ImageRepository (the Java runner's) for the Go runner's staged rollout:
 // qits-maintenance bumps the service pin to the newest version of the image it names, so a Go build
 // published under the Java name would roll every target to Go at once. Published under its own name
-// it reaches only the targets pinned to it, until the service pin names it (qits-4816).
+// it reaches only the targets pinned to it, until the service pin names it (qits-4816). The service
+// pin has named it since qits-4818; the Java runner is being archived as of 2026-12-24 and its
+// repository stays accepted only until qits-4294 removes it.
 const GoImageRepository = "qits/qits-system-runner-go"
 
 // runnerRepositories are the repositories, without registry, a target's runner image may be a tag of.
@@ -329,7 +332,8 @@ func (p *Pins) Coordinates(ref string) (repository, tag string, err error) {
 	return repository, tag, nil
 }
 
-// InstallScript renders install.sh and per-target install lines matching InstallScript.java.
+// InstallScript renders install.sh and per-target install lines, as the Java runner toolkit's
+// InstallScript.java did, which they were ported from.
 type InstallScript struct {
 	addresses *Addresses
 	pins      *Pins

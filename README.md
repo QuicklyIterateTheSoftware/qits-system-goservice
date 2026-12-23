@@ -174,10 +174,10 @@ with nothing to warn beforehand and no history to read afterwards. Now:
 
 The runner image is pinned for the whole service by `SYSTEM_RUNNER` in `internal/config/Dockerfile.pins`
 (which qits-maintenance bumps). That line decides the image and its version together (qits-4816):
-`qits/qits-system-runner` is the Java runner, `qits/qits-system-runner-go` the Go one, and moving the
-default from one to the other is a change of that line alone. Since 2026-12-23 (qits-4818) the
-line names the Go runner, so every target without its own image runs it; setting the line back to
-`qits/qits-system-runner:<tag>` returns them to Java. Two variables override it, each its own
+`qits/qits-system-runner-go` is the Go runner, and since 2026-12-23 (qits-4818) the line names it,
+so every target without its own image runs it. `qits/qits-system-runner` was the Java runner, which
+is being archived as of 2026-12-24 and gets no new tags; the service still accepts its name until
+qits-4294 removes it. Two variables override it, each its own
 half: `QITS_SYSTEM_TARGETS_RUNNER_PIN` the version, `QITS_SYSTEM_TARGETS_RUNNER_IMAGE` the name
 (without a registry host). The service refuses to start with a name no runner is released under, and
 with the other runner's name but no version for it. A version alone is taken for the image the line
@@ -186,11 +186,10 @@ names and is not checked, so remove or set it anew when the line moves to the ot
 A target may carry its own runner image instead, so a runner build can be trialled on one target
 while the others stay on the service pin:
 
-- `PUT /system/api/targets/{id}/runner-image` `{"runnerImage": "registry.qits.<domain>/qits/qits-system-runner:<tag>"}`
+- `PUT /system/api/targets/{id}/runner-image` `{"runnerImage": "registry.qits.<domain>/qits/qits-system-runner-go:<tag>"}`
   sets it; `DELETE` on the same path clears it, and the target follows the service pin again. Only
-  a tag of the Java runner's repository (`qits/qits-system-runner`) or the Go runner's
-  (`qits/qits-system-runner-go`, published apart so that a pin of the Java runner is not bumped onto
-  it) on the service pin's registry is taken (no digest, other registry or repository): anything else answers
+  a tag of the Go runner's repository (`qits/qits-system-runner-go`) or, until qits-4294 removes
+  it, the archived Java runner's (`qits/qits-system-runner`) on the service pin's registry is taken (no digest, other registry or repository): anything else answers
   400. `install.sh` for such a target installs its full image. Roles: `qits:admin`, `qits:admin-agent`, `qits:desk-admin`. Each
   set and clear is a target audit row (`RUNNER_IMAGE_SET`, `RUNNER_IMAGE_CLEAR`) with who.
 - The target's **effective pin** is its own image when set, else the service pin. It is what the

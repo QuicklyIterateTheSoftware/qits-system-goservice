@@ -18,7 +18,7 @@ import (
 )
 
 // GoldenFrames is every frame the target runners' codecs are tested against, by name (qits-4807):
-// what the Java runner's codec writes, and the Go runner's writes byte for byte.
+// qits-system-golib's golden frames, which the Go runner's codec writes byte for byte.
 func GoldenFrames(t testing.TB) map[string]map[string]any {
 	t.Helper()
 	out := map[string]map[string]any{}

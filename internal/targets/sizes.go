@@ -409,8 +409,8 @@ func parseInt32(v int) *int32 {
 	return &x
 }
 
-// hasSecretEnvKey reports whether any env key names a secret, matching
-// qits-system-runner-daemon's SecretKeys.isSecret().
+// hasSecretEnvKey reports whether any env key names a secret, as the Java
+// runner's SecretKeys.isSecret() did.
 func hasSecretEnvKey(env map[string]string) bool {
 	for k := range env {
 		if isSecretEnvKey(k) {
