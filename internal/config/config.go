@@ -227,6 +227,9 @@ type TargetsConfig struct {
 	LoginIssuesRecheck     time.Duration
 	LoginIssuesProjectSlug string
 	LoginIssuesInterval    time.Duration
+	// LoginIssuesExpiryWarning is how long before the shared claude login's refreshExpiresAt its
+	// issue is filed (qits-4997); 0 files none before the login fails.
+	LoginIssuesExpiryWarning time.Duration
 }
 
 // FromEnv constructs Config from environment variables with platform defaults.
@@ -413,17 +416,18 @@ func FromEnv() Config {
 			WarmImagePackages: map[string][]string{
 				WorkspaceImagePackage: {"WORKSPACE", "DESK"},
 			},
-			ProbeImageFallback:     probeFallback,
-			ProjectsURL:            projectsURL,
-			EgressURL:              egressURL,
-			OnboardingURL:          onboardingURL,
-			OnboardingPublicBase:   onboardingPublicBase,
-			ArtifactsURL:           artifactsURL,
-			LoginIssuesEnabled:     envBool("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_ENABLED", true),
-			LoginIssuesConfirm:     envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_CONFIRM", 5*time.Minute),
-			LoginIssuesRecheck:     envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_RECHECK", 15*time.Minute),
-			LoginIssuesProjectSlug: envOr("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_PROJECT", "qits"),
-			LoginIssuesInterval:    envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_INTERVAL", 60*time.Second),
+			ProbeImageFallback:       probeFallback,
+			ProjectsURL:              projectsURL,
+			EgressURL:                egressURL,
+			OnboardingURL:            onboardingURL,
+			OnboardingPublicBase:     onboardingPublicBase,
+			ArtifactsURL:             artifactsURL,
+			LoginIssuesEnabled:       envBool("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_ENABLED", true),
+			LoginIssuesConfirm:       envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_CONFIRM", 5*time.Minute),
+			LoginIssuesRecheck:       envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_RECHECK", 15*time.Minute),
+			LoginIssuesProjectSlug:   envOr("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_PROJECT", "qits"),
+			LoginIssuesInterval:      envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_INTERVAL", 60*time.Second),
+			LoginIssuesExpiryWarning: envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_EXPIRY_WARNING", 72*time.Hour),
 		},
 	}
 }

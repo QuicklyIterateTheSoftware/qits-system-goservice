@@ -313,7 +313,7 @@ func TestLoginIssueSightingPersistsAcrossRestart(t *testing.T) {
 
 	// Pass 1 (before restart): records first sighting in PostgreSQL, does NOT file yet.
 	li1 := targets.NewLoginIssues(q, tCfg, pClient, nil, slog.Default())
-	if err := li1.Sweep(ctx, t0, connected); err != nil {
+	if err := li1.Sweep(ctx, t0, connected, func(string) bool { return false }); err != nil {
 		t.Fatalf("sweep 1: %v", err)
 	}
 	sightings, err := q.ListLoginIssueSightings(ctx)
@@ -341,7 +341,7 @@ func TestLoginIssueSightingPersistsAcrossRestart(t *testing.T) {
 	}
 
 	li2 := targets.NewLoginIssues(q, tCfg, pClient, nil, slog.Default())
-	if err := li2.Sweep(ctx, t1, connected); err != nil {
+	if err := li2.Sweep(ctx, t1, connected, func(string) bool { return false }); err != nil {
 		t.Fatalf("sweep 2 after restart: %v", err)
 	}
 	mu.Lock()
@@ -377,7 +377,7 @@ func TestLoginIssueSightingPersistsAcrossRestart(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("update login PRESENT: %v", err)
 	}
-	if err := li2.Sweep(ctx, t2, connected); err != nil {
+	if err := li2.Sweep(ctx, t2, connected, func(string) bool { return false }); err != nil {
 		t.Fatalf("sweep 3 recover: %v", err)
 	}
 	mu.Lock()

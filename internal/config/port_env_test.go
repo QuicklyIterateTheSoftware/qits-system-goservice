@@ -163,3 +163,13 @@ func TestSignInTimeoutOutlastsTheRunners(t *testing.T) {
 		t.Errorf("sign-in timeout = %s, want a little more than the runners' %s", got, runnerDeadline)
 	}
 }
+
+// qits-4997: the shared login's early warning is three days unless set, and 0 turns it off.
+func TestLoginIssuesExpiryWarning(t *testing.T) {
+	for val, want := range map[string]time.Duration{"": 72 * time.Hour, "72h": 72 * time.Hour, "P5D": 5 * 24 * time.Hour, "0": 0, "0s": 0} {
+		t.Setenv("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_EXPIRY_WARNING", val)
+		if got := FromEnv().Targets.LoginIssuesExpiryWarning; got != want {
+			t.Errorf("%q reads %s, want %s", val, got, want)
+		}
+	}
+}

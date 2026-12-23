@@ -266,7 +266,7 @@ func run(ctx context.Context) error {
 	startTicker(cfg.Targets.CommissionInterval, func(c context.Context) { targetSvc.CommissionReconcileTick(c) })
 	startTicker(cfg.Targets.ReleasePreparerInterval, func(c context.Context) { targetSvc.ReconcileReleasePreparers(c) })
 	startTicker(cfg.Targets.LoginIssuesInterval, func(c context.Context) {
-		_ = loginIssues.Sweep(c, time.Now().UTC(), registry.Connected)
+		_ = loginIssues.Sweep(c, time.Now().UTC(), registry.Connected, registry.RenewsSignIn)
 	})
 	startTicker(15*time.Second, func(_ context.Context) { termSessions.Reap(time.Now().UTC()) })
 

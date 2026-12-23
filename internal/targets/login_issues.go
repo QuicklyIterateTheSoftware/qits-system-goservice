@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
@@ -50,8 +52,9 @@ func NewLoginIssues(q *store.Queries, cfg config.TargetsConfig, desk IssueDesk, 
 }
 
 // Sweep checks all targets (and shared egress Claude login) and opens/resolves
-// issues accordingly. Safe to call repeatedly and across process restarts.
-func (li *LoginIssues) Sweep(ctx context.Context, now time.Time, connected func(targetID string) bool) error {
+// issues accordingly. Safe to call repeatedly and across process restarts. connected says whether a
+// target's runner serves, renewsSignIn whether that runner can renew a present login.
+func (li *LoginIssues) Sweep(ctx context.Context, now time.Time, connected, renewsSignIn func(targetID string) bool) error {
 	if !li.cfg.LoginIssuesEnabled || li.desk == nil {
 		return nil
 	}
@@ -74,27 +77,24 @@ func (li *LoginIssues) Sweep(ctx context.Context, now time.Time, connected func(
 		sightingByKey[s.Subject+"\x00"+s.Harness] = s
 	}
 
+	targets, err := li.q.ListTargets(ctx)
+	if err != nil {
+		return err
+	}
+
 	// 1. Check egress shared Claude login if configured.
 	if li.egress != nil {
 		if st, err := li.egress.ClaudeCredential(ctx); err == nil && st != nil {
-			egressSubject := "egress:claude"
-			if !st.Held || !st.Usable || (st.LastRefreshError != nil && *st.LastRefreshError != "") {
-				detail := "shared egress claude credential is missing or unusable"
-				if st.LastRefreshError != nil && *st.LastRefreshError != "" {
-					detail = "shared egress claude credential refresh failed: " + *st.LastRefreshError
-				}
-				li.observeUnhealthy(ctx, now, egressSubject, "claude", nil, "qits-egress", detail, openByKey, sightingByKey)
+			if title, reason, needed := li.sharedLoginNeedsSignIn(st, now); needed {
+				detail := sharedLoginIssueText(renewalTarget(targets, connected, renewsSignIn), reason)
+				li.observeUnhealthy(ctx, now, sharedLoginSubject, "claude", nil, "qits-egress", title, detail, openByKey, sightingByKey)
 			} else {
-				li.observeHealthy(ctx, now, egressSubject, "claude", "shared egress claude credential is healthy again", openByKey)
+				li.observeHealthy(ctx, now, sharedLoginSubject, "claude", "shared egress claude credential is healthy again", openByKey)
 			}
 		}
 	}
 
 	// 2. Check every registered target's harness login state.
-	targets, err := li.q.ListTargets(ctx)
-	if err != nil {
-		return err
-	}
 	for _, t := range targets {
 		if t.RegisteredAt == nil || !connected(t.ID) {
 			continue
@@ -106,6 +106,69 @@ func (li *LoginIssues) Sweep(ctx context.Context, now time.Time, connected func(
 		li.checkHarness(ctx, now, t, "kimi", strOrEmpty(t.LoginKimi), openByKey, sightingByKey)
 	}
 	return nil
+}
+
+// sharedLoginSubject names the one shared claude login, whether it failed or only expires soon: one
+// issue is open for it at a time.
+const sharedLoginSubject = "egress:claude"
+
+// sharedLoginNeedsSignIn says whether the shared claude login needs a sign-in, because it failed or
+// because it expires within the warning time (qits-4997), and the title and reason of its issue.
+func (li *LoginIssues) sharedLoginNeedsSignIn(st *peers.EgressClaudeState, now time.Time) (title, reason string, needed bool) {
+	const failed = "qits-egress: claude login unavailable"
+	if st.LastRefreshError != nil && *st.LastRefreshError != "" {
+		return failed, "The shared claude login's refresh failed: " + *st.LastRefreshError, true
+	}
+	if !st.Held || !st.Usable {
+		return failed, "The shared claude login in qits-egress is missing or unusable.", true
+	}
+	warning := li.cfg.LoginIssuesExpiryWarning
+	if warning <= 0 || st.RefreshExpiresAt == nil || st.RefreshExpiresAt.Sub(now) > warning {
+		return "", "", false
+	}
+	at := st.RefreshExpiresAt.UTC()
+	return "Shared claude login expires on " + at.Format(time.DateOnly),
+		"The shared claude login in qits-egress expires on " + at.Format(time.DateTime) + " UTC. Agents stop then.", true
+}
+
+// renewalTarget is the name of the target to renew the shared login on: a registered, connected one
+// that runs agents, before others one whose runner can renew, then the first by name. "" is none.
+func renewalTarget(byName []store.Target, connected, renewsSignIn func(targetID string) bool) string {
+	first := ""
+	for _, t := range byName {
+		if t.RegisteredAt == nil || !connected(t.ID) || !targetNeedsLogin(t) {
+			continue
+		}
+		if renewsSignIn(t.ID) {
+			return t.Name
+		}
+		if first == "" {
+			first = t.Name
+		}
+	}
+	return first
+}
+
+// sharedLoginIssueText is the command first, then the reason, which alone is cut to fit.
+func sharedLoginIssueText(target, reason string) string {
+	command := "Run `qits targets sign-in --target " + target + " --harness claude --renew`. "
+	if target == "" {
+		command = "First connect a target that runs agents: none is connected. Then `qits targets sign-in --harness claude` lists them; " +
+			"sign in on one with --target and --renew. "
+	}
+	return command + cut(strings.Join(strings.Fields(reason), " "), issueDescriptionLimit-utf8.RuneCountInString(command))
+}
+
+// issueDescriptionLimit is the most characters qits-projects takes as an issue's description. It
+// refuses a longer one, and the issue would never be filed.
+const issueDescriptionLimit = 280
+
+// cut shortens s to at most limit characters, the last an ellipsis when something is missing.
+func cut(s string, limit int) string {
+	if utf8.RuneCountInString(s) <= limit {
+		return s
+	}
+	return string([]rune(s)[:limit-1]) + "…"
 }
 
 func targetNeedsLogin(t store.Target) bool {
@@ -128,11 +191,12 @@ func (li *LoginIssues) checkHarness(ctx context.Context, now time.Time, t store.
 		tid := t.ID
 		detail := fmt.Sprintf("%s login is ABSENT on target %s; run `qits targets sign-in --target %s --harness %s`",
 			harness, t.Name, t.Name, harness)
-		li.observeUnhealthy(ctx, now, subject, harness, &tid, t.Name, detail, openByKey, sightingByKey)
+		title := fmt.Sprintf("Target %s: %s login absent", t.Name, harness)
+		li.observeUnhealthy(ctx, now, subject, harness, &tid, t.Name, title, detail, openByKey, sightingByKey)
 	}
 }
 
-func (li *LoginIssues) observeUnhealthy(ctx context.Context, now time.Time, subject, harness string, targetID *string, targetName, detail string, openByKey map[string]store.LoginIssue, sightingByKey map[string]store.LoginIssueSighting) {
+func (li *LoginIssues) observeUnhealthy(ctx context.Context, now time.Time, subject, harness string, targetID *string, targetName, title, detail string, openByKey map[string]store.LoginIssue, sightingByKey map[string]store.LoginIssueSighting) {
 	key := subject + "\x00" + harness
 	if _, alreadyOpen := openByKey[key]; alreadyOpen {
 		return
@@ -163,11 +227,7 @@ func (li *LoginIssues) observeUnhealthy(ctx context.Context, now time.Time, subj
 		return
 	}
 
-	title := fmt.Sprintf("Target %s: %s login absent", targetName, harness)
-	if targetID == nil {
-		title = fmt.Sprintf("%s: %s login unavailable", targetName, harness)
-	}
-	qualifiedID, err := li.desk.OpenIssue(ctx, li.cfg.LoginIssuesProjectSlug, title, detail)
+	qualifiedID, err := li.desk.OpenIssue(ctx, li.cfg.LoginIssuesProjectSlug, title, cut(detail, issueDescriptionLimit))
 	if err != nil {
 		li.log.Warn("failed to open login issue", "subject", subject, "harness", harness, "error", err)
 		return

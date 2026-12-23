@@ -545,6 +545,9 @@ type EgressClaudeState struct {
 	Held             bool
 	Usable           bool
 	LastRefreshError *string
+	// RefreshExpiresAt is when the login itself ends and only a new sign-in helps; nil when
+	// qits-egress names no date (qits-4997).
+	RefreshExpiresAt *time.Time
 }
 
 type EgressClient struct {
@@ -613,10 +616,20 @@ func (e *EgressClient) ClaudeCredential(ctx context.Context) (*EgressClaudeState
 	if s, ok := doc["lastRefreshError"].(string); ok && strings.TrimSpace(s) != "" {
 		refreshErr = &s
 	}
+	var refreshExpiresAt *time.Time
+	if s, ok := doc["refreshExpiresAt"].(string); ok && s != "" {
+		if t, err := time.Parse(time.RFC3339, s); err == nil {
+			t = t.UTC()
+			refreshExpiresAt = &t
+		} else {
+			e.log.Warn("qits-egress names a refreshExpiresAt that is no date", "value", s)
+		}
+	}
 	return &EgressClaudeState{
 		Held:             held,
 		Usable:           usable,
 		LastRefreshError: refreshErr,
+		RefreshExpiresAt: refreshExpiresAt,
 	}, nil
 }
 
