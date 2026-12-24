@@ -9,4 +9,4 @@
 # qits/qits-mirror-node is the Java mirror, qits/qits-mirror-node-go the Go one. A target with an
 # image of its own (`qits targets mirror-image set`) does not follow this line.
 ARG SYSTEM_RUNNER=registry.qits.${QITS_DOMAIN}/qits/qits-system-runner-go:2026.1224.231716
-ARG MIRROR_NODE=registry.qits.${QITS_DOMAIN}/qits/qits-mirror-node:2026.1224.184440
+ARG MIRROR_NODE=registry.qits.${QITS_DOMAIN}/qits/qits-mirror-node:2026.1224.233717
