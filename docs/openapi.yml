@@ -2968,7 +2968,7 @@ paths:
           id: { position: 1, label: lease id }
         output:
           columns: [id, slotType, ownerApp, ownerRef, state, detail, resolvers, resolversStale,
-            targetId, projectId, workKey, releaseMemory, priority, exitCode, oomKills,
+            targetName, projectSlug, workKey, releaseMemory, priority, exitCode, oomKills,
             oomScope, oomKilled, memoryPeakBytes, requestedAt, grantedAt, startedAt,
             endedAt]
       parameters:
@@ -3045,7 +3045,7 @@ paths:
           reason: {}
         output:
           columns: [id, slotType, ownerApp, ownerRef, state, detail, resolvers, resolversStale,
-            targetId, projectId, workKey, releaseMemory, priority, exitCode, oomKills,
+            targetName, projectSlug, workKey, releaseMemory, priority, exitCode, oomKills,
             oomScope, oomKilled, memoryPeakBytes, requestedAt, grantedAt, startedAt,
             endedAt]
       parameters:
@@ -8827,7 +8827,7 @@ paths:
           ownerApp: { position: 1, label: ownerApp }
           workKey: { position: 2, label: workKey }
         output:
-          columns: [volumeName, ownerApp, workKey, targetId, purgeRequestedAt]
+          columns: [volumeName, ownerApp, workKey, targetName, purgeRequestedAt]
       parameters:
       - name: ownerApp
         description: "The volume's owner, as `qits targets work-volumes list` shows it:
