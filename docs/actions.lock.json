@@ -537,6 +537,35 @@
         }
       ]
     },
+    "targets mirror-image clear": {
+      "args": [
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "targets mirror-image set": {
+      "args": [
+        {
+          "names": [
+            "--image"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--target"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
     "targets recalculate": {
       "args": [
         {

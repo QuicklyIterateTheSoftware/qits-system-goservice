@@ -162,7 +162,7 @@ func (s *Service) sendAckTo(ctx context.Context, t store.Target, sess *runner.Se
 	if (t.GitMirror || t.ArtifactsMirror || t.ImageMirror) && t.NodeMirrorClientID != nil && t.NodeMirrorClientSecret != nil {
 		nm := map[string]any{
 			"git":          t.GitMirror,
-			"image":        s.cfg.MirrorNodeImageRef(),
+			"image":        s.MirrorPin(t).Image,
 			"clientId":     *t.NodeMirrorClientID,
 			"clientSecret": *t.NodeMirrorClientSecret,
 			"tokenUrl":     s.addresses.TokenURL(),

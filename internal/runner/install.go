@@ -154,11 +154,16 @@ func (a *Addresses) RegistryMirrors() map[string]string {
 	return m
 }
 
-// Pins reports the pinned runner version and full image coordinate.
+// Pins reports the pinned version and full image coordinate of an image the targets run: their
+// runner's (NewPins) or their node mirror's (NewMirrorPins).
 type Pins struct {
 	version      string
 	registryHost string
 	imageRepo    string
+	// repositories are those, without registry, a target's own image may be a tag of.
+	repositories []string
+	// field is what the API calls a target's own image.
+	field string
 }
 
 func NewPins(cfg config.Config) *Pins {
@@ -166,6 +171,30 @@ func NewPins(cfg config.Config) *Pins {
 		version:      strings.TrimSpace(cfg.Targets.RunnerPin),
 		registryHost: strings.TrimRight(strings.TrimSpace(cfg.Targets.RunnerRegistry), "/"),
 		imageRepo:    strings.TrimLeft(strings.TrimSpace(cfg.Targets.RunnerImage), "/"),
+		repositories: runnerRepositories,
+		field:        "runnerImage",
+	}
+}
+
+// The node mirror's image repositories (qits-5049): the Java mirror's and that of its Go port, which
+// is published under a name of its own for its staged rollout. No other image is a target's mirror.
+const (
+	JavaMirrorRepository = "qits/qits-mirror-node"
+	GoMirrorRepository   = "qits/qits-mirror-node-go"
+)
+
+var mirrorRepositories = []string{JavaMirrorRepository, GoMirrorRepository}
+
+// NewMirrorPins are the node mirror's pins (qits-5049): the service pin is MIRROR_NODE in
+// Dockerfile.pins, or QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE for its name and
+// QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE_VERSION for its version, on the runner's registry.
+func NewMirrorPins(cfg config.Config) *Pins {
+	return &Pins{
+		version:      strings.TrimSpace(cfg.Targets.MirrorNodeImageVersion),
+		registryHost: strings.TrimRight(strings.TrimSpace(cfg.Targets.RunnerRegistry), "/"),
+		imageRepo:    strings.TrimLeft(strings.TrimSpace(cfg.Targets.MirrorNodeImage), "/"),
+		repositories: mirrorRepositories,
+		field:        "nodeMirrorImage",
 	}
 }
 
@@ -178,8 +207,7 @@ func (p *Pins) Image() string {
 	return p.Repository() + ":" + p.version
 }
 
-// Repository is the service pin's repository without a tag: <registry>/qits/qits-system-runner-go,
-// the Go runner's, the only runner since the Java runner was archived (qits-4294).
+// Repository is the service pin's repository without a tag, e.g. <registry>/qits/qits-system-runner-go.
 func (p *Pins) Repository() string {
 	return p.repository(p.imageRepo)
 }
@@ -213,7 +241,7 @@ const (
 // Pin is the runner version and image one target's runner is held to (qits-4294): the target's own
 // runner image when it has one, else the service pin. Every per-target read of the pin goes through
 // Pins.ForTarget: the Hello's Upgrade and drain decision, the Ack, the install script and the
-// target's view.
+// target's view. A target's node mirror has such a pin too (qits-5049), read by the Ack and the view.
 type Pin struct {
 	Version string
 	Image   string
@@ -233,9 +261,9 @@ func (p Pin) UpgradeFrom(runnerVersion string) string {
 	return p.Version
 }
 
-// ForTarget is the effective pin of a target whose own runner image is override (nil or blank: it
+// ForTarget is the effective pin of a target whose own image is override (nil or blank: it
 // has none, and takes the service pin). An override that no longer parses, which the door never
-// stores, also falls back to the service pin rather than pinning a runner to an unusable image.
+// stores, also falls back to the service pin rather than pinning the target to an unusable image.
 func (p *Pins) ForTarget(override *string) Pin {
 	if override != nil && strings.TrimSpace(*override) != "" {
 		if ver, err := p.ParseImage(*override); err == nil {
@@ -269,14 +297,18 @@ func (p *Pins) repository(repo string) string {
 	return p.registryHost + "/" + repo
 }
 
-// ParseImage checks that ref is a runner image a target may be pinned to and answers its tag: a
-// tag of the Go runner's repository, <registry>/qits/qits-system-runner-go:<tag>, on the service
-// pin's registry. The archived Java runner's repository is refused like any other (qits-4294). The install
+// ParseImage checks that ref is an image a target may be pinned to and answers its tag: a tag of one
+// of the pins' repositories on the service pin's registry, for a runner
+// <registry>/qits/qits-system-runner-go:<tag>, the Go runner's. The archived Java runner's repository is refused like any other (qits-4294). The install
 // script renders the target's full image and the runner's self-rollover pulls the same one. A
 // digest, another registry or another repository is refused.
 func (p *Pins) ParseImage(ref string) (string, error) {
 	ref = strings.TrimSpace(ref)
-	want := fmt.Sprintf("A target's runnerImage is %s:<tag>", p.repository(GoImageRepository))
+	allowed := make([]string, len(p.repositories))
+	for i, repo := range p.repositories {
+		allowed[i] = p.repository(repo) + ":<tag>"
+	}
+	want := fmt.Sprintf("A target's %s is %s", p.field, strings.Join(allowed, " or "))
 	if ref == "" {
 		return "", syserr.BadRequest(want + ", not an empty value")
 	}
@@ -288,7 +320,7 @@ func (p *Pins) ParseImage(ref string) (string, error) {
 		return "", syserr.BadRequest(fmt.Sprintf("%s, not '%s', which names no tag", want, ref))
 	}
 	known := false
-	for _, repo := range runnerRepositories {
+	for _, repo := range p.repositories {
 		if ref[:i] == p.repository(repo) {
 			known = true
 			break
@@ -311,7 +343,9 @@ func KeptRepositories() []string { return append([]string(nil), keptRepositories
 
 // Coordinates splits an image reference on the service pin's registry into its repository without
 // the registry host (qits/qits-system-runner-go) and its tag (qits-4786). A digest, a reference
-// without a tag or one on another registry is an error.
+// without a tag or one on another registry is an error. So is a name with a registry host or an
+// empty segment left in it, or a tag that is none: the readers of GET /system/api/pins refuse the
+// whole answer for one such pin.
 func (p *Pins) Coordinates(ref string) (repository, tag string, err error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" || strings.Contains(ref, "@") {
@@ -329,8 +363,12 @@ func (p *Pins) Coordinates(ref string) (repository, tag string, err error) {
 		}
 		repository = rest
 	}
-	if repository == "" || !strings.Contains(repository, "/") {
+	segments := strings.Split(repository, "/")
+	if len(segments) < 2 || slices.Contains(segments, "") || strings.ContainsAny(repository, ":@") || strings.Contains(segments[0], ".") {
 		return "", "", fmt.Errorf("'%s' names no <repo>/<image>", ref)
+	}
+	if !reVersion.MatchString(tag) {
+		return "", "", fmt.Errorf("'%s' has a tag that is not a version", ref)
 	}
 	return repository, tag, nil
 }

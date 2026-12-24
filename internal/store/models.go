@@ -194,6 +194,7 @@ type Target struct {
 	RunnerImage                        *string
 	LoginReadAt                        *time.Time
 	LoginUnansweredSince               *time.Time
+	NodeMirrorImage                    *string
 }
 
 type TargetAudit struct {

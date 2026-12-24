@@ -24,7 +24,7 @@ func TestTheAckCarriesTheGoModulePrefix(t *testing.T) {
 	ack := func(prefix *string) (whole, nodeMirror string) {
 		r := leaseNewRig(t, func(cfg *config.Config) {
 			cfg.GoPrefix = prefix
-			cfg.Targets.MirrorNodeImageVersion = "1.2.3"
+			cfg.Targets.MirrorNodeImage, cfg.Targets.MirrorNodeImageVersion = "qits/qits-mirror-node", "1.2.3"
 		}, nil)
 		lab := r.target("lab", 8000)
 		r.exec("update target set image_mirror=true, node_mirror_client_id='mirror-lab', node_mirror_client_secret='s' where id=$1", lab)

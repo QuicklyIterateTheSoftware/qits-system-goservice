@@ -466,6 +466,8 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	// Named here rather than taken from the pinned line, so the golden masters name the Go runner's
 	// image whatever the line says (qits-4816); the Java runner's was archived (qits-4294).
 	cfg.Targets.RunnerImage = runner.GoImageRepository
+	// The node mirror's likewise, so moving the MIRROR_NODE line to the Go mirror moves no test (qits-5049).
+	cfg.Targets.MirrorNodeImage = runner.JavaMirrorRepository
 	cfg.Targets.SlotImages = []string{
 		"registry.qits.wohlben.eu/qits/workspace",
 		"registry.qits.wohlben.eu/qits/project-agent",

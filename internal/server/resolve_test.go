@@ -24,6 +24,7 @@ func TestATargetIsNamedByNameOrID(t *testing.T) {
 	p := aLab(t)
 	schedule := `{"days":["SAT"],"start":"9:00","end":"10:00","zone":"UTC"}`
 	image := `{"runnerImage":"registry.qits.wohlben.eu/qits/qits-system-runner-go:2026.1223.7"}`
+	mirror := `{"nodeMirrorImage":"registry.qits.wohlben.eu/qits/qits-mirror-node-go:2026.1224.7"}`
 	for _, c := range []struct {
 		method, path, body string
 		status             int
@@ -38,6 +39,8 @@ func TestATargetIsNamedByNameOrID(t *testing.T) {
 		{"POST", "/slots/recalculate", "", 200},
 		{"PUT", "/runner-image", image, 200},
 		{"DELETE", "/runner-image", "", 200},
+		{"PUT", "/mirror-image", mirror, 200},
+		{"DELETE", "/mirror-image", "", 200},
 		{"POST", "/maintenance", `{"until":"2h"}`, 200},
 		{"DELETE", "/maintenance", "", 200},
 		{"POST", "/maintenance/schedules", schedule, 201},
@@ -80,6 +83,7 @@ func TestATargetsNameGivesNoRight(t *testing.T) {
 			"/healthcheck":        {"POST", "qits:desk"},
 			"/docker/audit":       {"GET", "qits:agent"},
 			"/runner-image":       {"DELETE", "qits:system"},
+			"/mirror-image":       {"DELETE", "qits:system"},
 			"/registration-check": {"POST", "qits:target-runner-registration"},
 		} {
 			p.want(403, p.as("somebody", c[1]), c[0], "/system/api/targets/"+target+path, "")

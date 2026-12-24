@@ -184,5 +184,11 @@ update target set
 where id = $1
 returning *;
 
+-- name: UpdateTargetNodeMirrorImage :one
+update target set
+    node_mirror_image = $2
+where id = $1
+returning *;
+
 -- name: GetTargetByRegistrationSubject :one
 select * from target where registration_token_subject = $1;

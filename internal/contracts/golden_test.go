@@ -139,7 +139,6 @@ type javaFreezer struct {
 	ids        map[string]string
 	tokenOrder []string
 	tokens     map[string]string
-	tokenCount int
 }
 
 func newJavaFreezer() *javaFreezer {
@@ -159,13 +158,15 @@ func (f *javaFreezer) seedIDs(vals ...string) {
 	}
 }
 
+// addUniqueTokens numbers the tokens as they are given, not as an answer meets them: a token that
+// comes to be answered earlier renumbers no other.
 func (f *javaFreezer) addUniqueTokens(vals ...string) {
 	for _, tok := range vals {
 		if tok == "" {
 			continue
 		}
 		if _, exists := f.tokens[tok]; !exists {
-			f.tokens[tok] = ""
+			f.tokens[tok] = fmt.Sprintf("frozen-token-%d", len(f.tokenOrder)+1)
 			f.tokenOrder = append(f.tokenOrder, tok)
 		}
 	}
@@ -203,14 +204,8 @@ func (f *javaFreezer) freezeTokens(s string) string {
 			out.WriteString(s[from:])
 			return out.String()
 		}
-		rep := f.tokens[earliest]
-		if rep == "" {
-			f.tokenCount++
-			rep = fmt.Sprintf("frozen-token-%d", f.tokenCount)
-			f.tokens[earliest] = rep
-		}
 		out.WriteString(s[from:at])
-		out.WriteString(rep)
+		out.WriteString(f.tokens[earliest])
 		from = at + len(earliest)
 	}
 }
@@ -407,7 +402,7 @@ func TestGoldenMasters(t *testing.T) {
 				fr := newJavaFreezer()
 				if !unfrozenSwarmStates[gs.Name] {
 					fr.seedIDs(gmTargetID, gmLeaseID)
-					fr.addUniqueTokens(config.PinnedSystemRunnerVersion)
+					fr.addUniqueTokens(config.PinnedSystemRunnerVersion, config.PinnedMirrorNodeImageVersion)
 					keys := make([]string, 0, len(params))
 					for k := range params {
 						keys = append(keys, k)

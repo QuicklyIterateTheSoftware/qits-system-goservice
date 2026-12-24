@@ -108,7 +108,8 @@ var bodyNames = map[string]string{
 	"SetTargetMaintenanceRequest": "server.setTargetMaintenanceRequest", "SetTargetRunnerImageRequest": "server.setTargetRunnerImageRequest",
 	"SlotCounts": "targets.ReservationsInput", "StartExecRequest": "targets.StartExecInput", "LeaseRepository": "targets.RepositoryInput",
 	"TargetBuildCacheGcRequest": "server.gcBuildCacheRequest", "TargetImageGcRequest": "server.gcImagesRequest",
-	"TargetVolumeGcRequest": "server.gcVolumesRequest", "TerminalRequest": "terminal.Request",
+	"SetTargetMirrorImageRequest": "server.setTargetMirrorImageRequest", "TargetVolumeGcRequest": "server.gcVolumesRequest",
+	"TerminalRequest": "terminal.Request",
 }
 
 func shown(wrong *json.UnmarshalTypeError) string {

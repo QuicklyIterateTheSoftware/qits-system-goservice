@@ -84,6 +84,7 @@ type Service struct {
 	signIns      *runner.SignInManager
 	addresses    *runner.Addresses
 	pins         *runner.Pins
+	mirrorPins   *runner.Pins
 	install      *runner.InstallScript
 	commissioner *peers.Commissioner
 	projects     *peers.ProjectsClient
@@ -169,6 +170,7 @@ func NewService(
 		signIns:        signIns,
 		addresses:      addresses,
 		pins:           pins,
+		mirrorPins:     runner.NewMirrorPins(cfg),
 		install:        install,
 		commissioner:   commissioner,
 		projects:       projects,

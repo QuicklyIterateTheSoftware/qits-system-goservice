@@ -168,6 +168,7 @@ erDiagram
     text node_mirror_client_secret
     timestamptz node_mirror_git_reset_at
     bigint node_mirror_git_reset_generation "not null"
+    text node_mirror_image
     timestamptz node_mirror_images_reset_at
     bigint node_mirror_images_reset_generation "not null"
     bigint node_oom_kills

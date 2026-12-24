@@ -24,7 +24,7 @@ func goldenDomain(c *config.Config) {
 	c.Domain = "example"
 	c.Targets.RunnerRegistry = "registry.qits.example"
 	c.Targets.SlotImages = []string{"registry.qits.example/qits/workspace", "registry.qits.example/qits/build-images"}
-	c.Targets.MirrorNodeImageVersion = "2026.1222.33227"
+	c.Targets.MirrorNodeImage, c.Targets.MirrorNodeImageVersion = "qits/qits-mirror-node", "2026.1222.33227"
 	c.Targets.ReleaseCheckoutMemory = "2000m"
 	c.Targets.ProbeImageFallback = ""
 }

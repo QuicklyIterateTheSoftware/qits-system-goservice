@@ -1525,7 +1525,8 @@ components:
             \ is sent one. Absent or false: every variable in the environment"
     RunnerImagePins:
       type: object
-      description: "The runner image tags the registry gc must keep (qits-4786)"
+      description: "The runner and node mirror image tags the registry gc must keep\
+        \ (qits-4786, qits-5049)"
       required: [generatedAt, pins]
       properties:
         generatedAt:
@@ -1542,7 +1543,8 @@ components:
       properties:
         image:
           type: string
-          description: "<repo>/<image> without the registry host, e.g. qits/qits-system-runner-go"
+          description: "<repo>/<image> without the registry host, e.g. qits/qits-system-runner-go,\
+            \ or a node mirror's: qits/qits-mirror-node or qits/qits-mirror-node-go"
         version:
           type: string
           description: The tag
@@ -1553,7 +1555,8 @@ components:
             $ref: "#/components/schemas/RunnerImagePinTarget"
         service:
           type: boolean
-          description: "True for the service pin itself; absent otherwise"
+          description: "True for the service pin itself, the runner's or the node mirror's;\
+            \ absent otherwise"
     RunnerImagePinTarget:
       type: object
       required: [name, reason]
@@ -1563,8 +1566,8 @@ components:
           description: The target's name
         reason:
           type: string
-          description: "PINNED: the target's effective runner pin (its own image, else\
-            \ the service pin). RUNNING: the version its runner last reported; a runner\
+          description: "PINNED: the target's effective pin of its runner or its node mirror\
+            \ (its own image, else the service pin). RUNNING, for a runner only: the version its runner last reported; a runner\
             \ reports no repository, so a version other than its pin's is listed under\
             \ both qits/qits-system-runner-go and the archived Java runner's\
             \ qits/qits-system-runner (qits-4294), which a runner not yet upgraded off a\
@@ -1583,6 +1586,16 @@ components:
             \ registry.qits.<domain>/qits/qits-system-runner-go:2026.1222.33227. A\
             \ digest, another registry or another repository is refused, the archived\
             \ Java runner's (qits-4294) included"
+    SetTargetMirrorImageRequest:
+      type: object
+      required: [nodeMirrorImage]
+      properties:
+        nodeMirrorImage:
+          type: [string, "null"]
+          description: "A full image reference of a node mirror's repository,\
+            \ <registry>/qits/qits-mirror-node:<tag> (the Java mirror) or\
+            \ <registry>/qits/qits-mirror-node-go:<tag> (the Go one). A digest, another\
+            \ registry or another repository is refused"
     StartTargetSignInRequest:
       type: object
       required: [harness]
@@ -1624,7 +1637,7 @@ components:
       required: [id, name, description, slotsTotal, slots, reservations, maximums, used, login,
         credentialVolume, loginCommand, kimiLoginCommand, connected, connectedSince,
         connectionState, upgradingFrom, upgradingTo, upgradingSince, quarantined, quarantineReason,
-        quarantinedAt, runnerVersion, runnerImage, runnerPin, hostname, engineId, registered,
+        quarantinedAt, runnerVersion, runnerImage, runnerPin, nodeMirrorImage, nodeMirrorPin, hostname, engineId, registered,
         registeredAt, lastSeenAt, lastHealthCheckAt, lastHealthCheckOk, createdAt, memory,
         gitMirror, artifactsMirror, imageMirror, mirrorResets, hostCleanup, releaseMemory,
         unstartedLease, maintenance, maintenanceWindow, maintenanceSchedules]
@@ -1720,6 +1733,16 @@ components:
           $ref: "#/components/schemas/TargetRunnerPin"
           description: "What the target's runner is held to: a runner on another version\
             \ is drained and told to upgrade to it"
+        nodeMirrorImage:
+          type: [string, "null"]
+          description: "The target's own node mirror image (qits-5049), a tag of\
+            \ <registry>/qits/qits-mirror-node or <registry>/qits/qits-mirror-node-go;\
+            \ null when it has none and follows the service pin. Set by PUT and cleared\
+            \ by DELETE /system/api/targets/{id}/mirror-image"
+        nodeMirrorPin:
+          $ref: "#/components/schemas/TargetNodeMirrorPin"
+          description: "The image the target's node mirror runs while one of gitMirror,\
+            \ artifactsMirror and imageMirror is on"
         hostname:
           type: [string, "null"]
           description: "The runner's hostname, from its hello; null before one"
@@ -2273,6 +2296,24 @@ components:
           description: "TARGET when it is the target's own runnerImage, SERVICE when\
             \ it is the service pin (Dockerfile.pins' SYSTEM_RUNNER, or QITS_SYSTEM_TARGETS_RUNNER_IMAGE\
             \ and QITS_SYSTEM_TARGETS_RUNNER_PIN), the Go runner's"
+          enum:
+          - SERVICE
+          - TARGET
+    TargetNodeMirrorPin:
+      type: object
+      required: [version, image, source]
+      properties:
+        version:
+          type: string
+          description: The image's tag
+        image:
+          type: string
+          description: "The full node mirror image reference, as sent in the Ack frame"
+        source:
+          type: string
+          description: "TARGET when it is the target's own nodeMirrorImage, SERVICE\
+            \ when it is the service pin (Dockerfile.pins' MIRROR_NODE, or QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE\
+            \ and QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE_VERSION)"
           enum:
           - SERVICE
           - TARGET
@@ -5124,11 +5165,14 @@ paths:
         - qits:agent
   /system/api/pins:
     get:
-      summary: "The runner image tags the registry gc must keep (qits-4786)"
+      summary: "The runner and node mirror image tags the registry gc must keep (qits-4786,\
+        \ qits-5049)"
       description: "For every stored target, whatever its connection or quarantine:\
-        \ its effective runner pin (PINNED) and the version its runner last reported\
-        \ (RUNNING); and the service pin itself (service true). qits-orchestrator's\
-        \ registry gc keeps every tag listed. A target whose pin does not parse is\
+        \ its effective runner pin (PINNED), the version its runner last reported\
+        \ (RUNNING) and its effective node mirror pin (PINNED), whether or not a mirror\
+        \ is on; and both service pins themselves (service true). qits-orchestrator's\
+        \ registry gc keeps every tag listed, and qits-maintenance counts the versions\
+        \ as deployed. A target whose pin does not parse is\
         \ logged and left out; it never fails the answer"
       operationId: listRunnerImagePins
       responses:
@@ -5640,8 +5684,8 @@ paths:
         version: 1
         command: targets show
         summary: "Show one target in full: its connection, slots, logins, quarantine, health,
-          memory, release memory, node mirrors, host cleanup scope, maintenance and runner
-          image."
+          memory, release memory, node mirrors, host cleanup scope, maintenance, runner
+          image and node mirror image."
         notes:
         - The slots total is the smaller of the slots setting and what the memory holds, else
           what the runner reported; slots.source says which.
@@ -5673,7 +5717,8 @@ paths:
             maintenance.leases, maintenance.reason, maintenanceWindow.startsAt,
             maintenanceWindow.until, maintenanceWindow.leases, maintenanceWindow.setBy,
             maintenanceWindow.reason, maintenanceSchedules, runnerImage, runnerPin.version,
-            runnerPin.source, runnerPin.image, createdAt, capabilities]
+            runnerPin.source, runnerPin.image, nodeMirrorImage, nodeMirrorPin.version,
+            nodeMirrorPin.source, nodeMirrorPin.image, createdAt, capabilities]
       parameters:
       - name: id
         description: The target's name.
@@ -8018,6 +8063,165 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+  /system/api/targets/{id}/mirror-image:
+    put:
+      summary: "Pin one target's node mirror to its own image instead of the service pin\
+        \ (qits-5049)"
+      operationId: setTargetMirrorImage
+      x-qits-action:
+        version: 1
+        command: targets mirror-image set
+        summary: Pin a target's node mirror to an image of its own. Its runner pulls the image
+          and then replaces the mirror container once, on the same volumes. Setting the image
+          the target already has replaces nothing.
+        notes:
+        - "`qits targets mirror-image clear` returns the target to the service pin."
+        - "Builds that read through the mirror while it is replaced may fail: switch in a quiet
+          moment, such as `qits targets maintenance start`."
+        examples:
+        - qits targets mirror-image set --target lab --image
+          registry.example/qits/qits-mirror-node-go:2026.1224.33746
+        args:
+          id: { option: "--target", completes: targets list }
+          body.nodeMirrorImage: { option: "--image" }
+        output:
+          columns: [name, id, nodeMirrorImage, nodeMirrorPin.version, nodeMirrorPin.source,
+            nodeMirrorPin.image]
+      parameters:
+      - name: id
+        description: The target's name.
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetTargetMirrorImageRequest"
+        required: true
+      responses:
+        "200":
+          description: "The target as it now is. A connected runner has been sent the image\
+            \ in a new Ack before this answers, and replaces its mirror once it has pulled\
+            \ it; a target without one takes it at its runner's next hello. Audited as\
+            \ MIRROR_IMAGE_SET"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Target"
+        "400":
+          description: "No nodeMirrorImage, or one that is not a tag of <registry>/qits/qits-mirror-node\
+            \ or <registry>/qits/qits-mirror-node-go"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "422":
+          description: "MIRROR_IMAGE_NOT_IN_REGISTRY: qits-artifacts holds no such tag\
+            \ of the image. Nothing is stored and no runner is told"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "REGISTRY_UNAVAILABLE: qits-artifacts could not be asked whether\
+            \ it holds the tag. Nothing is stored and no runner is told"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Target Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+    delete:
+      summary: "Clear one target's own node mirror image: it follows the service pin again\
+        \ (qits-5049)"
+      operationId: clearTargetMirrorImage
+      x-qits-action:
+        version: 1
+        command: targets mirror-image clear
+        summary: "Clear a target's own node mirror image: it follows the service pin again. Its
+          runner replaces the mirror container once, on the same volumes, when it runs another
+          image. Clearing a target that has no image of its own changes nothing and answers the
+          same."
+        examples:
+        - qits targets mirror-image clear --target lab
+        - qits targets mirror-image clear --target lab -o json
+        args:
+          id: { option: "--target", completes: targets list }
+        output:
+          columns: [name, id, nodeMirrorImage, nodeMirrorPin.version, nodeMirrorPin.source,
+            nodeMirrorPin.image]
+      parameters:
+      - name: id
+        description: The target's name.
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: "The target as it now is. A connected runner has been sent the service\
+            \ pin's image in a new Ack before this answers. Clearing a target without an\
+            \ image of its own changes nothing and answers the same. Audited as MIRROR_IMAGE_CLEAR"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Target"
+        "404":
+          description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: "Not Allowed; qits:system is refused too"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "400":
+          description: "A malformed request"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Target Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
   /system/api/targets/{id}/sign-ins:
     post:
       summary: "Sign a connected target in to a harness: its runner runs the harness's\
@@ -8289,7 +8493,8 @@ paths:
             maintenance.leases, maintenance.reason, maintenanceWindow.startsAt,
             maintenanceWindow.until, maintenanceWindow.leases, maintenanceWindow.setBy,
             maintenanceWindow.reason, maintenanceSchedules, runnerImage, runnerPin.version,
-            runnerPin.source, runnerPin.image, createdAt, capabilities]
+            runnerPin.source, runnerPin.image, nodeMirrorImage, nodeMirrorPin.version,
+            nodeMirrorPin.source, nodeMirrorPin.image, createdAt, capabilities]
       parameters:
       - name: id
         description: The target's name.
@@ -8935,6 +9140,18 @@ x-qits-action-groups:
     summary: "A target's recurring maintenance windows: on the given days of the week, from
       a start to an end time in a time zone. A scheduled window always drains: running
       leases finish, and nothing new is granted while it holds."
+  targets mirror-image:
+    summary: "Pin one target's node mirror to an image of its own, instead of the version the
+      service pins for every target. `set` names the image; `clear` returns the target to
+      the service pin. A connected runner is told before the command answers: it pulls the
+      image and then replaces the mirror container once, on the same volumes. A target with
+      no runner connected takes it at its runner's next hello. `qits targets show` shows the
+      effective pin: its version, its image and its source, TARGET for the target's own
+      image and SERVICE for the service pin."
+    notes:
+    - "The image must be a tag of a node mirror's repository at the service pin's registry:
+      <registry>/qits/qits-mirror-node:<tag> (the Java mirror) or
+      <registry>/qits/qits-mirror-node-go:<tag> (the Go one)."
   targets runner-image:
     summary: "Pin one target's runner to an image of its own, instead of the version the
       service pins for every target. `set` names the image; `clear` returns the target to

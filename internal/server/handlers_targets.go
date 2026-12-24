@@ -434,3 +434,32 @@ func (s *Server) handleClearTargetRunnerImage(ctx context.Context, call apigen.C
 	}
 	return apigen.ClearTargetRunnerImage200(v), nil
 }
+
+// --- Target node mirror image (qits-5049) ---
+
+// handleSetTargetMirrorImage pins one target's node mirror to its own image: PUT {"nodeMirrorImage": "<ref>"}.
+func (s *Server) handleSetTargetMirrorImage(ctx context.Context, call apigen.SetTargetMirrorImageCall) (none apigen.SetTargetMirrorImageAnswer, _ error) {
+	r := requestOf(ctx)
+	req, err := bodyOf(call.Body)
+	if err != nil {
+		return none, err
+	}
+	if req.NodeMirrorImage == nil {
+		return none, syserr.BadRequest("A node mirror image is set with {\"nodeMirrorImage\": \"<registry>/qits/qits-mirror-node-go:<tag>\"} or a tag of <registry>/qits/qits-mirror-node; DELETE clears it")
+	}
+	v, err := s.deps.Targets.SetMirrorImage(ctx, call.ID(), *req.NodeMirrorImage, callerOperator(r))
+	if err != nil {
+		return none, err
+	}
+	return apigen.SetTargetMirrorImage200(v), nil
+}
+
+// handleClearTargetMirrorImage drops one target's own node mirror image: it follows the service pin again.
+func (s *Server) handleClearTargetMirrorImage(ctx context.Context, call apigen.ClearTargetMirrorImageCall) (none apigen.ClearTargetMirrorImageAnswer, _ error) {
+	r := requestOf(ctx)
+	v, err := s.deps.Targets.ClearMirrorImage(ctx, call.ID(), callerOperator(r))
+	if err != nil {
+		return none, err
+	}
+	return apigen.ClearTargetMirrorImage200(v), nil
+}

@@ -17,10 +17,10 @@ import (
 // Dockerfile.pins so that qits-maintenance bumps them (qits-3983); the values
 // below are parsed from that embedded file. The runner's line decides its image name and version
 // together (qits-4816); the Go runner, qits/qits-system-runner-go, is the only one since the Java
-// runner was archived (qits-4294).
+// runner was archived (qits-4294). The mirror's line decides both too (qits-5049).
 var (
-	PinnedSystemRunnerImage, PinnedSystemRunnerVersion = mustPin("SYSTEM_RUNNER")
-	_, PinnedMirrorNodeImageVersion                    = mustPin("MIRROR_NODE")
+	PinnedSystemRunnerImage, PinnedSystemRunnerVersion  = mustPin("SYSTEM_RUNNER")
+	PinnedMirrorNodeImage, PinnedMirrorNodeImageVersion = mustPin("MIRROR_NODE")
 )
 
 // The slot image packages a repository releases (qits-4309). Every slot image name this service
@@ -403,7 +403,7 @@ func FromEnv() Config {
 			ReleaseEstimatePct:      envInt("QITS_SYSTEM_TARGETS_RELEASE_ESTIMATE_PERCENTILE", 75),
 			ReleaseCoresPerBuild:    envInt("QITS_SYSTEM_TARGETS_RELEASE_CORES_PER_BUILD", 4),
 			ReleasePreparerInterval: envDuration("QITS_SYSTEM_TARGETS_RELEASE_PREPARER_INTERVAL", 30*time.Second),
-			MirrorNodeImage:         envOr("QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE", "qits/qits-mirror-node"),
+			MirrorNodeImage:         envOr("QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE", PinnedMirrorNodeImage),
 			MirrorNodeImageVersion:  mirrorVer,
 			SlotImages:              slotImages,
 			WorkspaceImage:          workspaceImage,
@@ -535,17 +535,6 @@ func releasedSlotImageList() string {
 	}
 	sort.Strings(names)
 	return strings.Join(names, ", ")
-}
-
-// MirrorNodeImageRef returns the full image coordinate for qits-mirror-node.
-func (c Config) MirrorNodeImageRef() string {
-	reg := strings.TrimRight(c.Targets.RunnerRegistry, "/")
-	img := strings.TrimLeft(c.Targets.MirrorNodeImage, "/")
-	ver := c.Targets.MirrorNodeImageVersion
-	if reg == "" {
-		return img + ":" + ver
-	}
-	return reg + "/" + img + ":" + ver
 }
 
 // GlancesImage returns the full glances image reference.

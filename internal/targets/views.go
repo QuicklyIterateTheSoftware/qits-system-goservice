@@ -164,6 +164,10 @@ func runnerPinView(p runner.Pin) apigen.TargetRunnerPin {
 	return apigen.TargetRunnerPin{Version: p.Version, Image: p.Image, Source: enum(apigen.ParseTargetRunnerPinSource, p.Source)}
 }
 
+func mirrorPinView(p runner.Pin) apigen.TargetNodeMirrorPin {
+	return apigen.TargetNodeMirrorPin{Version: p.Version, Image: p.Image, Source: enum(apigen.ParseTargetNodeMirrorPinSource, p.Source)}
+}
+
 // LeaseToView never shows an ADHOC lease's spec, not even redacted, and never its claimant
 // (qits-4754): only the holder's claim answers the spec.
 func LeaseToView(l store.Lease) LeaseView {
@@ -481,6 +485,8 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 		RunnerVersion:     t.RunnerVersion,
 		RunnerImage:       t.RunnerImage,
 		RunnerPin:         runnerPinView(s.RunnerPin(t)),
+		NodeMirrorImage:   t.NodeMirrorImage,
+		NodeMirrorPin:     mirrorPinView(s.MirrorPin(t)),
 		Hostname:          capabilityText(t.Capabilities, "hostname"),
 		EngineID:          capabilityText(t.Capabilities, "engineId"),
 		Capabilities:      rawObject(CapabilitiesOf(t.Capabilities)),

@@ -1039,7 +1039,8 @@ type StartExecRequest struct {
 	SecretFiles *bool `json:"secretFiles,omitempty"`
 }
 
-// RunnerImagePins: The runner image tags the registry gc must keep (qits-4786)
+// RunnerImagePins: The runner and node mirror image tags the registry gc must keep
+// (qits-4786, qits-5049)
 type RunnerImagePins struct {
 	GeneratedAt time.Time `json:"generatedAt"`
 	// One entry per image and tag, by image then version
@@ -1048,21 +1049,23 @@ type RunnerImagePins struct {
 
 // RunnerImagePin is the document's schema.
 type RunnerImagePin struct {
-	// <repo>/<image> without the registry host, e.g. qits/qits-system-runner-go
+	// <repo>/<image> without the registry host, e.g. qits/qits-system-runner-go, or a node
+	// mirror's: qits/qits-mirror-node or qits/qits-mirror-node-go
 	Image string `json:"image"`
 	// The tag
 	Version string `json:"version"`
 	// The targets that keep the tag, by name then reason
 	Targets []RunnerImagePinTarget `json:"targets"`
-	// True for the service pin itself; absent otherwise
+	// True for the service pin itself, the runner's or the node mirror's; absent otherwise
 	Service *bool `json:"service,omitempty"`
 }
 
-// RunnerImagePinTargetReason: PINNED: the target's effective runner pin (its own image, else
-// the service pin). RUNNING: the version its runner last reported; a runner reports no
-// repository, so a version other than its pin's is listed under both
-// qits/qits-system-runner-go and the archived Java runner's qits/qits-system-runner
-// (qits-4294), which a runner not yet upgraded off a Java version still runs
+// RunnerImagePinTargetReason: PINNED: the target's effective pin of its runner or its node
+// mirror (its own image, else the service pin). RUNNING, for a runner only: the version its
+// runner last reported; a runner reports no repository, so a version other than its pin's is
+// listed under both qits/qits-system-runner-go and the archived Java runner's
+// qits/qits-system-runner (qits-4294), which a runner not yet upgraded off a Java version
+// still runs
 type RunnerImagePinTargetReason struct{ isRunnerImagePinTargetReason string }
 
 // The values of RunnerImagePinTargetReason. There are no others: the zero RunnerImagePinTargetReason is no value, and is not written.
@@ -1106,11 +1109,11 @@ func (e *RunnerImagePinTargetReason) UnmarshalText(text []byte) (err error) {
 type RunnerImagePinTarget struct {
 	// The target's name
 	Name string `json:"name"`
-	// PINNED: the target's effective runner pin (its own image, else the service pin). RUNNING:
-	// the version its runner last reported; a runner reports no repository, so a version other
-	// than its pin's is listed under both qits/qits-system-runner-go and the archived Java
-	// runner's qits/qits-system-runner (qits-4294), which a runner not yet upgraded off a Java
-	// version still runs
+	// PINNED: the target's effective pin of its runner or its node mirror (its own image, else
+	// the service pin). RUNNING, for a runner only: the version its runner last reported; a
+	// runner reports no repository, so a version other than its pin's is listed under both
+	// qits/qits-system-runner-go and the archived Java runner's qits/qits-system-runner
+	// (qits-4294), which a runner not yet upgraded off a Java version still runs
 	Reason RunnerImagePinTargetReason `json:"reason"`
 }
 
@@ -1121,6 +1124,15 @@ type SetTargetRunnerImageRequest struct {
 	// registry.qits.<domain>/qits/qits-system-runner-go:2026.1222.33227. A digest, another
 	// registry or another repository is refused, the archived Java runner's (qits-4294) included
 	RunnerImage *string `json:"runnerImage"`
+}
+
+// SetTargetMirrorImageRequest is the document's schema.
+type SetTargetMirrorImageRequest struct {
+	// A full image reference of a node mirror's repository,
+	// <registry>/qits/qits-mirror-node:<tag> (the Java mirror) or
+	// <registry>/qits/qits-mirror-node-go:<tag> (the Go one). A digest, another registry or
+	// another repository is refused
+	NodeMirrorImage *string `json:"nodeMirrorImage"`
 }
 
 // StartTargetSignInRequest is the document's schema.
@@ -1244,6 +1256,13 @@ type Target struct {
 	// What the target's runner is held to: a runner on another version is drained and told to
 	// upgrade to it
 	RunnerPin TargetRunnerPin `json:"runnerPin"`
+	// The target's own node mirror image (qits-5049), a tag of <registry>/qits/qits-mirror-node
+	// or <registry>/qits/qits-mirror-node-go; null when it has none and follows the service pin.
+	// Set by PUT and cleared by DELETE /system/api/targets/{id}/mirror-image
+	NodeMirrorImage *string `json:"nodeMirrorImage"`
+	// The image the target's node mirror runs while one of gitMirror, artifactsMirror and
+	// imageMirror is on
+	NodeMirrorPin TargetNodeMirrorPin `json:"nodeMirrorPin"`
 	// The runner's hostname, from its hello; null before one
 	Hostname *string `json:"hostname"`
 	// docker info's engine ID, from the runner's hello; null before one
@@ -1780,6 +1799,60 @@ type TargetRunnerPin struct {
 	// (Dockerfile.pins' SYSTEM_RUNNER, or QITS_SYSTEM_TARGETS_RUNNER_IMAGE and
 	// QITS_SYSTEM_TARGETS_RUNNER_PIN), the Go runner's
 	Source TargetRunnerPinSource `json:"source"`
+}
+
+// TargetNodeMirrorPinSource: TARGET when it is the target's own nodeMirrorImage, SERVICE when
+// it is the service pin (Dockerfile.pins' MIRROR_NODE, or
+// QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE and QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE_VERSION)
+type TargetNodeMirrorPinSource struct{ isTargetNodeMirrorPinSource string }
+
+// The values of TargetNodeMirrorPinSource. There are no others: the zero TargetNodeMirrorPinSource is no value, and is not written.
+var (
+	TargetNodeMirrorPinSourceService = TargetNodeMirrorPinSource{"SERVICE"}
+	TargetNodeMirrorPinSourceTarget  = TargetNodeMirrorPinSource{"TARGET"}
+)
+
+// ParseTargetNodeMirrorPinSource is the TargetNodeMirrorPinSource that s names, or an *apicall.EnumError.
+func ParseTargetNodeMirrorPinSource(s string) (TargetNodeMirrorPinSource, error) {
+	switch s {
+	case "SERVICE":
+		return TargetNodeMirrorPinSourceService, nil
+	case "TARGET":
+		return TargetNodeMirrorPinSourceTarget, nil
+	}
+	return TargetNodeMirrorPinSource{}, &apicall.EnumError{Enum: "TargetNodeMirrorPinSource", Value: s}
+}
+
+// String is the value as the document writes it, "" for the zero TargetNodeMirrorPinSource.
+func (e TargetNodeMirrorPinSource) String() string { return e.isTargetNodeMirrorPinSource }
+
+// IsZero reports whether e is no value.
+func (e TargetNodeMirrorPinSource) IsZero() bool { return e == TargetNodeMirrorPinSource{} }
+
+// MarshalText refuses the zero TargetNodeMirrorPinSource.
+func (e TargetNodeMirrorPinSource) MarshalText() ([]byte, error) {
+	if e.IsZero() {
+		return nil, &apicall.EnumError{Enum: "TargetNodeMirrorPinSource"}
+	}
+	return []byte(e.isTargetNodeMirrorPinSource), nil
+}
+
+// UnmarshalText refuses a value the document lacks.
+func (e *TargetNodeMirrorPinSource) UnmarshalText(text []byte) (err error) {
+	*e, err = ParseTargetNodeMirrorPinSource(string(text))
+	return err
+}
+
+// TargetNodeMirrorPin is the document's schema.
+type TargetNodeMirrorPin struct {
+	// The image's tag
+	Version string `json:"version"`
+	// The full node mirror image reference, as sent in the Ack frame
+	Image string `json:"image"`
+	// TARGET when it is the target's own nodeMirrorImage, SERVICE when it is the service pin
+	// (Dockerfile.pins' MIRROR_NODE, or QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE and
+	// QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE_VERSION)
+	Source TargetNodeMirrorPinSource `json:"source"`
 }
 
 // TargetRegistered is the document's schema.
@@ -5646,6 +5719,119 @@ func ClearTargetRunnerImage400(body ErrorBody) ClearTargetRunnerImageAnswer {
 	return ClearTargetRunnerImageAnswer{apicall.JSON(400, body)}
 }
 
+// OpSetTargetMirrorImage is the operation setTargetMirrorImage.
+var OpSetTargetMirrorImage = apicall.Operation{ID: "setTargetMirrorImage", Pattern: "PUT /system/api/targets/{id}/mirror-image"}
+
+// SetTargetMirrorImageCall is a call of setTargetMirrorImage.
+type SetTargetMirrorImageCall struct{ isSetTargetMirrorImageCall apicall.Call }
+
+// ID is the path parameter id. The target's name.
+func (c SetTargetMirrorImageCall) ID() string { return c.isSetTargetMirrorImageCall.Text("path", "id") }
+
+// Body is the call's body, of at most limit bytes.
+func (c SetTargetMirrorImageCall) Body(limit int64) (SetTargetMirrorImageRequest, error) {
+	return apicall.Body[SetTargetMirrorImageRequest](c.isSetTargetMirrorImageCall, limit)
+}
+
+// ContentType is the header of that name.
+func (c SetTargetMirrorImageCall) ContentType() string {
+	return c.isSetTargetMirrorImageCall.ContentType()
+}
+
+// SetTargetMirrorImageAnswer is an answer of setTargetMirrorImage. Only the functions below make one.
+type SetTargetMirrorImageAnswer struct{ isSetTargetMirrorImageAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a SetTargetMirrorImageAnswer) With(name, value string) SetTargetMirrorImageAnswer {
+	return SetTargetMirrorImageAnswer{a.isSetTargetMirrorImageAnswer.With(name, value)}
+}
+
+// SetTargetMirrorImage200 answers 200. The target as it now is. A connected runner has been
+// sent the image in a new Ack before this answers, and replaces its mirror once it has pulled
+// it; a target without one takes it at its runner's next hello. Audited as MIRROR_IMAGE_SET
+func SetTargetMirrorImage200(body Target) SetTargetMirrorImageAnswer {
+	return SetTargetMirrorImageAnswer{apicall.JSON(200, body)}
+}
+
+// SetTargetMirrorImage400 answers 400. No nodeMirrorImage, or one that is not a tag of
+// <registry>/qits/qits-mirror-node or <registry>/qits/qits-mirror-node-go
+func SetTargetMirrorImage400(body ErrorBody) SetTargetMirrorImageAnswer {
+	return SetTargetMirrorImageAnswer{apicall.JSON(400, body)}
+}
+
+// SetTargetMirrorImage422 answers 422. MIRROR_IMAGE_NOT_IN_REGISTRY: qits-artifacts holds no
+// such tag of the image. Nothing is stored and no runner is told
+func SetTargetMirrorImage422(body ErrorBody) SetTargetMirrorImageAnswer {
+	return SetTargetMirrorImageAnswer{apicall.JSON(422, body)}
+}
+
+// SetTargetMirrorImage503 answers 503. REGISTRY_UNAVAILABLE: qits-artifacts could not be
+// asked whether it holds the tag. Nothing is stored and no runner is told
+func SetTargetMirrorImage503(body ErrorBody) SetTargetMirrorImageAnswer {
+	return SetTargetMirrorImageAnswer{apicall.JSON(503, body)}
+}
+
+// SetTargetMirrorImage404 answers 404. No such target
+func SetTargetMirrorImage404(body ErrorBody) SetTargetMirrorImageAnswer {
+	return SetTargetMirrorImageAnswer{apicall.JSON(404, body)}
+}
+
+// SetTargetMirrorImage401 answers 401. Not Authorized
+func SetTargetMirrorImage401(body ErrorBody) SetTargetMirrorImageAnswer {
+	return SetTargetMirrorImageAnswer{apicall.JSON(401, body)}
+}
+
+// SetTargetMirrorImage403 answers 403. Not Allowed; qits:system is refused too
+func SetTargetMirrorImage403(body ErrorBody) SetTargetMirrorImageAnswer {
+	return SetTargetMirrorImageAnswer{apicall.JSON(403, body)}
+}
+
+// OpClearTargetMirrorImage is the operation clearTargetMirrorImage.
+var OpClearTargetMirrorImage = apicall.Operation{ID: "clearTargetMirrorImage", Pattern: "DELETE /system/api/targets/{id}/mirror-image"}
+
+// ClearTargetMirrorImageCall is a call of clearTargetMirrorImage.
+type ClearTargetMirrorImageCall struct{ isClearTargetMirrorImageCall apicall.Call }
+
+// ID is the path parameter id. The target's name.
+func (c ClearTargetMirrorImageCall) ID() string {
+	return c.isClearTargetMirrorImageCall.Text("path", "id")
+}
+
+// ClearTargetMirrorImageAnswer is an answer of clearTargetMirrorImage. Only the functions below make one.
+type ClearTargetMirrorImageAnswer struct{ isClearTargetMirrorImageAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a ClearTargetMirrorImageAnswer) With(name, value string) ClearTargetMirrorImageAnswer {
+	return ClearTargetMirrorImageAnswer{a.isClearTargetMirrorImageAnswer.With(name, value)}
+}
+
+// ClearTargetMirrorImage200 answers 200. The target as it now is. A connected runner has been
+// sent the service pin's image in a new Ack before this answers. Clearing a target without an
+// image of its own changes nothing and answers the same. Audited as MIRROR_IMAGE_CLEAR
+func ClearTargetMirrorImage200(body Target) ClearTargetMirrorImageAnswer {
+	return ClearTargetMirrorImageAnswer{apicall.JSON(200, body)}
+}
+
+// ClearTargetMirrorImage404 answers 404. No such target
+func ClearTargetMirrorImage404(body ErrorBody) ClearTargetMirrorImageAnswer {
+	return ClearTargetMirrorImageAnswer{apicall.JSON(404, body)}
+}
+
+// ClearTargetMirrorImage401 answers 401. Not Authorized
+func ClearTargetMirrorImage401(body ErrorBody) ClearTargetMirrorImageAnswer {
+	return ClearTargetMirrorImageAnswer{apicall.JSON(401, body)}
+}
+
+// ClearTargetMirrorImage403 answers 403. Not Allowed; qits:system is refused too
+func ClearTargetMirrorImage403(body ErrorBody) ClearTargetMirrorImageAnswer {
+	return ClearTargetMirrorImageAnswer{apicall.JSON(403, body)}
+}
+
+// ClearTargetMirrorImage400 answers 400. A malformed request
+func ClearTargetMirrorImage400(body ErrorBody) ClearTargetMirrorImageAnswer {
+	return ClearTargetMirrorImageAnswer{apicall.JSON(400, body)}
+}
+
 // OpStartTargetSignIn is the operation startTargetSignIn.
 var OpStartTargetSignIn = apicall.Operation{ID: "startTargetSignIn", Pattern: "POST /system/api/targets/{id}/sign-ins"}
 
@@ -6630,7 +6816,7 @@ func RegisterSwarmController(mux apicall.Mux, h SwarmControllerEndpoints, gate a
 // TargetControllerEndpoints are the operations of the tag Target Controller.
 type TargetControllerEndpoints interface {
 	// ListRunnerImagePins answers GET /system/api/pins.
-	// The runner image tags the registry gc must keep (qits-4786)
+	// The runner and node mirror image tags the registry gc must keep (qits-4786, qits-5049)
 	ListRunnerImagePins(ctx context.Context, call ListRunnerImagePinsCall) (ListRunnerImagePinsAnswer, error)
 	// ListTargets answers GET /system/api/targets.
 	// Every target, by name
@@ -6692,6 +6878,12 @@ type TargetControllerEndpoints interface {
 	// ClearTargetRunnerImage answers DELETE /system/api/targets/{id}/runner-image.
 	// Clear one target's own runner image: it follows the service pin again (qits-4294)
 	ClearTargetRunnerImage(ctx context.Context, call ClearTargetRunnerImageCall) (ClearTargetRunnerImageAnswer, error)
+	// SetTargetMirrorImage answers PUT /system/api/targets/{id}/mirror-image.
+	// Pin one target's node mirror to its own image instead of the service pin (qits-5049)
+	SetTargetMirrorImage(ctx context.Context, call SetTargetMirrorImageCall) (SetTargetMirrorImageAnswer, error)
+	// ClearTargetMirrorImage answers DELETE /system/api/targets/{id}/mirror-image.
+	// Clear one target's own node mirror image: it follows the service pin again (qits-5049)
+	ClearTargetMirrorImage(ctx context.Context, call ClearTargetMirrorImageCall) (ClearTargetMirrorImageAnswer, error)
 	// StartTargetSignIn answers POST /system/api/targets/{id}/sign-ins.
 	// Sign a connected target in to a harness: its runner runs the harness's own login
 	StartTargetSignIn(ctx context.Context, call StartTargetSignInCall) (StartTargetSignInAnswer, error)
@@ -6788,6 +6980,14 @@ func RegisterTargetController(mux apicall.Mux, h TargetControllerEndpoints, gate
 	mux.Handle(OpClearTargetRunnerImage.Pattern, gate(OpClearTargetRunnerImage, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.ClearTargetRunnerImage(ctx, ClearTargetRunnerImageCall{c})
 		return a.isClearTargetRunnerImageAnswer, err
+	}, options...)))
+	mux.Handle(OpSetTargetMirrorImage.Pattern, gate(OpSetTargetMirrorImage, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.SetTargetMirrorImage(ctx, SetTargetMirrorImageCall{c})
+		return a.isSetTargetMirrorImageAnswer, err
+	}, options...)))
+	mux.Handle(OpClearTargetMirrorImage.Pattern, gate(OpClearTargetMirrorImage, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.ClearTargetMirrorImage(ctx, ClearTargetMirrorImageCall{c})
+		return a.isClearTargetMirrorImageAnswer, err
 	}, options...)))
 	mux.Handle(OpStartTargetSignIn.Pattern, gate(OpStartTargetSignIn, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.StartTargetSignIn(ctx, StartTargetSignInCall{c})

@@ -133,20 +133,21 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 			p.env.Idp.GrantBearer(gmCIBearer, "dev-qits-ci", "qits:system")
 			return map[string]string{"authorization": gmCIBearer}
 		},
-		"a declared target":                        p.aDeclaredTarget,
-		"a quarantined target":                     p.aQuarantinedTarget,
-		"a target with its own memory reserve":     p.aTargetWithOwnMemoryReserve,
-		"a target sized by its memory":             p.aTargetSizedByMemory,
-		"a target with a slots setting":            p.aTargetWithSlotsSetting,
-		"a target keeping a node mirror":           p.aTargetKeepingNodeMirror,
-		"a target without a node mirror":           p.aDeclaredTarget,
-		"a target keeping an artifacts mirror":     p.aTargetKeepingArtifactsMirror,
-		"a target without an artifacts mirror":     p.aDeclaredTarget,
-		"a target keeping an image mirror":         p.aTargetKeepingImageMirror,
-		"a target without an image mirror":         p.aDeclaredTarget,
-		"a target cleaning its whole node":         p.aTargetCleaningItsWholeNode,
-		"a target cleaning only its own resources": p.aDeclaredTarget,
-		"a target pinned to its own runner image":  p.aTargetPinnedToItsOwnRunnerImage,
+		"a declared target":                            p.aDeclaredTarget,
+		"a quarantined target":                         p.aQuarantinedTarget,
+		"a target with its own memory reserve":         p.aTargetWithOwnMemoryReserve,
+		"a target sized by its memory":                 p.aTargetSizedByMemory,
+		"a target with a slots setting":                p.aTargetWithSlotsSetting,
+		"a target keeping a node mirror":               p.aTargetKeepingNodeMirror,
+		"a target without a node mirror":               p.aDeclaredTarget,
+		"a target keeping an artifacts mirror":         p.aTargetKeepingArtifactsMirror,
+		"a target without an artifacts mirror":         p.aDeclaredTarget,
+		"a target keeping an image mirror":             p.aTargetKeepingImageMirror,
+		"a target without an image mirror":             p.aDeclaredTarget,
+		"a target cleaning its whole node":             p.aTargetCleaningItsWholeNode,
+		"a target cleaning only its own resources":     p.aDeclaredTarget,
+		"a target pinned to its own runner image":      p.aTargetPinnedToItsOwnRunnerImage,
+		"a target pinned to its own node mirror image": p.aTargetPinnedToItsOwnNodeMirrorImage,
 		// qits-orchestrator's registry gc reads GET /system/api/pins in this state (qits-4786).
 		"targets with runner image pins exist": p.targetsWithRunnerImagePins,
 
@@ -358,15 +359,25 @@ func (p *providerStates) aTargetPinnedToItsOwnRunnerImage() map[string]string {
 	return map[string]string{"targetId": gmTargetID}
 }
 
+// aTargetPinnedToItsOwnNodeMirrorImage is "a target keeping a node mirror" whose mirror is pinned to
+// a Go mirror image of its own (qits-5049) rather than the service pin.
+func (p *providerStates) aTargetPinnedToItsOwnNodeMirrorImage() map[string]string {
+	p.aTargetKeepingNodeMirror()
+	p.execSQL(`update target set node_mirror_image='registry.qits.wohlben.eu/qits/qits-mirror-node-go:2026.1224.1' where id=$1`, gmTargetID)
+	return map[string]string{"targetId": gmTargetID}
+}
+
 // targetsWithRunnerImagePins (qits-4786) is "a declared target" pinned to a Go runner tag while its
 // runner last reported another version, which GET /system/api/pins lists under both runner
 // repositories, beside a disconnected target pinned to another Go tag that never reported one, and
-// a target on the service pin that runs it.
+// a target on the service pin that runs it. The disconnected one has a node mirror image of its own
+// too (qits-5049); the others' mirrors are on the service pin.
 func (p *providerStates) targetsWithRunnerImagePins() map[string]string {
 	p.aDeclaredTarget()
 	p.execSQL(`update target set runner_image='registry.qits.wohlben.eu/qits/qits-system-runner-go:2026.1222.203357' where id=$1`, gmTargetID)
 	p.seedTarget(gmPinnedTargetID, "qits-laptop", 2, "", false)
-	p.execSQL(`update target set runner_image='registry.qits.wohlben.eu/qits/qits-system-runner-go:2026.1222.191349' where id=$1`, gmPinnedTargetID)
+	p.execSQL(`update target set runner_image='registry.qits.wohlben.eu/qits/qits-system-runner-go:2026.1222.191349',
+		node_mirror_image='registry.qits.wohlben.eu/qits/qits-mirror-node-go:2026.1224.1' where id=$1`, gmPinnedTargetID)
 	// A target on the service pin, running it, so the service pin's entry names a target too: the
 	// orchestrator's pact holds every entry to at least one.
 	p.seedTarget(gmServicePinTargetID, "workstation", 2, "", false)

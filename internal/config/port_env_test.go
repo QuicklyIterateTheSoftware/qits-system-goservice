@@ -110,19 +110,6 @@ func TestSplitCSVDropsBlanks(t *testing.T) {
 	}
 }
 
-func TestMirrorNodeImageRef(t *testing.T) {
-	var c Config
-	c.Targets.MirrorNodeImage = "/qits/mirror-node"
-	c.Targets.MirrorNodeImageVersion = "1.2.3"
-	if got := c.MirrorNodeImageRef(); got != "qits/mirror-node:1.2.3" {
-		t.Errorf("without registry = %q", got)
-	}
-	c.Targets.RunnerRegistry = "registry.example.test/"
-	if got := c.MirrorNodeImageRef(); got != "registry.example.test/qits/mirror-node:1.2.3" {
-		t.Errorf("with registry = %q", got)
-	}
-}
-
 func TestGlancesImage(t *testing.T) {
 	c := Config{GlancesImageRepo: "registry.example.test/qits/glances", GlancesImageTag: "v4"}
 	if got := c.GlancesImage(); got != "registry.example.test/qits/glances:v4" {

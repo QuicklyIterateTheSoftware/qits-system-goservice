@@ -221,6 +221,8 @@ var rules = map[apicall.Operation]rule{
 	apigen.OpRotateTargetRegistrationToken:   {rolesOperatorSystem, true},
 	apigen.OpClearTargetRunnerImage:          {rolesOperator, true},
 	apigen.OpSetTargetRunnerImage:            {rolesOperator, true},
+	apigen.OpClearTargetMirrorImage:          {rolesOperator, true},
+	apigen.OpSetTargetMirrorImage:            {rolesOperator, true},
 	apigen.OpStartTargetSignIn:               {rolesOperator, true},
 	apigen.OpCancelTargetSignIn:              {rolesOperator, true},
 	apigen.OpGetTargetSignIn:                 {rolesOperator, true},

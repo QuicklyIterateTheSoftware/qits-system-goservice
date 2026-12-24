@@ -280,6 +280,14 @@ func (s *Server) SetTargetRunnerImage(ctx context.Context, call apigen.SetTarget
 	return refusals[apigen.SetTargetRunnerImageAnswer]{400: apigen.SetTargetRunnerImage400, 403: apigen.SetTargetRunnerImage403, 404: apigen.SetTargetRunnerImage404, 422: apigen.SetTargetRunnerImage422, 503: apigen.SetTargetRunnerImage503}.of(s.handleSetTargetRunnerImage(ctx, call))
 }
 
+func (s *Server) ClearTargetMirrorImage(ctx context.Context, call apigen.ClearTargetMirrorImageCall) (apigen.ClearTargetMirrorImageAnswer, error) {
+	return refusals[apigen.ClearTargetMirrorImageAnswer]{400: apigen.ClearTargetMirrorImage400, 403: apigen.ClearTargetMirrorImage403, 404: apigen.ClearTargetMirrorImage404}.of(s.handleClearTargetMirrorImage(ctx, call))
+}
+
+func (s *Server) SetTargetMirrorImage(ctx context.Context, call apigen.SetTargetMirrorImageCall) (apigen.SetTargetMirrorImageAnswer, error) {
+	return refusals[apigen.SetTargetMirrorImageAnswer]{400: apigen.SetTargetMirrorImage400, 403: apigen.SetTargetMirrorImage403, 404: apigen.SetTargetMirrorImage404, 422: apigen.SetTargetMirrorImage422, 503: apigen.SetTargetMirrorImage503}.of(s.handleSetTargetMirrorImage(ctx, call))
+}
+
 func (s *Server) StartTargetSignIn(ctx context.Context, call apigen.StartTargetSignInCall) (apigen.StartTargetSignInAnswer, error) {
 	return refusals[apigen.StartTargetSignInAnswer]{400: apigen.StartTargetSignIn400, 403: apigen.StartTargetSignIn403, 404: apigen.StartTargetSignIn404, 409: apigen.StartTargetSignIn409}.of(s.handleStartSignIn(ctx, call))
 }

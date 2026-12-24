@@ -6,14 +6,14 @@ import "testing"
 // names a version of it (qits-3983).
 func TestPinsComeFromDockerfilePins(t *testing.T) {
 	for name, got := range map[string]string{
-		"SYSTEM_RUNNER": PinnedSystemRunnerVersion,
-		"MIRROR_NODE":   PinnedMirrorNodeImageVersion,
+		"SYSTEM_RUNNER": PinnedSystemRunnerImage + ":" + PinnedSystemRunnerVersion,
+		"MIRROR_NODE":   PinnedMirrorNodeImage + ":" + PinnedMirrorNodeImageVersion,
 	} {
-		_, want, err := parsePin(dockerfilePins, name)
+		image, tag, err := parsePin(dockerfilePins, name)
 		if err != nil {
 			t.Fatalf("Dockerfile.pins: %v", err)
 		}
-		if got == "" || got != want {
+		if want := image + ":" + tag; got != want {
 			t.Errorf("pin %s = %q, want %q from Dockerfile.pins", name, got, want)
 		}
 	}
@@ -51,6 +51,27 @@ func TestTheRunnerPinComesFromTheLine(t *testing.T) {
 	t.Setenv("QITS_SYSTEM_TARGETS_RUNNER_IMAGE", "qits/other-runner")
 	if got := FromEnv().Targets; got.RunnerImage != "qits/other-runner" || got.RunnerPin != "1.2.3" {
 		t.Errorf("runner with both = %q %q", got.RunnerImage, got.RunnerPin)
+	}
+}
+
+// The node mirror's likewise (qits-5049): the line gives its name too, and each variable overrides
+// its own half as before.
+func TestTheMirrorPinComesFromTheLine(t *testing.T) {
+	wantImage, wantVersion, err := parsePin(dockerfilePins, "MIRROR_NODE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ envImage, envVersion, image, version string }{
+		{"", "", wantImage, wantVersion},
+		{"", "1.2.3", wantImage, "1.2.3"},
+		{"qits/other-mirror", "", "qits/other-mirror", wantVersion},
+		{"qits/other-mirror", "1.2.3", "qits/other-mirror", "1.2.3"},
+	} {
+		t.Setenv("QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE", c.envImage)
+		t.Setenv("QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE_VERSION", c.envVersion)
+		if got := FromEnv().Targets; got.MirrorNodeImage != c.image || got.MirrorNodeImageVersion != c.version {
+			t.Errorf("%+v: mirror = %q %q", c, got.MirrorNodeImage, got.MirrorNodeImageVersion)
+		}
 	}
 }
 

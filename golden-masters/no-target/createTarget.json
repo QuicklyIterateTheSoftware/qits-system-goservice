@@ -48,6 +48,12 @@
       "image": "registry.qits.wohlben.eu/qits/qits-system-runner-go:frozen-token-1",
       "source": "SERVICE"
     },
+    "nodeMirrorImage": null,
+    "nodeMirrorPin": {
+      "version": "frozen-token-2",
+      "image": "registry.qits.wohlben.eu/qits/qits-mirror-node:frozen-token-2",
+      "source": "SERVICE"
+    },
     "hostname": null,
     "engineId": null,
     "registered": false,
