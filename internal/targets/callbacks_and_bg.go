@@ -1001,10 +1001,10 @@ func (s *Service) abandonLease(ctx context.Context, targetLease store.Lease, now
 
 // RetentionTick deletes expired ENDED leases and ended lease_execs in bounded batches.
 func (s *Service) RetentionTick(ctx context.Context, now time.Time) {
-	leaseCutoff := now.Add(-s.cfg.Targets.LeaseRetention)
 	_, _ = s.q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{
-		EndedAt: &leaseCutoff,
-		Limit:   int32(maxInt(1, s.cfg.Targets.LeaseRetentionBatch)),
+		AgentCutoff: now.Add(-s.cfg.Targets.AgentLeaseRetention),
+		Cutoff:      now.Add(-s.cfg.Targets.LeaseRetention),
+		Batch:       int32(maxInt(1, s.cfg.Targets.LeaseRetentionBatch)),
 	})
 
 	execCutoff := now.Add(-s.cfg.Targets.LeaseExecRetention)

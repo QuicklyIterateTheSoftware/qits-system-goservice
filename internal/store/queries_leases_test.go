@@ -1,6 +1,8 @@
 package store_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
@@ -364,19 +366,81 @@ func TestQueriesLeaseMutations(t *testing.T) {
 
 	t.Run("delete ended batch", func(t *testing.T) {
 		cut := at(100)
-		n, err := q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{EndedAt: ptr(at(1)), Limit: 10})
+		n, err := q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{AgentCutoff: at(1), Cutoff: at(1), Batch: 10})
 		must(t, err)
 		eq(t, "none old enough", n, int64(0))
 		// endedPrice is the newest granted charge of its target and slot type, so it is kept.
-		n, err = q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{EndedAt: &cut, Limit: 10})
+		n, err = q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{AgentCutoff: cut, Cutoff: cut, Batch: 10})
 		must(t, err)
 		eq(t, "deleted", n, int64(1))
 		_, err = q.GetLease(ctx, f.endedPlain.ID)
 		mustNoRows(t, err)
 		_, err = q.GetLease(ctx, f.endedPrice.ID)
 		must(t, err)
-		n, err = q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{EndedAt: &cut, Limit: 10})
+		n, err = q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{AgentCutoff: cut, Cutoff: cut, Batch: 10})
 		must(t, err)
 		eq(t, "second pass", n, int64(0))
 	})
+}
+
+// An agent's ended leases go at their own cutoff, and what prices the next grant stays: what the
+// two charge queries answer is the same before and after.
+func TestQueriesAgentLeasesHaveTheirOwnRetention(t *testing.T) {
+	q, ctx := openQ(t)
+	a, b := mkTarget(t, ctx, q, "a").ID, mkTarget(t, ctx, q, "b").ID
+	want := map[string]bool{}
+	ended := func(kept bool, minute int, o leaseOpts, granted bool) {
+		t.Helper()
+		o.state, o.minute = "ENDED", minute
+		o.spec = fmt.Sprintf(`{"image":"img:%d"}`, minute)
+		l := mkLease(t, ctx, q, o)
+		update(t, ctx, q, l, func(p *store.UpdateLeaseParams) {
+			p.EndedAt = ptr(at(minute))
+			if granted {
+				p.GrantedAt = ptr(at(minute))
+			}
+		})
+		want[l.ID] = kept
+	}
+	ended(false, 1, leaseOpts{target: a}, true)
+	ended(true, 2, leaseOpts{target: a}, true)
+	ended(false, 3, leaseOpts{target: a}, false)
+	ended(false, 4, leaseOpts{target: a, reserved: true}, true)
+	ended(true, 5, leaseOpts{target: a, reserved: true}, true)
+	ended(false, 6, leaseOpts{}, true)
+	ended(true, 7, leaseOpts{}, true) // its target is gone; it is the newest workspace price there is
+	ended(true, 8, leaseOpts{target: b, slot: "RELEASE"}, true)
+	ended(true, 9, leaseOpts{target: b, slot: "RELEASE"}, true) // both younger than the other cutoff
+	ended(false, 10, leaseOpts{slot: "ADHOC"}, true)
+	ended(true, 60, leaseOpts{}, false) // younger than the agents' cutoff
+	ended(true, 61, leaseOpts{slot: "ADHOC"}, true)
+
+	charges := func() string {
+		last, err := q.LastGrantedCharges(ctx)
+		must(t, err)
+		newest, err := q.NewestGrantedChargeBySlotType(ctx)
+		must(t, err)
+		var out []string
+		for _, r := range last {
+			out = append(out, *r.TargetID+" "+r.SlotType+" "+string(r.Spec))
+		}
+		for _, r := range newest {
+			out = append(out, r.SlotType+" "+string(r.Spec))
+		}
+		return strings.Join(out, "\n")
+	}
+	before := charges()
+	n, err := q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{AgentCutoff: at(50), Cutoff: at(2), Batch: 100})
+	must(t, err)
+	eq(t, "deleted", n, int64(5))
+	for id, kept := range want {
+		_, err := q.GetLease(ctx, id)
+		eq(t, "kept", err == nil, kept)
+	}
+	eq(t, "charges", charges(), before)
+
+	n, err = q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{AgentCutoff: at(50), Cutoff: at(50), Batch: 100})
+	must(t, err)
+	eq(t, "releases at the other cutoff", n, int64(1))
+	eq(t, "charges", charges(), before)
 }

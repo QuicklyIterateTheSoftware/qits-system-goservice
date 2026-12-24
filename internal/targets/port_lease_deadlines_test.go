@@ -292,6 +292,13 @@ func TestLeaseAnEndedLeasePastItsRetentionIsCollected(t *testing.T) {
 	r.exec("update lease set requested_at=$2 where id=$1", noEnd, now.Add(-31*24*time.Hour))
 	recent := r.lease("WORKSPACE", "qits-workspaces", "ws-new", nil, nil, "ENDED")
 	r.exec("update lease set ended_at=$2 where id=$1", recent, now.Add(-24*time.Hour))
+	// A workspace's lease goes after 7 days, a release's after 30.
+	week := r.lease("WORKSPACE", "qits-workspaces", "ws-week", nil, nil, "ENDED")
+	r.exec("update lease set ended_at=$2 where id=$1", week, now.Add(-8*24*time.Hour))
+	release := r.lease("RELEASE", leaseRelease, "rel-week", nil, nil, "ENDED")
+	r.exec("update lease set ended_at=$2 where id=$1", release, now.Add(-29*24*time.Hour))
+	oldRelease := r.lease("RELEASE", leaseRelease, "rel-old", nil, nil, "ENDED")
+	r.exec("update lease set ended_at=$2 where id=$1", oldRelease, now.Add(-31*24*time.Hour))
 	live := r.lease("WORKSPACE", "qits-workspaces", "ws-live", nil, &lab, "RUNNING")
 	var execs []string
 	for i := 0; i < 3; i++ {
@@ -302,7 +309,7 @@ func TestLeaseAnEndedLeasePastItsRetentionIsCollected(t *testing.T) {
 	running := r.runningExec(live, true, 9*24*time.Hour)
 
 	r.svc.RetentionTick(r.ctx, now)
-	for id, wantGone := range map[string]bool{old: true, noEnd: true, recent: false, live: false} {
+	for id, wantGone := range map[string]bool{old: true, noEnd: true, week: true, oldRelease: true, release: false, recent: false, live: false} {
 		_, err := r.q.GetLease(r.ctx, id)
 		if gone := err != nil; gone != wantGone {
 			t.Fatalf("lease %s gone = %v, want %v", id, gone, wantGone)

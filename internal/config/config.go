@@ -170,8 +170,11 @@ type TargetsConfig struct {
 	GrantedDeadline     time.Duration
 	// AdhocReportGrace: a claimed ADHOC lease ends when its holder's CLI reported nothing for this
 	// long (qits-4754). A laptop that sleeps does not report.
-	AdhocReportGrace       time.Duration
-	LeaseRetention         time.Duration
+	AdhocReportGrace time.Duration
+	LeaseRetention   time.Duration
+	// AgentLeaseRetention is LeaseRetention for the WORKSPACE and ADHOC leases, which are renewed
+	// many times a day (qits-4851).
+	AgentLeaseRetention    time.Duration
 	LeaseRetentionInterval time.Duration
 	LeaseRetentionBatch    int
 	LeaseExecRetention     time.Duration
@@ -384,6 +387,7 @@ func FromEnv() Config {
 			GrantedDeadline:         envDuration("QITS_SYSTEM_LEASES_GRANTED_DEADLINE", 10*time.Minute),
 			AdhocReportGrace:        envDuration("QITS_SYSTEM_LEASES_ADHOC_REPORT_GRACE", 10*time.Minute),
 			LeaseRetention:          envDuration("QITS_SYSTEM_LEASES_RETENTION", 30*24*time.Hour),
+			AgentLeaseRetention:     envDuration("QITS_SYSTEM_LEASES_AGENT_RETENTION", 7*24*time.Hour),
 			LeaseRetentionInterval:  envDuration("QITS_SYSTEM_LEASES_RETENTION_INTERVAL", 1*time.Hour),
 			LeaseRetentionBatch:     envInt("QITS_SYSTEM_LEASES_RETENTION_BATCH", 1000),
 			LeaseExecRetention:      envDuration("QITS_SYSTEM_LEASE_EXECS_RETENTION", 7*24*time.Hour),

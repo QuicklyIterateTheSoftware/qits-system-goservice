@@ -142,7 +142,7 @@ func TestQueriesLeaseExecsCascadeWithLease(t *testing.T) {
 	})
 	must(t, err)
 	cut := at(60)
-	if _, err := q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{EndedAt: &cut, Limit: 10}); err != nil {
+	if _, err := q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{AgentCutoff: cut, Cutoff: cut, Batch: 10}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = q.GetLeaseExec(ctx, e.ID)

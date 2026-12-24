@@ -241,29 +241,35 @@ func (q *Queries) CreateLease(ctx context.Context, arg CreateLeaseParams) (Lease
 
 const deleteEndedLeasesBatch = `-- name: DeleteEndedLeasesBatch :execrows
 with priced as (
-    select distinct on (l0.target_id, l0.slot_type) l0.id
+    select distinct on (l0.target_id, l0.slot_type, l0.reserved) l0.id
     from lease l0
-    where l0.target_id is not null and l0.granted_at is not null
-    order by l0.target_id, l0.slot_type, l0.granted_at desc, l0.id desc
+    where l0.granted_at is not null and (l0.target_id is not null or l0.slot_type = 'WORKSPACE')
+    order by l0.target_id, l0.slot_type, l0.reserved, l0.granted_at desc, l0.id desc
 ),
 victims as (
     select l.id
     from lease l
     where l.state = 'ENDED'
-      and coalesce(l.ended_at, l.requested_at) < $1
+      and coalesce(l.ended_at, l.requested_at)
+          < case when l.slot_type in ('WORKSPACE', 'ADHOC') then $1::timestamptz else $2::timestamptz end
       and l.id not in (select id from priced)
-    limit $2
+    limit $3
 )
 delete from lease where id in (select id from victims)
 `
 
 type DeleteEndedLeasesBatchParams struct {
-	EndedAt *time.Time
-	Limit   int32
+	AgentCutoff time.Time
+	Cutoff      time.Time
+	Batch       int32
 }
 
+// A WORKSPACE or ADHOC lease goes at its own cutoff: an agent's lease is renewed many times a day.
+// Kept whatever their age are the leases the next grants are priced by (LastGrantedCharges,
+// NewestGrantedChargeBySlotType): the newest granted one of each target and pool, and for
+// workspaces also the newest whose target is gone, which prices a target that ran none yet.
 func (q *Queries) DeleteEndedLeasesBatch(ctx context.Context, arg DeleteEndedLeasesBatchParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteEndedLeasesBatch, arg.EndedAt, arg.Limit)
+	result, err := q.db.Exec(ctx, deleteEndedLeasesBatch, arg.AgentCutoff, arg.Cutoff, arg.Batch)
 	if err != nil {
 		return 0, err
 	}

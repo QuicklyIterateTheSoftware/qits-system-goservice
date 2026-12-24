@@ -226,18 +226,23 @@ set priority = $3
 where owner_app = $1 and work_key = $2 and state <> 'ENDED';
 
 -- name: DeleteEndedLeasesBatch :execrows
+-- A WORKSPACE or ADHOC lease goes at its own cutoff: an agent's lease is renewed many times a day.
+-- Kept whatever their age are the leases the next grants are priced by (LastGrantedCharges,
+-- NewestGrantedChargeBySlotType): the newest granted one of each target and pool, and for
+-- workspaces also the newest whose target is gone, which prices a target that ran none yet.
 with priced as (
-    select distinct on (l0.target_id, l0.slot_type) l0.id
+    select distinct on (l0.target_id, l0.slot_type, l0.reserved) l0.id
     from lease l0
-    where l0.target_id is not null and l0.granted_at is not null
-    order by l0.target_id, l0.slot_type, l0.granted_at desc, l0.id desc
+    where l0.granted_at is not null and (l0.target_id is not null or l0.slot_type = 'WORKSPACE')
+    order by l0.target_id, l0.slot_type, l0.reserved, l0.granted_at desc, l0.id desc
 ),
 victims as (
     select l.id
     from lease l
     where l.state = 'ENDED'
-      and coalesce(l.ended_at, l.requested_at) < $1
+      and coalesce(l.ended_at, l.requested_at)
+          < case when l.slot_type in ('WORKSPACE', 'ADHOC') then sqlc.arg('agent_cutoff')::timestamptz else sqlc.arg('cutoff')::timestamptz end
       and l.id not in (select id from priced)
-    limit $2
+    limit sqlc.arg('batch')
 )
 delete from lease where id in (select id from victims);
