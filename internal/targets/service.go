@@ -695,7 +695,7 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 			if v, ok := in.Maximums[SlotWorkspace]; ok {
 				t.MaxWorkspace = intPtrToInt32Ptr(v)
 			}
-			if v, ok := in.Maximums[SlotDesk]; ok {
+			if v, ok := in.Maximums[PoolDesk]; ok {
 				t.MaxDesk = intPtrToInt32Ptr(v)
 			}
 		}
@@ -1270,6 +1270,9 @@ func (s *Service) ListWarmImages(ctx context.Context) ([]WarmImageView, error) {
 	}
 	out := make([]WarmImageView, 0, len(rows))
 	for _, r := range rows {
+		if r.SlotType == string(SlotDesk) { // nothing moves the retired type's row any more (qits-4856)
+			continue
+		}
 		out = append(out, WarmImageToView(r))
 	}
 	return out, nil
@@ -1696,10 +1699,8 @@ func (s *Service) probeImage() string {
 	if wi, err := s.q.GetWarmImage(ctx, string(SlotWorkspace)); err == nil && wi.Image != "" {
 		return wi.Image
 	}
-	for _, st := range []SlotType{SlotWorkspace, SlotDesk} {
-		if img, err := s.q.NewestImageBySlotType(ctx, string(st)); err == nil && img != "" {
-			return img
-		}
+	if img, err := s.q.NewestImageBySlotType(ctx, string(SlotWorkspace)); err == nil && img != "" {
+		return img
 	}
 	return s.cfg.Targets.ProbeImageFallback
 }

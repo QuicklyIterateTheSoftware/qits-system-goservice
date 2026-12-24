@@ -26,17 +26,17 @@ func (f *offlineFleet) allocAllow(table string) {
 
 func TestAllocAReleasedImageNoWarmSlotNamesIsFoundOnTheLeasesThatRunIt(t *testing.T) {
 	f := newOfflineFleet(t)
-	// qits/workspace warms WORKSPACE and DESK: never unmapped.
+	// qits/workspace warms WORKSPACE: never unmapped.
 	if st, ok := f.svc.SlotImageUnmapped(f.ctx, "qits/workspace"); ok {
 		t.Fatalf("qits/workspace is mapped, not %s", st)
 	}
 	if _, ok := f.svc.SlotImageUnmapped(f.ctx, "qits/project-agent"); ok {
 		t.Fatal("no lease runs qits/project-agent")
 	}
-	f.allocLease(allocLeaseSpec{slot: "DESK", owner: "qits-projects", ownerRef: "d", state: "QUEUED",
+	f.allocLease(allocLeaseSpec{slot: "WORKSPACE", owner: "qits-workspaces", ownerRef: "d", state: "QUEUED",
 		spec: `{"image":"registry.qits.wohlben.eu/qits/project-agent:2026.1220.154118"}`})
-	if st, ok := f.svc.SlotImageUnmapped(f.ctx, "qits/project-agent"); !ok || st != targets.SlotDesk {
-		t.Fatalf("the desks run it: %s %v", st, ok)
+	if st, ok := f.svc.SlotImageUnmapped(f.ctx, "qits/project-agent"); !ok || st != targets.SlotWorkspace {
+		t.Fatalf("the workspaces run it: %s %v", st, ok)
 	}
 	// A digest, and no registry host, still name the repository.
 	f.allocLease(allocLeaseSpec{slot: "WORKSPACE", owner: "qits-workspaces", ownerRef: "w", state: "QUEUED",
@@ -55,7 +55,7 @@ func TestAllocAWarmImageIsListedOnceItMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	views, err := f.svc.ListWarmImages(f.ctx)
-	if err != nil || len(views) != 2 {
+	if err != nil || len(views) != 1 || views[0].SlotType.String() != "WORKSPACE" {
 		t.Fatalf("%+v %v", views, err)
 	}
 	for _, v := range views {
@@ -64,8 +64,25 @@ func TestAllocAWarmImageIsListedOnceItMoved(t *testing.T) {
 			t.Fatalf("%+v", v)
 		}
 	}
-	if views[0].SlotType == views[1].SlotType {
-		t.Fatal("one row per slot")
+}
+
+// What a version that still warmed DESK left behind (qits-4856): its row is neither listed nor
+// moved, and a release it queued for it is dropped.
+func TestAllocTheRetiredDeskRowWarmsNothing(t *testing.T) {
+	f := newOfflineFleet(t)
+	f.allocExec(`insert into warm_image (slot_type, package_name, version, image, updated_at) values ('DESK', 'qits/workspace', '2026.1', 'registry/qits/workspace:2026.1', now())`)
+	f.allocExec(`insert into warm_image_pending_release (slot_type, package_name, version, queued_at) values ('DESK', 'qits/workspace', '2026.2', now())`)
+	if moved, err := f.svc.FlushWarmReleases(f.ctx); err != nil || moved != 0 {
+		t.Fatalf("moved %d %v", moved, err)
+	}
+	if pending, err := f.q.ListWarmImagePendingReleases(f.ctx); err != nil || len(pending) != 0 {
+		t.Fatalf("still queued: %v %v", pending, err)
+	}
+	if row, err := f.q.GetWarmImage(f.ctx, "DESK"); err != nil || row.Version != "2026.1" {
+		t.Fatalf("the row moved: %+v %v", row, err)
+	}
+	if views, err := f.svc.ListWarmImages(f.ctx); err != nil || len(views) != 0 {
+		t.Fatalf("listed: %+v %v", views, err)
 	}
 }
 
@@ -145,11 +162,11 @@ func TestAllocWhatTheWarmImagesAnswerWhenTheDatabaseFailsThem(t *testing.T) {
 	f.allocExec("alter table wipr_x rename to warm_image_pending_release")
 
 	// Restored, the queued release finishes: the refused flush had moved WORKSPACE and stopped at
-	// its delete, so DESK, still queued, moves now; nothing was lost on the way.
-	if moved, err := f.svc.FlushWarmReleases(f.ctx); err != nil || moved != 1 {
-		t.Fatalf("DESK moves: %d %v", moved, err)
+	// its delete, so only the delete is left; nothing was lost on the way.
+	if moved, err := f.svc.FlushWarmReleases(f.ctx); err != nil || moved != 0 {
+		t.Fatalf("already moved: %d %v", moved, err)
 	}
-	if rows, _ := f.svc.ListWarmImages(f.ctx); len(rows) != 2 || rows[0].Version != v1 {
+	if rows, _ := f.svc.ListWarmImages(f.ctx); len(rows) != 1 || rows[0].Version != v1 {
 		t.Fatalf("%+v", rows)
 	}
 }

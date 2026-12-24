@@ -36,18 +36,18 @@ func TestSlotAllocatorReservationsAndMaximums(t *testing.T) {
 		Total:        4,
 		Connected:    true,
 		SignedIn:     true,
-		Reservations: map[targets.SlotType]int{targets.SlotDesk: 2, targets.SlotWorkspace: 1},
-		Maximums:     map[targets.SlotType]*int{targets.SlotDesk: &maxDesk},
-		Used:         map[targets.SlotType]int{targets.SlotDesk: 1},
+		Reservations: map[targets.SlotType]int{targets.PoolDesk: 2, targets.SlotWorkspace: 1},
+		Maximums:     map[targets.SlotType]*int{targets.PoolDesk: &maxDesk},
+		Used:         map[targets.SlotType]int{targets.PoolDesk: 1},
 	}
 
 	// 1 DESK already used; maxDesk=2; reservedWS=1 leaves 3 total for non-WS -> 1 more DESK fits.
-	if !targets.SlotsFit(t1, targets.SlotDesk) {
+	if !targets.SlotsFit(t1, targets.PoolDesk) {
 		t.Fatal("expected DESK slot to fit (used 1, max 2, reservedWS 1, total 4)")
 	}
 	// If 2 DESKs are used, maxDesk=2 refuses a 3rd DESK.
-	t1.Used[targets.SlotDesk] = 2
-	if targets.SlotsFit(t1, targets.SlotDesk) {
+	t1.Used[targets.PoolDesk] = 2
+	if targets.SlotsFit(t1, targets.PoolDesk) {
 		t.Fatal("expected 3rd DESK slot to be refused by maxDesk=2")
 	}
 	// A WORKSPACE lease fits when signed in and fails when not signed in.
@@ -82,18 +82,18 @@ func TestSlotAllocatorMemoryHonoursReservations(t *testing.T) {
 		Total:        6,
 		Connected:    true,
 		SignedIn:     true,
-		Reservations: map[targets.SlotType]int{targets.SlotDesk: 1, targets.SlotWorkspace: 1},
-		Used:         map[targets.SlotType]int{targets.SlotDesk: 1},
+		Reservations: map[targets.SlotType]int{targets.PoolDesk: 1, targets.SlotWorkspace: 1},
+		Used:         map[targets.SlotType]int{targets.PoolDesk: 1},
 		Memory: targets.MemoryState{
 			CapacityBytes:  capBytes,
 			CommittedBytes: 6 * gib,
-			LastCharge:     map[targets.SlotType]int64{targets.SlotDesk: 6 * gib, targets.SlotWorkspace: 4 * gib},
+			LastCharge:     map[targets.SlotType]int64{targets.PoolDesk: 6 * gib, targets.SlotWorkspace: 4 * gib},
 		},
 	}
-	if !targets.MemoryFits(t1, targets.SlotDesk, 20*gib) {
+	if !targets.MemoryFits(t1, targets.PoolDesk, 20*gib) {
 		t.Fatal("expected a 20 GiB DESK lease to fit inside 20 GiB free memory")
 	}
-	if targets.MemoryFits(t1, targets.SlotDesk, 21*gib) {
+	if targets.MemoryFits(t1, targets.PoolDesk, 21*gib) {
 		t.Fatal("expected a 21 GiB DESK lease to be refused by memory + reserved WS")
 	}
 }

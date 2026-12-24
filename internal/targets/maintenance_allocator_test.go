@@ -60,7 +60,7 @@ func TestMaintenanceATargetInMaintenanceIsNotAvailable(t *testing.T) {
 }
 
 func TestMaintenanceItGrantsNoLeaseOfAnyType(t *testing.T) {
-	for _, slotType := range []SlotType{SlotWorkspace, SlotDesk} {
+	for _, slotType := range []SlotType{SlotWorkspace, PoolDesk} {
 		d := maAllocate([]TargetSlots{maProofInMaintenance()}, maLease(slotType, ""))
 		if d.Granted() {
 			t.Errorf("%s granted", slotType)
@@ -128,7 +128,7 @@ func TestMaintenanceIsTheFirstReasonGiven(t *testing.T) {
 	// Disconnected and quarantined too: maintenance explains both, so it is what a lease reads.
 	away := TargetSlots{ID: maProof, Name: "ws-proof", Total: 4, Connected: false, Quarantined: true, SignedIn: true}.
 		WithMaintenance(maInMaintenance)
-	if got := slotRefusal(away, SlotDesk, 0); got != maInMaintenance {
+	if got := slotRefusal(away, PoolDesk, 0); got != maInMaintenance {
 		t.Errorf("slotRefusal = %q", got)
 	}
 	if got := releaseRefusal(away, SlotRelease, 100, 100*maMB); got != maInMaintenance {

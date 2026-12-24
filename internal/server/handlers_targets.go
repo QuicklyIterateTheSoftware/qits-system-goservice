@@ -99,8 +99,8 @@ func (s *Server) handlePatchTarget(ctx context.Context, call apigen.PatchTargetC
 		in.HasMaximums = true
 		in.Maximums = map[targets.SlotType]*int{}
 		for k, vb := range mRaw {
-			st, valid := targets.ParseSlotType(k)
-			if !valid || !st.CountsSlots() {
+			st, valid := targets.ParsePool(k)
+			if !valid {
 				continue
 			}
 			if string(vb) == "null" {

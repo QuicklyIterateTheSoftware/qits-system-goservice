@@ -94,12 +94,15 @@ func projInEstate(s *leaseSender, id string) (map[string]any, bool) {
 }
 
 func TestProjectALeaseWaitsForARunnerThatKeepsSessionsApart(t *testing.T) {
-	for _, slot := range []string{"WORKSPACE", "DESK"} {
-		t.Run(slot, func(t *testing.T) {
+	for name, reserved := range map[string]bool{"plain": false, "reserved": true} {
+		t.Run(name, func(t *testing.T) {
+			const slot = "WORKSPACE"
 			r := leaseNewRig(t, nil, nil)
 			r.projTarget("old", projNone)
 			silent, _ := r.projTarget("silent", `{"docker":true}`)
-			id := r.projCreate(projIn(slot, "1", projSpec(projID)))
+			in := projIn(slot, "1", projSpec(projID))
+			in.Reserved = reserved
+			id := r.projCreate(in)
 			plain := r.projOld(slot, "2")
 			r.projPass()
 			r.wantQueued(id, "waits for a target with projectSessions (connected: old=no, silent=no)")
@@ -144,7 +147,7 @@ func TestProjectADoorThatKnowsTheTargetRefuses(t *testing.T) {
 	old, _ := r.projTarget("old", projNone)
 	able, _ := r.projTarget("new", projCaps)
 
-	pinned := projIn("DESK", "pinned", projSpec(projID))
+	pinned := projIn("WORKSPACE", "pinned", projSpec(projID))
 	pinned.PinTargetID = &old
 	_, err := r.svc.CreateLease(r.ctx, projOwner, pinned)
 	leaseWant(t, err, 409, syserr.ProjectSessionsUnsupported)
@@ -159,7 +162,7 @@ func TestProjectADoorThatKnowsTheTargetRefuses(t *testing.T) {
 	leaseWant(t, err, 409, syserr.ProjectSessionsUnsupported)
 
 	// Pinned to a target that does not exist: it waits.
-	nowhere := projIn("DESK", "nowhere", projSpec(projID))
+	nowhere := projIn("WORKSPACE", "nowhere", projSpec(projID))
 	nowhere.PinTargetID = leasePtr("00000000-0000-4000-8000-000000000999")
 	r.projCreate(nowhere)
 }
@@ -175,7 +178,7 @@ func TestProjectALeaseFixedToATargetThatCannotWaits(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
 	old, _ := r.projTarget("old", projCaps)
 	r.projTarget("new", projCaps)
-	onVolume, pinned := projIn("WORKSPACE", "volume", projSpec(projID)), projIn("DESK", "pin", projSpec(projID))
+	onVolume, pinned := projIn("WORKSPACE", "volume", projSpec(projID)), projIn("WORKSPACE", "pin", projSpec(projID))
 	r.projVolume(*onVolume.WorkKey, old)
 	pinned.PinTargetID = &old
 	r.exec("update target set quarantined_at=now() where id=$1", old) // nothing is placed yet
@@ -240,10 +243,10 @@ func TestProjectANewSpecAndARefreshKeepTheRule(t *testing.T) {
 func TestProjectANewSpecWithoutOneIsRefused(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
 	for _, slot := range []string{"WORKSPACE", "DESK"} {
-		kept := r.projCreate(projIn(slot, "kept-"+slot, projSpec(projID)))
+		kept := r.projCreate(projIn("WORKSPACE", "kept-"+slot, projSpec(projID)))
 		old := r.projOld(slot, "old-"+slot)
 		for what, spec := range map[string]map[string]any{"absent": leaseSpec(), "null": projSpec(nil)} {
-			_, err := r.svc.CreateLease(r.ctx, projOwner, projIn(slot, "new", spec))
+			_, err := r.svc.CreateLease(r.ctx, projOwner, projIn("WORKSPACE", "new", spec))
 			leaseWant(t, err, 400, syserr.ProjectRequired)
 			if !strings.Contains(err.Error(), "spec.project") {
 				t.Errorf("%s: %v does not name spec.project", what, err)
@@ -364,5 +367,5 @@ func TestProjectABadOrMisplacedProjectIsRefused(t *testing.T) {
 	_, err := r.svc.PutReleasePreparer(r.ctx, leaseRelease, projSpec(projID))
 	leaseWant(t, err, 400, "")
 
-	r.projCreate(projIn("DESK", "longest", projSpec(strings.Repeat("p", 64))))
+	r.projCreate(projIn("WORKSPACE", "longest", projSpec(strings.Repeat("p", 64))))
 }

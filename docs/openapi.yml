@@ -195,7 +195,9 @@ components:
       properties:
         slotType:
           type: string
-          description: "WORKSPACE, DESK, RELEASE, IMAGE_BUILD or ADHOC; must be the caller's"
+          description: "WORKSPACE, RELEASE, IMAGE_BUILD or ADHOC; must be the caller's.\
+            \ DESK is retired and answers 400 (qits-4856): the desk runs in a WORKSPACE\
+            \ lease with reserved true"
         ownerRef:
           type: string
           description: "The owner's own key for the work (a run id, a row id)"
@@ -291,8 +293,8 @@ components:
         reserved:
           type: boolean
           description: "Asks for the capacity a target reserves apart from its other\
-            \ workspaces (qits-4851), which no other WORKSPACE lease may take. Only\
-            \ on a WORKSPACE lease; default false"
+            \ workspaces (qits-4851), its desk slots, which no other WORKSPACE lease\
+            \ may take. Only on a WORKSPACE lease; default false"
         requires:
           # A capability that is not known is refused as UNKNOWN_CAPABILITY.
           x-qits-raw: true
@@ -1153,7 +1155,7 @@ components:
               format: int32
               minimum: 0
               maximum: 1024
-              description: Slots reserved for the desk.
+              description: Slots reserved for the projects' own agents, such as the desk.
         maximums:
           type: object
           description: "The most leases per type the target runs at once, at least that type's
@@ -1668,7 +1670,8 @@ components:
             \ however many shared slots are free"
         used:
           $ref: "#/components/schemas/SlotCounts"
-          description: "GRANTED, RUNNING and ENDING leases per type"
+          description: "GRANTED, RUNNING and ENDING leases: workspace counts the\
+            \ WORKSPACE leases without reserved, desk those with it"
         login:
           $ref: "#/components/schemas/TargetLogin"
         credentialVolume:

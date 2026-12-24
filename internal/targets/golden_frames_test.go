@@ -255,7 +255,12 @@ func goldenLease(r *leaseRig, target string, l map[string]any) {
 			r.t.Fatalf("preparer: %v", err)
 		}
 	} else {
-		in := targets.CreateLeaseInput{SlotType: slot, OwnerRef: id, WorkKey: text("workVolume"), Spec: maps.Clone(spec)}
+		// A DESK lease is asked for by nobody any more (qits-4856): one from before is stored as one.
+		asked := slot
+		if slot == "DESK" {
+			asked = "WORKSPACE"
+		}
+		in := targets.CreateLeaseInput{SlotType: asked, OwnerRef: id, WorkKey: text("workVolume"), Spec: maps.Clone(spec)}
 		if slot == "RELEASE" || slot == "IMAGE_BUILD" {
 			mb, err := strconv.Atoi(strings.TrimSuffix(*text("memory"), "m"))
 			if err != nil {
@@ -297,8 +302,8 @@ func goldenLease(r *leaseRig, target string, l map[string]any) {
 		if err != nil {
 			r.t.Fatalf("create lease: %v", err)
 		}
-		r.exec("update lease set id=$2, target_id=$3, spec_hash=$4, spec = case when $5 then spec - 'project' else spec end where id=$1",
-			v.ID, id, target, *hash, old)
+		r.exec("update lease set id=$2, target_id=$3, spec_hash=$4, spec = case when $5 then spec - 'project' else spec end, slot_type=$6 where id=$1",
+			v.ID, id, target, *hash, old, slot)
 	}
 	state := "RUNNING"
 	if l["desired"] == "ENDED" {

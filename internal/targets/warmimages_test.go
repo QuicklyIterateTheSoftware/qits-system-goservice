@@ -45,14 +45,13 @@ func warmRow(t *testing.T, q *store.Queries, slot string) store.WarmImage {
 }
 
 // The cause of qits-4286: the default map named "qits/qits-workspace", which nothing releases.
-// qits-4309: desks run qits/workspace (qits-4214), and qits/project-agent is released by nothing
-// since qits-projects-daemon retired, so qits/workspace warms both slots and every warm package
-// is a released slot image.
+// qits-4309: qits/project-agent is released by nothing since qits-projects-daemon retired, and every
+// warm package is a released slot image. The DESK slot is retired too (qits-4856).
 func TestWarmImagePackagesNameTheReleasedSlotImages(t *testing.T) {
 	cfg := config.FromEnv()
 	got := cfg.Targets.WarmImagePackages["qits/workspace"]
-	if len(got) != 2 || got[0] != "WORKSPACE" || got[1] != "DESK" {
-		t.Errorf("WarmImagePackages[qits/workspace] = %v, want [WORKSPACE DESK]", got)
+	if len(got) != 1 || got[0] != "WORKSPACE" {
+		t.Errorf("WarmImagePackages[qits/workspace] = %v, want [WORKSPACE]", got)
 	}
 	for pkg := range cfg.Targets.WarmImagePackages {
 		if _, ok := config.ReleasedSlotImages[pkg]; !ok {
@@ -108,7 +107,7 @@ func TestOnSoftwareReleaseWarmsTheSlotAndKeepsTheNewest(t *testing.T) {
 	if err := svc.OnSoftwareRelease(ctx, "qits/workspace", "2026.1220.154732", nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, slot := range []string{"WORKSPACE", "DESK"} {
+	for _, slot := range []string{"WORKSPACE"} {
 		if got := warmRow(t, q, slot).Image; got != "registry.qits.wohlben.eu/qits/workspace:2026.1220.194722" {
 			t.Fatalf("%s image = %q, want the newest qits/workspace", slot, got)
 		}
@@ -121,8 +120,8 @@ func TestOnSoftwareReleaseWarmsTheSlotAndKeepsTheNewest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 2 {
-		t.Fatalf("warm images = %d rows, want 2 (an unrelated image warms nothing)", len(rows))
+	if len(rows) != 1 {
+		t.Fatalf("warm images = %d rows, want 1 (an unrelated image warms nothing)", len(rows))
 	}
 }
 
@@ -159,11 +158,11 @@ func TestQueuedWarmReleasesMoveOnlyTheNewestPerSlot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if moved != 2 {
-		t.Fatalf("moved = %d, want 2", moved)
+	if moved != 1 {
+		t.Fatalf("moved = %d, want 1", moved)
 	}
-	// Both slots take the newest qits/workspace; the replayed qits/project-agent releases warm nothing.
-	for _, slot := range []string{"WORKSPACE", "DESK"} {
+	// The slot takes the newest qits/workspace; the replayed qits/project-agent releases warm nothing.
+	for _, slot := range []string{"WORKSPACE"} {
 		if got := warmRow(t, q, slot).Image; got != "registry.qits.wohlben.eu/qits/workspace:2026.1220.194722" {
 			t.Fatalf("%s image = %q", slot, got)
 		}

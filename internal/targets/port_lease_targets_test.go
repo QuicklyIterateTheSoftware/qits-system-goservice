@@ -295,7 +295,7 @@ func TestLeasePatchTargetRefusesWhatItCannotSet(t *testing.T) {
 		{"a long description", targets.PatchTargetInput{Description: &long, HasDescription: true}, 400, ""},
 		{"a negative reserve", targets.PatchTargetInput{NodeMemoryReserveBytes: leasePtr(int64(-1)), HasNodeMemoryReserve: true}, 400, ""},
 		{"a reservation above the maximum", targets.PatchTargetInput{Reservations: &targets.ReservationsInput{Desk: leasePtr(targets.SlotsMax + 1)}}, 400, ""},
-		{"a maximum above the maximum", targets.PatchTargetInput{Maximums: map[targets.SlotType]*int{targets.SlotDesk: leasePtr(-2)}, HasMaximums: true}, 400, ""},
+		{"a maximum above the maximum", targets.PatchTargetInput{Maximums: map[targets.SlotType]*int{targets.PoolDesk: leasePtr(-2)}, HasMaximums: true}, 400, ""},
 		{"too many slots", targets.PatchTargetInput{Slots: leasePtr(targets.SlotsMax + 1), HasSlots: true}, 400, ""},
 		{"an unknown host cleanup", targets.PatchTargetInput{HostCleanup: leasePtr("ALL")}, 400, ""},
 		{"reservations above the total", targets.PatchTargetInput{Reservations: &targets.ReservationsInput{Workspace: leasePtr(3), Desk: leasePtr(3)}}, 409, syserr.ReservationsExceedTotal},
@@ -423,7 +423,7 @@ func TestLeasePatchTargetSetsItsSettingsAndTellsItsRunner(t *testing.T) {
 	s.clear()
 	v, err := r.svc.PatchTarget(r.ctx, id, targets.PatchTargetInput{
 		Reservations: &targets.ReservationsInput{Workspace: leasePtr(1), Desk: leasePtr(1)},
-		Maximums:     map[targets.SlotType]*int{targets.SlotWorkspace: leasePtr(3), targets.SlotDesk: leasePtr(2)}, HasMaximums: true,
+		Maximums:     map[targets.SlotType]*int{targets.SlotWorkspace: leasePtr(3), targets.PoolDesk: leasePtr(2)}, HasMaximums: true,
 		NodeMemoryReserveBytes: leasePtr(int64(1 << 30)), HasNodeMemoryReserve: true,
 		Slots: leasePtr(6), HasSlots: true,
 		HostCleanup: leasePtr(" node "),
@@ -445,7 +445,7 @@ func TestLeasePatchTargetSetsItsSettingsAndTellsItsRunner(t *testing.T) {
 	// Clearing the description and the maximums.
 	v, err = r.svc.PatchTarget(r.ctx, id, targets.PatchTargetInput{
 		Description: leasePtr("  "), HasDescription: true,
-		Maximums: map[targets.SlotType]*int{targets.SlotWorkspace: nil, targets.SlotDesk: nil}, HasMaximums: true,
+		Maximums: map[targets.SlotType]*int{targets.SlotWorkspace: nil, targets.PoolDesk: nil}, HasMaximums: true,
 	})
 	if err != nil || v.Description != nil {
 		t.Fatalf("clear = %+v, %v", v.Description, err)

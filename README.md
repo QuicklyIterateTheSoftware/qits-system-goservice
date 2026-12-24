@@ -95,11 +95,11 @@ target's view shows what its runner reported under `capabilities`.
 
 ## A project's own session files (qits-4739)
 
-A `WORKSPACE` or `DESK` lease names its project's id in `spec.project`. The runner gives the
+A `WORKSPACE` lease names its project's id in `spec.project`. The runner gives the
 container a session volume of that project, so it does not see other projects' session files. A runner
 that cannot do this ignores the field and shows the shared files, so it is never given such a lease:
 
-- **A new spec must name it.** A create or a new spec of a `WORKSPACE` or `DESK` lease without
+- **A new spec must name it.** A create or a new spec of a `WORKSPACE` lease without
   `spec.project`, or with null, answers 400 `PROJECT_REQUIRED`: its container would see every
   project's session files. The other lease types are not asked for one.
 - **Placement** asks only targets whose runner's hello reports `projectSessions` true. While no

@@ -113,7 +113,6 @@ func TestRoles(t *testing.T) {
 	// target: a caller with that one role is the client the state was set up for.
 	owners := map[string]struct{ role, subject string }{
 		gmWorkspacesBearer:    {"qits:system", tenantWorkspaces.client},
-		gmProjectsBearer:      {"qits:system", tenantProjects.client},
 		gmReleaseBearer:       {"qits:system", tenantReleases.client},
 		gmNetworkAccessBearer: {"qits:system", "dev-qits-network-access"},
 		gmRegBearer:           {"qits:target-runner-registration", gmRegSubject},

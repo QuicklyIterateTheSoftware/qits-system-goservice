@@ -297,9 +297,11 @@ func (s *Service) heldForIsolationInTx(ctx context.Context, q *store.Queries, l 
 	return true, nil
 }
 
-// Capacity answers GET /system/api/targets/capacity?slotType=...
+// Capacity answers GET /system/api/targets/capacity?slotType=...; for DESK it is the desk pool's, as
+// long as the type can be asked for.
 func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView, error) {
 	var out CapacityView
+	counted := slotType.CountedAs(false)
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		targetRows, err := q.ListTargets(ctx)
 		if err != nil {
@@ -328,7 +330,7 @@ func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView
 		queuedCount := 0
 		var requests []AllocRequest
 		for _, l := range queuedRows {
-			if SlotTypeCounted(l) == slotType {
+			if SlotTypeCounted(l) == counted {
 				queuedCount++
 			}
 			pinned := strOrEmpty(l.PinTargetID)
@@ -370,7 +372,7 @@ func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView
 		if err != nil {
 			return err
 		}
-		grantables := Grantable(slots, requests, slotType, newestCharges[slotType], runs.keeps)
+		grantables := Grantable(slots, requests, counted, newestCharges[counted], runs.keeps)
 		heldSum, grantableSum := 0, 0
 		entries := make([]TargetCapacityView, 0, len(grantables))
 		for _, g := range grantables {
@@ -512,7 +514,7 @@ func (s *Service) estateFor(ctx context.Context, targetID string, projectSession
 			res := targetReservations(t)
 			maxm := targetMaximums(t)
 			for _, wi := range wis {
-				if st, ok := ParseSlotType(wi.SlotType); ok && CanEverRun(int(t.SlotsTotal), res, maxm, st) {
+				if warmsTarget(wi.SlotType, int(t.SlotsTotal), res, maxm) {
 					warmImages = append(warmImages, wi.Image)
 				}
 			}
@@ -611,7 +613,7 @@ func (s *Service) usedCountsByTarget(ctx context.Context, q *store.Queries) (map
 		if r.TargetID == nil {
 			continue
 		}
-		st, ok := ParseSlotType(r.SlotType)
+		st, ok := parseCounted(r.SlotType)
 		if !ok {
 			continue
 		}
@@ -633,7 +635,7 @@ func (s *Service) lastChargesInTx(ctx context.Context, q *store.Queries) (map[st
 		if r.TargetID == nil {
 			continue
 		}
-		st, ok := ParseSlotType(r.SlotType)
+		st, ok := parseCounted(r.SlotType)
 		if !ok {
 			continue
 		}
@@ -654,7 +656,7 @@ func (s *Service) newestChargesInTx(ctx context.Context, q *store.Queries) (map[
 	}
 	out := map[SlotType]int64{}
 	for _, r := range rows {
-		st, ok := ParseSlotType(r.SlotType)
+		st, ok := parseCounted(r.SlotType)
 		if !ok {
 			continue
 		}
@@ -1328,13 +1330,10 @@ func leaseToUpdateParams(l store.Lease) store.UpdateLeaseParams {
 	}
 }
 
-// SlotTypeCounted is the slot type l counts as when leases are placed: its own, and DESK for a
-// reserved WORKSPACE lease (qits-4851), which takes the capacity a target's DESK reservation holds.
-// The aggregate queries over leases count the same way.
+// SlotTypeCounted is the slot type l counts as when leases are placed: its own, and PoolDesk for a
+// reserved WORKSPACE lease (qits-4851), which takes the capacity a target keeps apart for it. The
+// aggregate queries over leases count the same way.
 func SlotTypeCounted(l store.Lease) SlotType {
-	if l.Reserved {
-		return SlotDesk
-	}
 	st, _ := ParseSlotType(l.SlotType)
-	return st
+	return st.CountedAs(l.Reserved)
 }

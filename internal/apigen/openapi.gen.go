@@ -100,7 +100,8 @@ type ContainerSummary struct {
 
 // CreateLeaseRequest is the document's schema.
 type CreateLeaseRequest struct {
-	// WORKSPACE, DESK, RELEASE, IMAGE_BUILD or ADHOC; must be the caller's
+	// WORKSPACE, RELEASE, IMAGE_BUILD or ADHOC; must be the caller's. DESK is retired and answers
+	// 400 (qits-4856): the desk runs in a WORKSPACE lease with reserved true
 	SlotType string `json:"slotType"`
 	// The owner's own key for the work (a run id, a row id)
 	OwnerRef  string `json:"ownerRef"`
@@ -160,8 +161,9 @@ type CreateLeaseRequest struct {
 	// takes no releaseMemory, repository, imageBuild, pinTargetId, avoidTargetId, adopt or
 	// requires
 	Holder *string `json:"holder"`
-	// Asks for the capacity a target reserves apart from its other workspaces (qits-4851), which
-	// no other WORKSPACE lease may take. Only on a WORKSPACE lease; default false
+	// Asks for the capacity a target reserves apart from its other workspaces (qits-4851), its
+	// desk slots, which no other WORKSPACE lease may take. Only on a WORKSPACE lease; default
+	// false
 	Reserved *bool `json:"reserved,omitempty"`
 	// The capabilities the lease's target must report true in its runner's hello (qits-4171),
 	// each named once: kvm. Stored in the lease's spec as spec.requires, which a replaced spec
@@ -1219,7 +1221,8 @@ type Target struct {
 	// The most leases per type the target runs at once; null is no ceiling. The limit a
 	// reservation is not: a type at its maximum waits however many shared slots are free
 	Maximums SlotCounts `json:"maximums"`
-	// GRANTED, RUNNING and ENDING leases per type
+	// GRANTED, RUNNING and ENDING leases: workspace counts the WORKSPACE leases without reserved,
+	// desk those with it
 	Used             SlotCounts  `json:"used"`
 	Login            TargetLogin `json:"login"`
 	CredentialVolume *string     `json:"credentialVolume"`

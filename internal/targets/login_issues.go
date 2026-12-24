@@ -174,7 +174,7 @@ func cut(s string, limit int) string {
 func targetNeedsLogin(t store.Target) bool {
 	res := targetReservations(t)
 	maxm := targetMaximums(t)
-	for _, st := range []SlotType{SlotWorkspace, SlotDesk} {
+	for _, st := range []SlotType{SlotWorkspace, PoolDesk} {
 		if CanEverRun(int(t.SlotsTotal), res, maxm, st) {
 			return true
 		}

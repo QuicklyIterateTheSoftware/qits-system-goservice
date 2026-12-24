@@ -112,7 +112,7 @@ func TestAllocAFourGigabyteLeaseOnAnEightGigabyteTargetLeavesRoomForFourThousand
 func TestAllocAnyNumberOfLeasesFitWhileTheirMemoryFits(t *testing.T) {
 	// One slot, already taken by a desk: RELEASE takes none, so 8 leases of 1000 MB fit and a 9th waits.
 	one := allocRelTarget(allocA, "alpha", 1, 8000, 0)
-	one.Used = map[SlotType]int{SlotDesk: 1}
+	one.Used = map[SlotType]int{PoolDesk: 1}
 	var queue []AllocRequest
 	for i := 0; i < 9; i++ {
 		queue = append(queue, allocBuild(1000))
@@ -145,7 +145,7 @@ func TestAllocReleaseLeasesTakeNoSlotAndTheSlotRuleNeverGrantsOne(t *testing.T) 
 	if CanEverRun(4, nil, nil, SlotRelease) {
 		t.Fatal("RELEASE never runs by slots")
 	}
-	if !CanEverRun(4, nil, nil, SlotDesk) {
+	if !CanEverRun(4, nil, nil, PoolDesk) {
 		t.Fatal("a DESK runs on 4 free slots")
 	}
 }

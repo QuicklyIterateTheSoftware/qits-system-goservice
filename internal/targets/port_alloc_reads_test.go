@@ -106,14 +106,14 @@ func TestAllocTheSlotsATargetsMemoryHolds(t *testing.T) {
 
 	// The settings door refuses a maximum the memory cannot hold, naming what it holds.
 	three := 3
-	_, err := f.svc.PatchTarget(f.ctx, box, targets.PatchTargetInput{Maximums: map[targets.SlotType]*int{targets.SlotDesk: &three}, HasMaximums: true})
+	_, err := f.svc.PatchTarget(f.ctx, box, targets.PatchTargetInput{Maximums: map[targets.SlotType]*int{targets.PoolDesk: &three}, HasMaximums: true})
 	var se *syserr.Error
 	if !allocAsSyserr(err, &se) || se.Status != http.StatusBadRequest || se.Code != syserr.SlotsExceedMemory ||
-		se.Message != "target box holds at most 2 DESK lease(s) of 6 GiB (14 GiB), not 3" {
+		se.Message != "target box holds at most 2 desk lease(s) of 6 GiB (14 GiB), not 3" {
 		t.Fatalf("refusal %v", err)
 	}
 	two := 2
-	v, err := f.svc.PatchTarget(f.ctx, box, targets.PatchTargetInput{Maximums: map[targets.SlotType]*int{targets.SlotDesk: &two}, HasMaximums: true})
+	v, err := f.svc.PatchTarget(f.ctx, box, targets.PatchTargetInput{Maximums: map[targets.SlotType]*int{targets.PoolDesk: &two}, HasMaximums: true})
 	if err != nil || v.SlotsTotal != 4 || v.Slots.Source.String() != "MEMORY" {
 		t.Fatalf("accepted %+v %v", v.SlotsTotal, err)
 	}

@@ -103,8 +103,8 @@ func TestALiveSlotImageReleaseWarmsItsSlot(t *testing.T) {
 	if err := handleSoftwareRelease(f.ctx, f.deps, release("qits/project-agent", "2026.1220.154118", "qits-projects-daemon")); err != nil {
 		t.Fatal(err)
 	}
-	// One qits/workspace release warms both slots (qits-4309); qits/project-agent warms nothing.
-	for _, slot := range []string{"WORKSPACE", "DESK"} {
+	// qits/project-agent warms nothing (qits-4309).
+	for _, slot := range []string{"WORKSPACE"} {
 		if got := f.image(t, slot); got != "registry.qits.wohlben.eu/qits/workspace:2026.1220.194722" {
 			t.Fatalf("%s = %q", slot, got)
 		}
@@ -134,7 +134,7 @@ func TestAReplayQueuesUntilCaughtUpThenTheNewestMoves(t *testing.T) {
 	if err := handleSoftwareRelease(f.ctx, f.deps, release("qits/workspace", "2026.1220.150000", "qits-workspace-daemon")); err != nil {
 		t.Fatal(err)
 	}
-	for _, slot := range []string{"WORKSPACE", "DESK"} {
+	for _, slot := range []string{"WORKSPACE"} {
 		if got := f.image(t, slot); got != "registry.qits.wohlben.eu/qits/workspace:2026.1220.194722" {
 			t.Fatalf("%s = %q, want the newest replayed (an older live release never moves it back)", slot, got)
 		}
@@ -142,7 +142,7 @@ func TestAReplayQueuesUntilCaughtUpThenTheNewestMoves(t *testing.T) {
 	if err := handleSoftwareRelease(f.ctx, f.deps, release("qits/workspace", "2026.1220.200000", "qits-workspace-godaemon")); err != nil {
 		t.Fatal(err)
 	}
-	for _, slot := range []string{"WORKSPACE", "DESK"} {
+	for _, slot := range []string{"WORKSPACE"} {
 		if got := f.image(t, slot); got != "registry.qits.wohlben.eu/qits/workspace:2026.1220.200000" {
 			t.Fatalf("%s = %q, want the live release", slot, got)
 		}
@@ -169,10 +169,10 @@ func TestAReleaseItCannotMapIsAWarnNotASilentSkip(t *testing.T) {
 	}
 	f.logs.Reset()
 
-	// A DESK lease runs qits/desk-next, which no warm package names: its release is a slot image
+	// A WORKSPACE lease runs qits/desk-next, which no warm package names: its release is a slot image
 	// this service cannot warm, the very shape of qits-4286.
 	if _, err := f.q.CreateLease(f.ctx, store.CreateLeaseParams{
-		ID: ids.New().String(), SlotType: "DESK", OwnerApp: "qits-projects", OwnerRef: "desk-1",
+		ID: ids.New().String(), SlotType: "WORKSPACE", OwnerApp: "qits-projects", OwnerRef: "desk-1",
 		State: "QUEUED", Spec: []byte(`{"image":"registry.qits.wohlben.eu/qits/desk-next:2026.1220.1"}`),
 		RequestedAt: time.Now().UTC(),
 	}); err != nil {
@@ -182,7 +182,7 @@ func TestAReleaseItCannotMapIsAWarnNotASilentSkip(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := f.logs.String()
-	if !strings.Contains(out, "level=WARN") || !strings.Contains(out, "qits/desk-next") || !strings.Contains(out, "slotType=DESK") {
+	if !strings.Contains(out, "level=WARN") || !strings.Contains(out, "qits/desk-next") || !strings.Contains(out, "slotType=WORKSPACE") {
 		t.Fatalf("unmapped slot image logged no WARN: %s", out)
 	}
 	f.logs.Reset()

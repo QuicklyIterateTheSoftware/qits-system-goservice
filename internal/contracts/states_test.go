@@ -28,7 +28,7 @@ const (
 
 	gmTargetID = "00000000-0000-4000-8000-000000000001"
 	gmLeaseID  = "00000000-0000-4000-8000-000000000002"
-	// gmDeskLeaseID was qits-ci's CI lease before qits-4010 and qits-agents's AGENT lease before qits-4213.
+	// gmDeskLeaseID is the desk's: a WORKSPACE lease with reserved set (qits-4851).
 	gmDeskLeaseID        = "00000000-0000-4000-8000-000000000003"
 	gmWorkspaceLeaseID   = "00000000-0000-4000-8000-000000000004"
 	gmQueuedReleaseID    = "00000000-0000-4000-8000-000000000005"
@@ -51,11 +51,9 @@ const (
 	gmCIBearer            = "Bearer qits_tok_contract-qits-ci"
 	gmNetworkAccessBearer = "Bearer qits_tok_contract-qits-network-access"
 	gmWorkspacesBearer    = "Bearer qits_tok_contract-qits-workspaces"
-	gmProjectsBearer      = "Bearer qits_tok_contract-qits-projects"
 	gmReleaseBearer       = "Bearer qits_tok_contract-qits-release"
 
 	gmWorkspaceImage = "registry.qits.wohlben.eu/qits/workspace:2026.1"
-	gmDeskImage      = "registry.qits.wohlben.eu/qits/project-agent:2026.1"
 	gmReleaseImage   = "registry.qits.wohlben.eu/qits/build-images/maven:2026.1"
 	gmWarmVersion    = "2026.1"
 
@@ -85,7 +83,6 @@ type gmTenant struct {
 
 var (
 	tenantWorkspaces = gmTenant{"qits-workspaces-goservice", "dev-qits-workspaces-goservice", gmWorkspacesBearer, "WORKSPACE", gmWorkspaceImage, "17", "ws-17"}
-	tenantProjects   = gmTenant{"qits-projects", "dev-qits-projects", gmProjectsBearer, "DESK", gmDeskImage, gmProjectID, "desk-" + gmProjectID}
 	tenantReleases   = gmTenant{"qits-release", "dev-qits-release", gmReleaseBearer, "RELEASE", gmReleaseImage, "rr-1-build", "rel-rr-1"}
 )
 
@@ -169,9 +166,6 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"an adhoc lease of the caller claimed elsewhere": func() map[string]string { return p.adhocLease("RUNNING", "another-installation", true) },
 		"an ending adhoc lease of the caller":            func() map[string]string { return p.adhocLease("ENDING", gmClaimant, true) },
 		"an ended adhoc lease of the caller":             func() map[string]string { return p.adhocLease("ENDED", gmClaimant, true) },
-		"a queued desk lease":                            func() map[string]string { return p.tenantLease(tenantProjects, "QUEUED") },
-		"a running desk lease":                           func() map[string]string { return p.tenantLease(tenantProjects, "RUNNING") },
-		"an unused desk work volume":                     func() map[string]string { return p.tenantLease(tenantProjects, "ENDED") },
 		"a queued release lease":                         func() map[string]string { return p.tenantLease(tenantReleases, "QUEUED") },
 		"a running release lease": func() map[string]string {
 			m := p.tenantLease(tenantReleases, "RUNNING")
@@ -735,7 +729,8 @@ func (p *providerStates) aTargetWithAMaintenanceSchedule() map[string]string {
 func (p *providerStates) aConnectedTargetWithLeases() map[string]string {
 	p.aDeclaredTarget()
 	p.connectRunner(6)
-	p.seedRunningLease(gmDeskLeaseID, tenantProjects.slotType, tenantProjects.app, tenantProjects.ownerRef, "", tenantProjects.image, "1000")
+	p.seedRunningLease(gmDeskLeaseID, tenantWorkspaces.slotType, tenantWorkspaces.app, gmProjectID, "", tenantWorkspaces.image, "1000")
+	p.execSQL(`update lease set reserved=true where id=$1`, gmDeskLeaseID)
 	p.seedRunningLease(gmWorkspaceLeaseID, tenantWorkspaces.slotType, tenantWorkspaces.app, gmListedWorkspaceRef, tenantWorkspaces.workKey, tenantWorkspaces.image, "1000")
 	return map[string]string{"targetId": gmTargetID}
 }

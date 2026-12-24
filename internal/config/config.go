@@ -29,8 +29,8 @@ var (
 // probing or warming an image that never exists. The list is fixed in code on purpose: startup
 // never asks the registry, so a registry outage cannot stop the service.
 const (
-	// WorkspaceImagePackage is released by qits-workspace-godaemon. Since qits-4214 it is the one
-	// image of WORKSPACE and DESK leases alike: qits-projects-goservice pins it for desks.
+	// WorkspaceImagePackage is released by qits-workspace-godaemon. It is the image of every
+	// WORKSPACE lease.
 	WorkspaceImagePackage = "qits/workspace"
 	// BuildImagesDirectory holds the release step images qits-build-images-oci releases
 	// (qits/build-images/release-tools, ...), which RELEASE and IMAGE_BUILD leases run.
@@ -409,13 +409,12 @@ func FromEnv() Config {
 			WorkspaceImage:          workspaceImage,
 			WorkspaceImageVersion:   wsVersion,
 			// The package each warm slot image is released as, and the slots it warms (qits-4286,
-			// qits-4309). qits/workspace, built by qits-workspace-godaemon, is the image both
-			// workspaces and desks run: desks moved onto it in qits-4214, and qits-projects-daemon,
-			// which released qits/project-agent, is retired, so that name warms nothing. The Go
+			// qits-4309). qits/workspace, built by qits-workspace-godaemon, is the one image a
+			// WORKSPACE lease runs, a reserved one of a project's own agents too. The Go
 			// port named "qits/qits-workspace", which nothing releases, so warm_image stood still
 			// from the cutover (2026-12-17) until qits-4286.
 			WarmImagePackages: map[string][]string{
-				WorkspaceImagePackage: {"WORKSPACE", "DESK"},
+				WorkspaceImagePackage: {"WORKSPACE"},
 			},
 			ProbeImageFallback:       probeFallback,
 			ProjectsURL:              projectsURL,

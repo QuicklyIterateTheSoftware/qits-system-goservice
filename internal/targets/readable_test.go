@@ -68,7 +68,7 @@ func wantUnreadable(t *testing.T, what string, err error, field string) {
 // qits-4809: a spec no runner can read is refused at every door a spec comes in by, and not stored.
 func TestASpecNoRunnerCanReadIsRefusedAtEveryDoor(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
-	desk, err := r.svc.CreateLease(r.ctx, leaseRelease, targets.CreateLeaseInput{SlotType: "DESK", OwnerRef: "desk", Spec: projSpec(projID)})
+	desk, err := r.svc.CreateLease(r.ctx, leaseRelease, targets.CreateLeaseInput{SlotType: "WORKSPACE", OwnerRef: "desk", Spec: projSpec(projID)})
 	if err != nil {
 		t.Fatal(err)
 	}

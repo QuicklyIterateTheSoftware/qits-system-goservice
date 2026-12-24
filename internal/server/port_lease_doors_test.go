@@ -73,7 +73,11 @@ func TestPortLeaseDoorsTenantLifecycle(t *testing.T) {
 
 	var deskLease string
 	t.Run("a service reads its own leases and an administrator, an agent or a desk admin reads all", func(t *testing.T) {
-		status, obj, _ := s.call(desk, "POST", "/system/api/leases", `{"slotType":"DESK","ownerRef":"project-1","spec":{"image":"`+mtWorkspaceImage+`","user":"1000","project":"p-1"}}`)
+		// The DESK slot type is retired (qits-4856): a new lease of it is refused, before anything else.
+		if st, obj, _ := s.call(desk, "POST", "/system/api/leases", `{"slotType":"DESK","ownerRef":"project-1","spec":{"image":"`+mtWorkspaceImage+`","user":"1000","project":"p-1"}}`); st != 400 || !strings.Contains(pstr(obj, "message"), "reserved") {
+			t.Errorf("a DESK ask = %d %v, want 400 that names reserved", st, obj)
+		}
+		status, obj, _ := s.call(desk, "POST", "/system/api/leases", `{"slotType":"WORKSPACE","reserved":true,"ownerRef":"project-1","spec":{"image":"`+mtWorkspaceImage+`","user":"1000","project":"p-1"}}`)
 		s.expect(status, 201, obj)
 		deskLease = pstr(obj, "id")
 
@@ -94,7 +98,7 @@ func TestPortLeaseDoorsTenantLifecycle(t *testing.T) {
 		if st, obj, _ := s.call(deskAdmin, "GET", "/system/api/leases/"+deskLease, ""); st != 200 || obj["ownerRef"] != "project-1" {
 			t.Errorf("desk admin read = %d %v", st, obj)
 		}
-		_, _, filtered := s.call(s.alice, "GET", "/system/api/leases?slotType=desk&state=queued&ownerApp=qits-projects-goservice", "")
+		_, _, filtered := s.call(s.alice, "GET", "/system/api/leases?slotType=workspace&state=queued&ownerApp=qits-projects-goservice", "")
 		if len(filtered) != 1 {
 			t.Errorf("filtered = %v", filtered)
 		}

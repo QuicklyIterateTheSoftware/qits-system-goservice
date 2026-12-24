@@ -25,17 +25,26 @@ import (
 type SlotType string
 
 const (
-	SlotWorkspace  SlotType = "WORKSPACE"
+	SlotWorkspace SlotType = "WORKSPACE"
+	// SlotDesk is retired (qits-4856): the desk runs in a reserved WORKSPACE lease, and a new DESK
+	// lease is refused. A stored one is still read, and counts on PoolDesk.
 	SlotDesk       SlotType = "DESK"
 	SlotRelease    SlotType = "RELEASE"
 	SlotImageBuild SlotType = "IMAGE_BUILD"
 	SlotAdhoc      SlotType = "ADHOC"
 )
 
-// AllSlotTypes are the types a target runs, in reservation priority order. ADHOC is not one.
+// PoolDesk is what a reserved WORKSPACE lease counts as when leases are placed (SlotTypeCounted): the
+// slots a target keeps apart for the projects' own agents, its reservations.desk, maximums.desk and
+// used.desk. It is the name of a pool, not a type a lease can have: nothing stores it, and
+// ParseSlotType does not answer it.
+const PoolDesk SlotType = "desk"
+
+// AllSlotTypes are what a target counts, in reservation priority order: the types it runs, and the
+// desk pool. ADHOC is not one.
 var AllSlotTypes = []SlotType{
 	SlotWorkspace,
-	SlotDesk,
+	PoolDesk,
 	SlotRelease,
 	SlotImageBuild,
 }
@@ -64,14 +73,42 @@ func (s SlotType) UsesReleaseMemory() bool {
 // CountsSlots says whether a lease of this type takes one of a target's slots. Release work takes
 // release memory instead, and an ADHOC lease takes nothing of a target.
 func (s SlotType) CountsSlots() bool {
-	return s == SlotWorkspace || s == SlotDesk
+	return s == SlotWorkspace || s == PoolDesk
+}
+
+// CountedAs is the slot type a lease of type s counts as when leases are placed: its own, and
+// PoolDesk for a reserved one and for one of the retired DESK type.
+func (s SlotType) CountedAs(reserved bool) SlotType {
+	if reserved || s == SlotDesk {
+		return PoolDesk
+	}
+	return s
+}
+
+// ParsePool reads a member of a target's slot counts: workspace or desk.
+func ParsePool(s string) (SlotType, bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "workspace":
+		return SlotWorkspace, true
+	case string(PoolDesk):
+		return PoolDesk, true
+	}
+	return "", false
+}
+
+// parseCounted reads the slot type the aggregate queries over leases count a lease as.
+func parseCounted(s string) (SlotType, bool) {
+	if s == string(PoolDesk) {
+		return PoolDesk, true
+	}
+	return ParseSlotType(s)
 }
 
 // OnTarget says whether a target runs leases of this type.
 func (s SlotType) OnTarget() bool { return s != SlotAdhoc }
 
 func (s SlotType) NeedsSignIn() bool {
-	return s == SlotWorkspace || s == SlotDesk
+	return s == SlotWorkspace || s == PoolDesk
 }
 
 // LeaseState matches LeaseState.java.

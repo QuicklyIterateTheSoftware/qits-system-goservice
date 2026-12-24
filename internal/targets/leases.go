@@ -98,7 +98,10 @@ func (s *Service) GetLeaseView(ctx context.Context, id string) (LeaseView, error
 func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLeaseInput) (LeaseView, error) {
 	st, ok := ParseSlotType(in.SlotType)
 	if !ok {
-		return LeaseView{}, syserr.BadRequest("A lease needs a slotType: WORKSPACE, DESK, RELEASE, IMAGE_BUILD or ADHOC")
+		return LeaseView{}, syserr.BadRequest("A lease needs a slotType: WORKSPACE, RELEASE, IMAGE_BUILD or ADHOC")
+	}
+	if st == SlotDesk {
+		return LeaseView{}, syserr.BadRequest("The DESK slot type is retired: ask for a WORKSPACE lease with reserved true")
 	}
 	if strings.TrimSpace(in.OwnerRef) == "" || len(in.OwnerRef) > OwnerRefMax {
 		return LeaseView{}, syserr.BadRequest(fmt.Sprintf("A lease needs an ownerRef of at most %d characters", OwnerRefMax))

@@ -309,12 +309,16 @@ func TestQueriesLeaseLists(t *testing.T) {
 		newest, err := q.NewestGrantedChargeBySlotType(ctx)
 		must(t, err)
 		eq(t, "newest per slot", len(newest), 4)
-		eq(t, "first slot", newest[0].SlotType, "DESK")
+		desk := 0
 		for _, n := range newest {
+			if n.SlotType == "desk" { // a lease of the retired DESK type counts on the desk pool
+				desk++
+			}
 			if n.SlotType == "RELEASE" {
 				jsonEq(t, n.Spec, `{"image":"rel:2"}`)
 			}
 		}
+		eq(t, "the desk pool", desk, 1)
 	})
 }
 

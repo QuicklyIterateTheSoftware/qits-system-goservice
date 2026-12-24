@@ -48,14 +48,14 @@ type (
 )
 
 func slotCountsOf(m map[SlotType]int) SlotCounts {
-	ws, dk := int32(m[SlotWorkspace]), int32(m[SlotDesk])
+	ws, dk := int32(m[SlotWorkspace]), int32(m[PoolDesk])
 	return SlotCounts{Workspace: &ws, Desk: &dk}
 }
 
 func slotCountsNullable(m map[SlotType]*int) SlotCounts {
 	return SlotCounts{
 		Workspace: int32Ptr(m[SlotWorkspace]),
-		Desk:      int32Ptr(m[SlotDesk]),
+		Desk:      int32Ptr(m[PoolDesk]),
 	}
 }
 
@@ -342,7 +342,7 @@ func capabilityText(caps []byte, key string) *string {
 func targetReservations(t store.Target) map[SlotType]int {
 	return map[SlotType]int{
 		SlotWorkspace: int(t.ReservedWorkspace),
-		SlotDesk:      int(t.ReservedDesk),
+		PoolDesk:      int(t.ReservedDesk),
 	}
 }
 
@@ -354,7 +354,7 @@ func targetMaximums(t store.Target) map[SlotType]*int {
 	}
 	if t.MaxDesk != nil {
 		v := int(*t.MaxDesk)
-		m[SlotDesk] = &v
+		m[PoolDesk] = &v
 	}
 	return m
 }

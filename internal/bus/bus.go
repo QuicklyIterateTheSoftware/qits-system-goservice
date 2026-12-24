@@ -25,6 +25,7 @@ const (
 	// without waiting for their next release. qits-4309 did not bump it again: qits/project-agent
 	// stopped warming anything and qits/workspace now warms DESK too, and V0011 copies the current
 	// WORKSPACE row onto DESK once, which is the whole catch-up a second replay would have done.
+	// Since qits-4856 it warms WORKSPACE alone.
 	ConsumerWarmImages   = "system.targets.warm-images-v2"
 	ConsumerCertificates = "system-certificates"
 )

@@ -387,11 +387,11 @@ func (q *Queries) GetLeaseForUpdate(ctx context.Context, id string) (Lease, erro
 }
 
 const lastGrantedCharges = `-- name: LastGrantedCharges :many
-select distinct on (target_id, (case when reserved then 'DESK' else slot_type end)::text)
-    target_id, (case when reserved then 'DESK' else slot_type end)::text as slot_type, spec
+select distinct on (target_id, (case when reserved or slot_type = 'DESK' then 'desk' else slot_type end)::text)
+    target_id, (case when reserved or slot_type = 'DESK' then 'desk' else slot_type end)::text as slot_type, spec
 from lease
 where target_id is not null and granted_at is not null
-order by target_id, (case when reserved then 'DESK' else slot_type end)::text, granted_at desc, id desc
+order by target_id, (case when reserved or slot_type = 'DESK' then 'desk' else slot_type end)::text, granted_at desc, id desc
 `
 
 type LastGrantedChargesRow struct {
@@ -401,7 +401,8 @@ type LastGrantedChargesRow struct {
 }
 
 // The slot type here is the one a lease counts as (SlotTypeCounted): a reserved WORKSPACE lease
-// counts on the DESK reservation (qits-4851). The same in the next two queries.
+// counts on the desk pool (qits-4851), as a stored lease of the retired DESK type does. The same in
+// the next two queries.
 func (q *Queries) LastGrantedCharges(ctx context.Context) ([]LastGrantedChargesRow, error) {
 	rows, err := q.db.Query(ctx, lastGrantedCharges)
 	if err != nil {
@@ -1578,11 +1579,11 @@ func (q *Queries) MarkLeaseEndingNudged(ctx context.Context, arg MarkLeaseEnding
 }
 
 const newestGrantedChargeBySlotType = `-- name: NewestGrantedChargeBySlotType :many
-select distinct on ((case when reserved then 'DESK' else slot_type end)::text)
-    (case when reserved then 'DESK' else slot_type end)::text as slot_type, spec
+select distinct on ((case when reserved or slot_type = 'DESK' then 'desk' else slot_type end)::text)
+    (case when reserved or slot_type = 'DESK' then 'desk' else slot_type end)::text as slot_type, spec
 from lease
 where granted_at is not null and slot_type <> 'ADHOC'
-order by (case when reserved then 'DESK' else slot_type end)::text, granted_at desc, id desc
+order by (case when reserved or slot_type = 'DESK' then 'desk' else slot_type end)::text, granted_at desc, id desc
 `
 
 type NewestGrantedChargeBySlotTypeRow struct {
@@ -1852,10 +1853,10 @@ func (q *Queries) UpdateRequestLeasesPriority(ctx context.Context, arg UpdateReq
 }
 
 const usedCountsByTargetAndSlotType = `-- name: UsedCountsByTargetAndSlotType :many
-select target_id, (case when reserved then 'DESK' else slot_type end)::text as slot_type, count(*)::int as cnt
+select target_id, (case when reserved or slot_type = 'DESK' then 'desk' else slot_type end)::text as slot_type, count(*)::int as cnt
 from lease
 where target_id is not null and state in ('GRANTED', 'RUNNING', 'ENDING')
-group by target_id, (case when reserved then 'DESK' else slot_type end)::text
+group by target_id, (case when reserved or slot_type = 'DESK' then 'desk' else slot_type end)::text
 `
 
 type UsedCountsByTargetAndSlotTypeRow struct {

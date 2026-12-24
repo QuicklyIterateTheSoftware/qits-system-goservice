@@ -13,8 +13,7 @@ import (
 )
 
 // WarmSlotsOf answers the slot types whose warm image a released package is, from
-// config.Targets.WarmImagePackages. One package can warm several slots: qits/workspace is the
-// image of both WORKSPACE and DESK (qits-4309).
+// config.Targets.WarmImagePackages. One package can warm several slots.
 func (s *Service) WarmSlotsOf(pkg string) []SlotType {
 	var slots []SlotType
 	for _, raw := range s.cfg.Targets.WarmImagePackages[pkg] {
@@ -25,6 +24,19 @@ func (s *Service) WarmSlotsOf(pkg string) []SlotType {
 	return slots
 }
 
+// warmsTarget reports whether a target with these slots pulls the warm image of slotType ahead: it
+// may run a lease that uses it. A WORKSPACE image is a reserved lease's too, and a target whose
+// slots are all in the desk pool runs only those. The DESK row nothing moves any more (qits-4856)
+// warms nothing.
+func warmsTarget(slotType string, total int, reservations map[SlotType]int, maximums map[SlotType]*int) bool {
+	st, ok := ParseSlotType(slotType)
+	if !ok || st == SlotDesk {
+		return false
+	}
+	return CanEverRun(total, reservations, maximums, st) ||
+		st == SlotWorkspace && CanEverRun(total, reservations, maximums, PoolDesk)
+}
+
 // SlotImageUnmapped answers the slot type whose live leases run pkg's image although no
 // warm-image package names pkg (qits-4286): such a release is a slot image this service
 // cannot warm, which is worth a WARN rather than a silent skip.
@@ -32,16 +44,11 @@ func (s *Service) SlotImageUnmapped(ctx context.Context, pkg string) (SlotType, 
 	if len(s.WarmSlotsOf(pkg)) > 0 {
 		return "", false
 	}
-	for _, st := range []SlotType{SlotWorkspace, SlotDesk} {
-		img, err := s.q.NewestImageBySlotType(ctx, string(st))
-		if err != nil || img == "" {
-			continue
-		}
-		if imageRepository(img, s.addresses.RegistryHost()) == pkg {
-			return st, true
-		}
+	img, err := s.q.NewestImageBySlotType(ctx, string(SlotWorkspace))
+	if err != nil || imageRepository(img, s.addresses.RegistryHost()) != pkg {
+		return "", false
 	}
-	return "", false
+	return SlotWorkspace, true
 }
 
 // imageRepository strips the registry host and the tag or digest from an image reference.
@@ -128,9 +135,11 @@ func (s *Service) FlushWarmReleases(ctx context.Context) (int, error) {
 		if !ok {
 			continue
 		}
-		m, err := s.applyWarmImage(ctx, st, p.PackageName, p.Version, p.CausationID)
-		if err != nil {
-			return moved, err
+		m := false
+		if st != SlotDesk { // queued by a version that still warmed the retired type (qits-4856)
+			if m, err = s.applyWarmImage(ctx, st, p.PackageName, p.Version, p.CausationID); err != nil {
+				return moved, err
+			}
 		}
 		if m {
 			moved++

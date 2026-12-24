@@ -139,9 +139,7 @@ func (s *Service) sendAckTo(ctx context.Context, t store.Target, sess *runner.Se
 		"release":   "",
 	}
 	if regHost != "" {
-		// A desk runs the workspace image since qits-4214 (qits-projects-goservice pins
-		// qits/workspace for desks; qits-projects-daemon, which released qits/project-agent, is
-		// retired), so the desk prefix is the workspace image's on purpose (qits-4309).
+		// The desk prefix is for the runners that still know the retired DESK type (qits-4856).
 		slotImages["workspace"] = regHost + "/" + config.WorkspaceImagePackage
 		slotImages["desk"] = regHost + "/" + config.WorkspaceImagePackage
 		slotImages["release"] = regHost + "/" + config.BuildImagesDirectory

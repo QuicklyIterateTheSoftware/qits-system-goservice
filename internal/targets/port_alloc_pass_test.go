@@ -267,7 +267,7 @@ func TestAllocTheCapacityReadOfASlotType(t *testing.T) {
 		t.Fatalf("capacity %+v", c)
 	}
 	for _, e := range c.Targets {
-		if e.ID == f.lab && (e.Held != 1 || e.Grantable != 0 || e.Detail == nil || *e.Detail != "target lab runs its maximum of 2 DESK lease(s)") {
+		if e.ID == f.lab && (e.Held != 1 || e.Grantable != 0 || e.Detail == nil || *e.Detail != "target lab runs its maximum of 2 desk lease(s)") {
 			t.Fatalf("lab %+v", e)
 		}
 	}
@@ -324,8 +324,15 @@ func TestAllocTheEstateCarriesEachLeaseAsItsRunnerRunsIt(t *testing.T) {
 	if len(purges) != 2 || !allocContains(purges, "lost-elsewhere") || allocContains(purges, targets.WorkVolumeName(wk, f.lab)) {
 		t.Fatalf("purges %v", purges)
 	}
-	if wi, _ := frame["warmImages"].([]string); len(wi) != 1 || wi[0] != "registry/qits/project-agent:2026.1" {
-		t.Fatalf("a slot type the target can never run is not warmed: %v", frame["warmImages"])
+	if wi, _ := frame["warmImages"].([]string); len(wi) != 1 || wi[0] != "registry/qits/workspace:2026.1" {
+		t.Fatalf("the workspace image is warmed for reserved leases alone, the retired DESK row's never: %v", frame["warmImages"])
+	}
+	f.allocExec("update target set max_desk=0 where id=$1", f.lab)
+	if frame, err = f.svc.EstateOf(f.ctx, f.lab); err != nil {
+		t.Fatal(err)
+	}
+	if wi, _ := frame["warmImages"].([]string); len(wi) != 0 {
+		t.Fatalf("a target that can run neither kind of workspace warms nothing: %v", wi)
 	}
 }
 

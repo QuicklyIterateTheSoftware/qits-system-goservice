@@ -36,7 +36,7 @@ func TestAllocSlotTypesAndLeaseStatesParseAsJava(t *testing.T) {
 	if _, ok := ParseLeaseState("LOST"); ok {
 		t.Error("an unknown state is refused")
 	}
-	if !SlotWorkspace.NeedsSignIn() || !SlotDesk.NeedsSignIn() || SlotRelease.NeedsSignIn() || SlotImageBuild.NeedsSignIn() {
+	if !SlotWorkspace.NeedsSignIn() || !PoolDesk.NeedsSignIn() || SlotRelease.NeedsSignIn() || SlotImageBuild.NeedsSignIn() {
 		t.Error("only workspace and desk need a sign-in")
 	}
 }
@@ -108,26 +108,26 @@ func TestAllocASpecIsCheckedBeforeItIsHashed(t *testing.T) {
 		`{"image":"registry.example:5000/qits/project-agent:1","project":"p-1"}`,
 	}
 	for _, text := range ok {
-		if _, _, _, err := ValidateSpec(allocSpec(t, text), SlotDesk, images); err != nil {
+		if _, _, _, err := ValidateSpec(allocSpec(t, text), SlotWorkspace, images); err != nil {
 			t.Errorf("%s: %v", text, err)
 		}
 	}
-	_, _, _, err := ValidateSpec(nil, SlotDesk, images)
+	_, _, _, err := ValidateSpec(nil, SlotWorkspace, images)
 	allocWantBadRequest(t, err, "A lease needs a spec object")
-	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"  "}`), SlotDesk, images)
+	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"  "}`), SlotWorkspace, images)
 	allocWantBadRequest(t, err, "spec.image is required")
-	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"docker.io/library/alpine:3"}`), SlotDesk, images)
+	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"docker.io/library/alpine:3"}`), SlotWorkspace, images)
 	allocWantBadRequest(t, err, "not an allowed slot image")
-	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","limits":{"memory":"lots"}}`), SlotDesk, nil)
+	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","limits":{"memory":"lots"}}`), SlotWorkspace, nil)
 	allocWantBadRequest(t, err, "spec.limits.memory is not a valid docker size: lots")
 	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"QITS_RELEASE_IMAGE_BUILDER":"docker"}}`), SlotRelease, nil)
 	allocWantBadRequest(t, err, "QITS_RELEASE_IMAGE_BUILDER")
-	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"QITS_RELEASE_IMAGE_BUILDER":"rootless-buildkit"}}`), SlotDesk, nil)
+	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"QITS_RELEASE_IMAGE_BUILDER":"rootless-buildkit"}}`), SlotWorkspace, nil)
 	allocWantBadRequest(t, err, "QITS_RELEASE_IMAGE_BUILDER")
 	if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"QITS_RELEASE_IMAGE_BUILDER":"rootless-buildkit"}}`), SlotRelease, nil); err != nil {
 		t.Fatalf("the rootless builder on a RELEASE lease: %v", err)
 	}
-	_, _, _, err = ValidateSpec(map[string]any{"image": "qits/workspace:1", "project": "p-1", "x": func() {}}, SlotDesk, nil)
+	_, _, _, err = ValidateSpec(map[string]any{"image": "qits/workspace:1", "project": "p-1", "x": func() {}}, SlotWorkspace, nil)
 	allocWantBadRequest(t, err, "could not be encoded")
 }
 
@@ -285,14 +285,14 @@ func TestAllocASpecMayNotSetWhatTheSlotPolicyOwnsNorRunAsRoot(t *testing.T) {
 		t.Errorf("other keys: %v", err)
 	}
 	for _, user := range []string{`"0"`, `"0:0"`, `"000"`, `"0:1000"`, `"root"`, `"root:wheel"`, `" ROOT "`, `"Root:0"`, `0`} {
-		_, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","user":`+user+`,"project":"p-1"}`), SlotDesk, nil)
+		_, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","user":`+user+`,"project":"p-1"}`), SlotWorkspace, nil)
 		se, ok := err.(*syserr.Error)
 		if !ok || se.Status != http.StatusBadRequest || !strings.HasPrefix(se.Message, "A slot never runs as root (spec.user ") {
 			t.Errorf("user %s: %v", user, err)
 		}
 	}
 	for _, user := range []string{`"1000"`, `"1000:0"`, `"10"`, `"rooty"`, `1000`, `""`, `null`} {
-		if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","user":`+user+`,"project":"p-1"}`), SlotDesk, nil); err != nil {
+		if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","user":`+user+`,"project":"p-1"}`), SlotWorkspace, nil); err != nil {
 			t.Errorf("user %s: %v", user, err)
 		}
 	}
