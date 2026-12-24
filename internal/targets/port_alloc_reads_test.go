@@ -219,14 +219,15 @@ func TestAllocATargetViewSaysWhatItsRunnerIsDoing(t *testing.T) {
 	f.allocExec("update target set login_checked_at=now(), credential_volume='qits-cred-lab' where id=$1", f.lab)
 	f.reg.MarkLoginSeen(f.lab)
 	// Without a workspace image there is no command to run (qits-4813).
-	if v, err := f.svc.GetTargetView(f.ctx, f.lab); err != nil || v.LoginCommand != nil || v.KimiLoginCommand != nil {
-		t.Fatalf("login commands without a workspace image: %v %v %v", v.LoginCommand, v.KimiLoginCommand, err)
+	if v, err := f.svc.GetTargetView(f.ctx, f.lab); err != nil || v.LoginCommand != nil || v.KimiLoginCommand != nil || v.AgyLoginCommand != nil {
+		t.Fatalf("login commands without a workspace image: %v %v %v %v", v.LoginCommand, v.KimiLoginCommand, v.AgyLoginCommand, err)
 	}
 	setWarm(t, f.ctx, f.q, "2026.1220.194722")
 	v, err := f.svc.GetTargetView(f.ctx, f.lab)
-	if err != nil || v.LoginCommand == nil || v.KimiLoginCommand == nil ||
-		!strings.Contains(*v.LoginCommand, "qits-cred-lab") || *v.LoginCommand == *v.KimiLoginCommand {
-		t.Fatalf("login commands %v %v %v", v.LoginCommand, v.KimiLoginCommand, err)
+	if err != nil || v.LoginCommand == nil || v.KimiLoginCommand == nil || v.AgyLoginCommand == nil ||
+		!strings.Contains(*v.LoginCommand, "qits-cred-lab") || *v.LoginCommand == *v.KimiLoginCommand ||
+		!strings.Contains(*v.AgyLoginCommand, "qits-cred-lab:/claude-home") {
+		t.Fatalf("login commands %v %v %v %v", v.LoginCommand, v.KimiLoginCommand, v.AgyLoginCommand, err)
 	}
 	if v.UpgradingFrom != nil || v.UnstartedLease != nil {
 		t.Fatalf("nothing under way: %+v", v)

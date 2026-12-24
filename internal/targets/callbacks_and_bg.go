@@ -501,8 +501,9 @@ func (s *Service) OnLoginState(ctx context.Context, targetID string, login proto
 			v := login.Volume
 			vol = &v
 		}
-		next := heldLogin(t, login.Claude, login.Kimi, checkedAt)
-		changed = strOrEmpty(t.LoginClaude) != next.claude || strOrEmpty(t.LoginKimi) != next.kimi
+		next := heldLogin(t, login.Claude, login.Kimi, login.Agy, checkedAt)
+		changed = strOrEmpty(t.LoginClaude) != next.claude || strOrEmpty(t.LoginKimi) != next.kimi ||
+			strOrEmpty(t.LoginAgy) != next.agy
 		if next.held {
 			s.log.Info("a login probe got no answer; the last one stands", "targetId", t.ID,
 				"claude", next.claude, "readAt", next.readAt, "unansweredSince", next.unansweredSince)
@@ -512,6 +513,7 @@ func (s *Service) OnLoginState(ctx context.Context, targetID string, login proto
 			ID:                   t.ID,
 			LoginClaude:          &next.claude,
 			LoginKimi:            &next.kimi,
+			LoginAgy:             &next.agy,
 			LoginCheckedAt:       &checkedAt,
 			CredentialVolume:     vol,
 			LoginReadAt:          next.readAt,
@@ -538,35 +540,42 @@ const LoginUnansweredGrace = 15 * time.Minute
 
 type loginOutcome struct {
 	claude, kimi    string
+	agy             string
 	readAt          *time.Time
 	unansweredSince *time.Time
 	held            bool
 }
 
-// heldLogin is what a probe of claude and kimi at checkedAt makes of t's login.
-// An answer (PRESENT or ABSENT) counts at once and is the new read. An UNKNOWN
-// says nothing about the login: the last answer stands, kimi's too, until the
-// first probe with no answer is LoginUnansweredGrace old.
-func heldLogin(t store.Target, claude, kimi string, checkedAt time.Time) loginOutcome {
+// heldLogin is what a probe of claude, kimi and agy at checkedAt makes of t's
+// login. An answer (PRESENT or ABSENT) counts at once and is the new read. An
+// UNKNOWN says nothing about the login: the last answer stands, kimi's and
+// agy's too, until the first probe with no answer is LoginUnansweredGrace old.
+func heldLogin(t store.Target, claude, kimi, agy string, checkedAt time.Time) loginOutcome {
+	if agy == "" {
+		agy = "UNKNOWN"
+	}
 	if claude != "UNKNOWN" {
 		at := checkedAt
-		return loginOutcome{claude: claude, kimi: kimi, readAt: &at}
+		return loginOutcome{claude: claude, kimi: kimi, agy: agy, readAt: &at}
 	}
 	last := strOrEmpty(t.LoginClaude)
 	if last != "PRESENT" && last != "ABSENT" {
-		return loginOutcome{claude: claude, kimi: kimi, readAt: t.LoginReadAt, unansweredSince: t.LoginUnansweredSince}
+		return loginOutcome{claude: claude, kimi: kimi, agy: agy, readAt: t.LoginReadAt, unansweredSince: t.LoginUnansweredSince}
 	}
 	since := checkedAt
 	if t.LoginUnansweredSince != nil {
 		since = *t.LoginUnansweredSince
 	}
 	if checkedAt.Sub(since) >= LoginUnansweredGrace {
-		return loginOutcome{claude: claude, kimi: kimi, readAt: t.LoginReadAt, unansweredSince: &since}
+		return loginOutcome{claude: claude, kimi: kimi, agy: agy, readAt: t.LoginReadAt, unansweredSince: &since}
 	}
 	if kimi == "UNKNOWN" && t.LoginKimi != nil {
 		kimi = *t.LoginKimi
 	}
-	return loginOutcome{claude: last, kimi: kimi, readAt: t.LoginReadAt, unansweredSince: &since, held: true}
+	if agy == "UNKNOWN" && t.LoginAgy != nil {
+		agy = *t.LoginAgy
+	}
+	return loginOutcome{claude: last, kimi: kimi, agy: agy, readAt: t.LoginReadAt, unansweredSince: &since, held: true}
 }
 
 func (s *Service) OnHealthChecked(ctx context.Context, targetID string, rep protocol.HealthReport) {

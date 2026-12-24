@@ -84,6 +84,7 @@ func TestRunnerWebSocketProtocol(t *testing.T) {
 		"type":             protocol.TypeLoginState,
 		"claude":           "PRESENT",
 		"kimi":             "ABSENT",
+		"agy":              "PRESENT",
 		"checkedAt":        now.Format(time.RFC3339),
 		"credentialVolume": "qits-system-runner-dot-claude-00000000",
 	}); err != nil {
@@ -91,7 +92,9 @@ func TestRunnerWebSocketProtocol(t *testing.T) {
 	}
 	waitUntil(t, 3*time.Second, func() bool {
 		row, err := env.Q.GetTarget(ctx, targetID)
-		return err == nil && row.LoginClaude != nil && *row.LoginClaude == "PRESENT" && row.LoginKimi != nil && *row.LoginKimi == "ABSENT"
+		return err == nil && row.LoginClaude != nil && *row.LoginClaude == "PRESENT" &&
+			row.LoginKimi != nil && *row.LoginKimi == "ABSENT" &&
+			row.LoginAgy != nil && *row.LoginAgy == "PRESENT"
 	}, "loginState persisted")
 
 	// 4. Inventory -> lease GRANTED->EXITED with OOM credit + node memory

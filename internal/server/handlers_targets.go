@@ -354,8 +354,8 @@ func (s *Server) handleStartSignIn(ctx context.Context, call apigen.StartTargetS
 		return none, err
 	}
 	h := strings.ToLower(strings.TrimSpace(body.Harness))
-	if h != "claude" && h != "kimi" {
-		return none, syserr.BadRequest("harness must be claude or kimi")
+	if h != "claude" && h != "kimi" && h != "agy" {
+		return none, syserr.BadRequest("harness must be claude, kimi or agy")
 	}
 	if _, err := s.deps.Targets.GetTargetView(ctx, call.ID()); err != nil {
 		return none, err

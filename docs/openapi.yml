@@ -1604,7 +1604,7 @@ components:
       properties:
         harness:
           type: string
-          description: claude or kimi
+          description: claude, kimi or agy
         renew:
           type: boolean
           default: false
@@ -1637,7 +1637,7 @@ components:
     Target:
       type: object
       required: [id, name, description, slotsTotal, slots, reservations, maximums, used, login,
-        credentialVolume, loginCommand, kimiLoginCommand, connected, connectedSince,
+        credentialVolume, loginCommand, kimiLoginCommand, agyLoginCommand, connected, connectedSince,
         connectionState, upgradingFrom, upgradingTo, upgradingSince, quarantined, quarantineReason,
         quarantinedAt, runnerVersion, runnerImage, runnerPin, nodeMirrorImage, nodeMirrorPin, hostname, engineId, registered,
         registeredAt, lastSeenAt, lastHealthCheckAt, lastHealthCheckOk, createdAt, memory,
@@ -1682,6 +1682,8 @@ components:
             \ doors need no shell. Null until a loginState arrived on the current\
             \ connection, and while there is no workspace image yet"
         kimiLoginCommand:
+          type: [string, "null"]
+        agyLoginCommand:
           type: [string, "null"]
         connected:
           type: boolean
@@ -2064,18 +2066,20 @@ components:
           description: Reference prefixes whose images are kept PINNED
     TargetLogin:
       type: object
-      required: [claude, kimi, checkedAt, readAt, unansweredSince]
+      required: [claude, kimi, agy, checkedAt, readAt, unansweredSince]
       properties:
         claude:
           type: [string, "null"]
         kimi:
+          type: [string, "null"]
+        agy:
           type: [string, "null"]
         checkedAt:
           type: [string, "null"]
           format: date-time
         readAt:
           description: When a probe last answered for claude (PRESENT or ABSENT); null when none ever
-            did (qits-4834). A probe with no answer leaves claude and kimi as they were until the
+            did (qits-4834). A probe with no answer leaves claude, kimi and agy as they were until the
             first such probe is 15 minutes old.
           type: [string, "null"]
           format: date-time
@@ -2419,10 +2423,10 @@ components:
           $ref: "#/components/schemas/UUID"
         harness:
           type: string
-          description: claude or kimi
+          description: claude, kimi or agy
         state:
           type: string
-          description: "STARTING, AWAITING_CODE (claude: open url, post the code it\
+          description: "STARTING, AWAITING_CODE (claude or agy: open url, post the code it\
             \ shows), AWAITING_BROWSER (kimi: open url, approve userCode), or the\
             \ terminal SUCCEEDED, FAILED, EXPIRED, CANCELLED"
         url:
@@ -2430,7 +2434,7 @@ components:
           description: The browser url the CLI printed; null until it did
         userCode:
           type: [string, "null"]
-          description: Kimi Code's device code; null for claude
+          description: Kimi Code's device code; null for claude and agy
         detail:
           type: [string, "null"]
           description: "Why, on a terminal state; else null"
@@ -5233,7 +5237,7 @@ paths:
         - qits targets list -o json
         output:
           columns: [name, connectionState, runnerVersion, used.workspace, used.desk, slotsTotal,
-            releaseMemory.used, releaseMemory.total, login.claude, login.kimi, quarantined, maintenance.active]
+            releaseMemory.used, releaseMemory.total, login.claude, login.kimi, login.agy, quarantined, maintenance.active]
       responses:
         "200":
           description: "Every target, by name"
@@ -5692,7 +5696,7 @@ paths:
         notes:
         - The slots total is the smaller of the slots setting and what the memory holds, else
           what the runner reported; slots.source says which.
-        - "loginCommand and kimiLoginCommand sign its credential volume in. They are empty until
+        - "loginCommand, kimiLoginCommand and agyLoginCommand sign its credential volume in. They are empty until
           a login state has arrived on its current connection: `qits targets sign-in` names
           that."
         - releaseMemory.queued are the release leases that wait for release memory on any
@@ -5709,8 +5713,8 @@ paths:
             upgradingSince, runnerVersion, reservations.workspace, reservations.desk,
             maximums.workspace, maximums.desk, used.workspace, used.desk, slotsTotal,
             slots.source, slots.setting, slots.byMemory, slots.reported, credentialVolume,
-            login.claude, login.kimi, login.checkedAt, login.readAt, login.unansweredSince,
-            loginCommand, kimiLoginCommand,
+            login.claude, login.kimi, login.agy, login.checkedAt, login.readAt, login.unansweredSince,
+            loginCommand, kimiLoginCommand, agyLoginCommand,
             quarantined, quarantineReason, registered, registeredAt, lastSeenAt,
             lastHealthCheckAt, lastHealthCheckOk, memory.nodeOomKills, memory.kernelOomKills,
             memory.memoryMaxBytes, memory.reportedAt, memory.nodeMemoryReserveBytes,
@@ -8229,7 +8233,7 @@ paths:
     post:
       summary: "Sign a connected target in to a harness: its runner runs the harness's\
         \ own login"
-      description: "Poll the sign-in until it is AWAITING_CODE (claude: open its url,\
+      description: "Poll the sign-in until it is AWAITING_CODE (claude or agy: open its url,\
         \ then post the code the browser shows) or AWAITING_BROWSER (kimi: open its\
         \ url and approve its userCode), and then until it settles. It expires after\
         \ 10 minutes."
@@ -8255,7 +8259,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/TargetSignIn"
         "400":
-          description: A harness other than claude or kimi
+          description: A harness other than claude, kimi or agy
           content:
             application/json:
               schema:
@@ -8485,8 +8489,8 @@ paths:
             upgradingSince, runnerVersion, reservations.workspace, reservations.desk,
             maximums.workspace, maximums.desk, used.workspace, used.desk, slotsTotal,
             slots.source, slots.setting, slots.byMemory, slots.reported, credentialVolume,
-            login.claude, login.kimi, login.checkedAt, login.readAt, login.unansweredSince,
-            loginCommand, kimiLoginCommand,
+            login.claude, login.kimi, login.agy, login.checkedAt, login.readAt, login.unansweredSince,
+            loginCommand, kimiLoginCommand, agyLoginCommand,
             quarantined, quarantineReason, registered, registeredAt, lastSeenAt,
             lastHealthCheckAt, lastHealthCheckOk, memory.nodeOomKills, memory.kernelOomKills,
             memory.memoryMaxBytes, memory.reportedAt, memory.nodeMemoryReserveBytes,

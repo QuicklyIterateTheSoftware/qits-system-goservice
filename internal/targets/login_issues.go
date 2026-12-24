@@ -104,6 +104,7 @@ func (li *LoginIssues) Sweep(ctx context.Context, now time.Time, connected, rene
 		}
 		li.checkHarness(ctx, now, t, "claude", strOrEmpty(t.LoginClaude), openByKey, sightingByKey)
 		li.checkHarness(ctx, now, t, "kimi", strOrEmpty(t.LoginKimi), openByKey, sightingByKey)
+		li.checkHarness(ctx, now, t, "agy", strOrEmpty(t.LoginAgy), openByKey, sightingByKey)
 	}
 	return nil
 }
@@ -294,7 +295,7 @@ func (li *LoginIssues) TargetDeleted(ctx context.Context, targetID, targetName s
 	}
 	now := time.Now().UTC()
 	subject := "target:" + targetID
-	for _, h := range []string{"claude", "kimi"} {
+	for _, h := range []string{"claude", "kimi", "agy"} {
 		li.observeHealthy(ctx, now, subject, h, fmt.Sprintf("target %s was deleted", targetName), openByKey)
 	}
 }

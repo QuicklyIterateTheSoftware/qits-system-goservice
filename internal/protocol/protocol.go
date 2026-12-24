@@ -291,6 +291,8 @@ func DecodeNodeUsage(m map[string]any) NodeUsage {
 type LoginState struct {
 	Claude    string
 	Kimi      string
+	// Agy is the Antigravity CLI's: UNKNOWN from a runner that predates it.
+	Agy       string
 	CheckedAt string
 	Volume    string
 }
@@ -299,6 +301,7 @@ func DecodeLoginState(m map[string]any) LoginState {
 	return LoginState{
 		Claude:    normalizeLogin(str(m, "claude")),
 		Kimi:      normalizeLogin(str(m, "kimi")),
+		Agy:       normalizeLogin(str(m, "agy")),
 		CheckedAt: str(m, "checkedAt"),
 		Volume:    str(m, "volume"),
 	}

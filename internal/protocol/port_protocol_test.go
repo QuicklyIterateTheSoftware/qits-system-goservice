@@ -183,13 +183,13 @@ func TestDecodeLoginStateNormalisesEachHarness(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"PRESENT", "PRESENT"}, {" present ", "PRESENT"}, {"absent", "ABSENT"}, {"", "UNKNOWN"}, {"maybe", "UNKNOWN"},
 	} {
-		got := DecodeLoginState(map[string]any{"claude": c.in, "kimi": c.in})
-		if got.Claude != c.want || got.Kimi != c.want {
+		got := DecodeLoginState(map[string]any{"claude": c.in, "kimi": c.in, "agy": c.in})
+		if got.Claude != c.want || got.Kimi != c.want || got.Agy != c.want {
 			t.Errorf("login %q = %+v, want %s", c.in, got, c.want)
 		}
 	}
 	got := DecodeLoginState(map[string]any{"claude": "PRESENT", "checkedAt": "2026-12-01T00:00:00Z", "volume": "v"})
-	if got.Kimi != "UNKNOWN" || got.CheckedAt != "2026-12-01T00:00:00Z" || got.Volume != "v" {
+	if got.Kimi != "UNKNOWN" || got.Agy != "UNKNOWN" || got.CheckedAt != "2026-12-01T00:00:00Z" || got.Volume != "v" {
 		t.Fatalf("login = %+v", got)
 	}
 }

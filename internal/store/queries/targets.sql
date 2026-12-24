@@ -88,7 +88,8 @@ update target set
     login_checked_at = $4,
     credential_volume = coalesce($5, credential_volume),
     login_read_at = $6,
-    login_unanswered_since = $7
+    login_unanswered_since = $7,
+    login_agy = $8
 where id = $1
 returning *;
 

@@ -321,16 +321,16 @@ func TestLeaseALoginStateIsRecordedAndAChangeAnnounced(t *testing.T) {
 	lab := r.target("lab", 0)
 	r.connect(lab)
 	at := "2026-12-20T10:00:00Z"
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "ABSENT", Kimi: "UNKNOWN", CheckedAt: at, Volume: "creds-lab"})
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "ABSENT", Kimi: "UNKNOWN", Agy: "ABSENT", CheckedAt: at, Volume: "creds-lab"})
 	row := r.targetRow(lab)
-	if *row.LoginClaude != "ABSENT" || *row.CredentialVolume != "creds-lab" || row.LoginCheckedAt.Format(time.RFC3339) != at {
-		t.Fatalf("recorded = %v %v %v", *row.LoginClaude, row.CredentialVolume, row.LoginCheckedAt)
+	if *row.LoginClaude != "ABSENT" || *row.LoginAgy != "ABSENT" || *row.CredentialVolume != "creds-lab" || row.LoginCheckedAt.UTC().Format(time.RFC3339) != at {
+		t.Fatalf("recorded = %v %v %v %v", *row.LoginClaude, row.LoginAgy, row.CredentialVolume, row.LoginCheckedAt)
 	}
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "ABSENT", Kimi: "UNKNOWN", CheckedAt: "not a time"})
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "ABSENT", Kimi: "UNKNOWN", Agy: "ABSENT", CheckedAt: "not a time"})
 	if n := len(r.outbox.named("TargetLoginChanged")); n != 1 {
 		t.Fatalf("TargetLoginChanged = %d, want 1", n)
 	}
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "PRESENT", Kimi: "PRESENT"})
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "PRESENT", Kimi: "PRESENT", Agy: "PRESENT"})
 	if n := len(r.outbox.named("TargetLoginChanged")); n != 2 {
 		t.Fatalf("TargetLoginChanged after the sign-in = %d, want 2", n)
 	}
@@ -356,17 +356,17 @@ func TestLeaseAProbeWithNoAnswerKeepsTheLastAnsweredLoginForAWhile(t *testing.T)
 		}
 		return int(c.Grantable)
 	}
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "PRESENT", Kimi: "ABSENT", CheckedAt: at(0)})
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "PRESENT", Kimi: "ABSENT", Agy: "PRESENT", CheckedAt: at(0)})
 	announced := len(r.outbox.named("TargetLoginChanged"))
 	signedIn := grantable()
 	if signedIn == 0 {
 		t.Fatal("a signed-in target grants no workspace")
 	}
 
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "UNKNOWN", Kimi: "UNKNOWN", CheckedAt: at(time.Minute)})
+	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "UNKNOWN", Kimi: "UNKNOWN", Agy: "UNKNOWN", CheckedAt: at(time.Minute)})
 	row := r.targetRow(lab)
-	if *row.LoginClaude != "PRESENT" || *row.LoginKimi != "ABSENT" {
-		t.Fatalf("held = %v %v, want the last answer", *row.LoginClaude, *row.LoginKimi)
+	if *row.LoginClaude != "PRESENT" || *row.LoginKimi != "ABSENT" || *row.LoginAgy != "PRESENT" {
+		t.Fatalf("held = %v %v %v, want the last answer", *row.LoginClaude, *row.LoginKimi, *row.LoginAgy)
 	}
 	if !row.LoginReadAt.Equal(t0) || !row.LoginUnansweredSince.Equal(t0.Add(time.Minute)) ||
 		!row.LoginCheckedAt.Equal(t0.Add(time.Minute)) {
