@@ -5,5 +5,5 @@
 # runner (qits-4816), the default since qits-4818 and the only runner qits-system accepts.
 # qits/qits-system-runner was the Java runner, archived on 2026-12-23 (qits-4294): it gets no new
 # tags and is refused here, so there is no way back to it.
-ARG SYSTEM_RUNNER=registry.qits.${QITS_DOMAIN}/qits/qits-system-runner-go:2026.1224.11648
+ARG SYSTEM_RUNNER=registry.qits.${QITS_DOMAIN}/qits/qits-system-runner-go:2026.1224.25214
 ARG MIRROR_NODE=registry.qits.${QITS_DOMAIN}/qits/qits-mirror-node:2026.1224.13747
