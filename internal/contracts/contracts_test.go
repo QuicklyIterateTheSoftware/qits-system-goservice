@@ -305,21 +305,32 @@ func projectsPact(t *testing.T) contracts.ConsumerPact {
 	return gm.Pact(t, "qits-system-goservice", nil,
 		contracts.GoldenRow{
 			Trigger:     contracts.OnCall("targets.Events.LeaseChanged"),
-			State:       "two projects exist",
-			OperationID: "listProjects",
-			Client:      "internal/peers.ProjectsClient.Projects",
-			Consumes:    []string{"entries[].project.id", "entries[].project.slug"},
-			AnyLength:   []string{"entries"},
-			Call: func(ctx context.Context, base string, _ contracts.Operation) error {
+			State:       createState,
+			OperationID: "getProject",
+			Client:      "internal/peers.ProjectsClient.ProjectSlug",
+			Consumes:    []string{"project.slug"},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
 				c := peers.NewProjectsClient(base+"/projects/api", bearer, http.DefaultClient, slog.Default())
-				ps, err := c.Projects(ctx)
-				if err != nil {
-					return err
+				slug, err := c.ProjectSlug(ctx, op.Params["projectId"])
+				if err == nil && slug == "" {
+					err = fmt.Errorf("no slug")
 				}
-				if len(ps) == 0 {
-					return fmt.Errorf("expected non-empty project list")
+				return err
+			},
+		},
+		contracts.GoldenRow{
+			Trigger:     contracts.OnCall("targets.Events.LeaseChanged"),
+			State:       "no project with the given id",
+			OperationID: "getProject",
+			Variant:     "(no such project)",
+			Client:      "internal/peers.ProjectsClient.ProjectSlug",
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				c := peers.NewProjectsClient(base+"/projects/api", bearer, http.DefaultClient, slog.Default())
+				slug, err := c.ProjectSlug(ctx, op.Params["projectId"])
+				if err == nil && slug != "" {
+					err = fmt.Errorf("the slug %q of no project", slug)
 				}
-				return nil
+				return err
 			},
 		},
 		contracts.GoldenRow{

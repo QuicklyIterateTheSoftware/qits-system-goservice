@@ -208,6 +208,7 @@ func leaseNewRig(t *testing.T, mod func(*config.Config), loginIssues func(*store
 	cfg.Targets.ReleaseImageBuildMemory = 4000
 	cfg.Targets.OnboardingURL = onb.URL + "/onboarding"
 	cfg.Targets.OnboardingPublicBase = "https://public.qits.wohlben.eu/onboarding"
+	cfg.Targets.ProjectsURL = "" // asked for nothing, unless mod names one
 	if mod != nil {
 		mod(&cfg)
 	}
@@ -230,7 +231,7 @@ func leaseNewRig(t *testing.T, mod func(*config.Config), loginIssues func(*store
 		execs,
 		runner.NewSignInManager(reg, 2*time.Second),
 		addresses, pins, runner.NewInstallScript(addresses, pins),
-		comm, nil, targets.NewEvents(outbox, nil, log), li, log,
+		comm, nil, targets.NewEvents(outbox, peers.NewProjectsClient(cfg.Targets.ProjectsURL, nil, nil, log), log), li, log,
 	)
 	svc.SetOnboarding(peers.NewOnboardingClient(cfg.Targets.OnboardingURL,
 		func(context.Context) (string, error) { return "Bearer suite-system-client", nil },

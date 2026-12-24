@@ -51,6 +51,13 @@ select * from lease
 where target_id = $1 and state in ('GRANTED', 'RUNNING', 'ENDING')
 order by requested_at, id;
 
+-- name: ListOccupyingLeasesByTargetForUpdate :many
+-- For a caller that writes them back with UpdateLease (qits-5159).
+select * from lease
+where target_id = $1 and state in ('GRANTED', 'RUNNING', 'ENDING')
+order by requested_at, id
+for update;
+
 -- name: ListEndingLeases :many
 -- The leases a runner ends. The holder ends an ADHOC lease: ListAdhocLeasesUnreportedSince (qits-4754).
 select * from lease
@@ -150,8 +157,9 @@ where target_id is not null
   and (role is null or role <> 'PREPARER')
 group by target_id;
 
--- UpdateLease leaves the priority alone: callers write a row they read earlier, and would
--- undo a new priority that came in between (qits-4740).
+-- UpdateLease writes the whole row back, so the caller must hold the row lock of the lease since it
+-- read it: without the lock it undoes an end or a new spec that came in between (qits-5159). It
+-- leaves the priority alone, which has its own queries (qits-4740).
 -- name: UpdateLease :one
 update lease set
     target_id = $2,
@@ -181,6 +189,45 @@ update lease set
     memory_generation = greatest(memory_generation, $26),
     memory_limit_generation = $27
 where id = $1
+returning *;
+
+-- The next three are the writes of an allocation pass. It holds no row lock, so each one writes only
+-- if the lease is still what the pass decided for, and answers no row otherwise (qits-5159).
+-- name: GrantQueuedLease :one
+update lease set
+    state = 'GRANTED',
+    target_id = sqlc.arg('target_id')::uuid,
+    granted_at = sqlc.arg('granted_at')::timestamptz,
+    detail = null
+where id = sqlc.arg('id')
+  and state = sqlc.arg('read_state')
+  and spec_hash is not distinct from sqlc.narg('read_spec_hash')
+  and release_memory is not distinct from sqlc.narg('read_release_memory')
+  and release_memory_requested is not distinct from sqlc.narg('read_release_memory_requested')
+returning *;
+
+-- name: GrowLease :one
+-- generation_step is added to the stored generation, so that it never moves backwards.
+update lease set
+    release_memory = sqlc.arg('release_memory')::int,
+    memory_generation = memory_generation + sqlc.arg('generation_step')::bigint,
+    release_memory_requested = null,
+    release_memory_requested_at = null,
+    detail = null
+where id = sqlc.arg('id')
+  and state = sqlc.arg('read_state')
+  and spec_hash is not distinct from sqlc.narg('read_spec_hash')
+  and release_memory is not distinct from sqlc.narg('read_release_memory')
+  and release_memory_requested is not distinct from sqlc.narg('read_release_memory_requested')
+returning *;
+
+-- name: SetLeaseDetail :one
+update lease set detail = sqlc.narg('detail')
+where id = sqlc.arg('id')
+  and state = sqlc.arg('read_state')
+  and spec_hash is not distinct from sqlc.narg('read_spec_hash')
+  and release_memory is not distinct from sqlc.narg('read_release_memory')
+  and release_memory_requested is not distinct from sqlc.narg('read_release_memory_requested')
 returning *;
 
 -- name: ClaimAdhocLease :one

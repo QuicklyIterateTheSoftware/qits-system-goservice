@@ -131,9 +131,9 @@ func TestTheEstateSendsTheMemoryGeneration(t *testing.T) {
 	t.Fatalf("lease %s is not in the estate", id)
 }
 
-// An inventory reads its target's leases without a row lock and writes each back whole. One that
-// read the lease before the shrink and wrote it back after the growth must not take the memory
-// generation back with it, or the stale report it carries would read as applied again.
+// UpdateLease writes a lease back whole. A row that was read before the shrink and is written back
+// after the growth must not take the memory generation back with it, or the stale report it carries
+// would read as applied again. Its callers hold the row lock (qits-5159); this is the second guard.
 func TestAWriteBackFromBeforeTheResizeKeepsTheMemoryGeneration(t *testing.T) {
 	f := newOfflineFleet(t)
 	id := runningReleaseAt6000(f, "write-back")

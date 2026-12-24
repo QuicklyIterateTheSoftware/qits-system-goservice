@@ -151,6 +151,74 @@ func TestQueriesLeaseTransaction(t *testing.T) {
 	mustNoRows(t, err)
 }
 
+// The writes of an allocation pass change a lease only while it is as the pass read it (qits-5159).
+func TestQueriesLeaseWritesOfAPass(t *testing.T) {
+	q, ctx := openQ(t)
+	tgt := mkTarget(t, ctx, q, "n1")
+	l := mkLease(t, ctx, q, leaseOpts{slot: "RELEASE", state: "QUEUED"})
+	l = update(t, ctx, q, l, func(p *store.UpdateLeaseParams) {
+		p.SpecHash = ptr("h")
+		p.ReleaseMemoryRequested, p.ReleaseMemoryRequestedAt = ptr(int32(700)), ptr(at(1))
+		p.MemoryGeneration = 5
+	})
+
+	type read struct {
+		state             string
+		hash              *string
+		memory, requested *int32
+	}
+	grant := func(r read) (store.Lease, error) {
+		return q.GrantQueuedLease(ctx, store.GrantQueuedLeaseParams{ID: l.ID, TargetID: tgt.ID, GrantedAt: at(2),
+			ReadState: r.state, ReadSpecHash: r.hash, ReadReleaseMemory: r.memory, ReadReleaseMemoryRequested: r.requested})
+	}
+	grow := func(r read) (store.Lease, error) {
+		return q.GrowLease(ctx, store.GrowLeaseParams{ID: l.ID, ReleaseMemory: 700, GenerationStep: 1,
+			ReadState: r.state, ReadSpecHash: r.hash, ReadReleaseMemory: r.memory, ReadReleaseMemoryRequested: r.requested})
+	}
+	detail := func(r read) (store.Lease, error) {
+		return q.SetLeaseDetail(ctx, store.SetLeaseDetailParams{ID: l.ID, Detail: ptr("waits"),
+			ReadState: r.state, ReadSpecHash: r.hash, ReadReleaseMemory: r.memory, ReadReleaseMemoryRequested: r.requested})
+	}
+
+	h, mem, req := ptr("h"), ptr(int32(512)), ptr(int32(700))
+	for _, stale := range []read{
+		{"RUNNING", h, mem, req},
+		{"QUEUED", ptr("old"), mem, req}, {"QUEUED", nil, mem, req},
+		{"QUEUED", h, ptr(int32(1)), req}, {"QUEUED", h, nil, req},
+		{"QUEUED", h, mem, ptr(int32(1))}, {"QUEUED", h, mem, nil},
+	} {
+		for _, write := range []func(read) (store.Lease, error){grant, grow, detail} {
+			_, err := write(stale)
+			mustNoRows(t, err)
+		}
+	}
+
+	got, err := detail(read{"QUEUED", h, mem, req})
+	must(t, err)
+	ptrEq(t, "detail", got.Detail, "waits")
+	eq(t, "state", got.State, "QUEUED")
+
+	got, err = grant(read{"QUEUED", h, mem, req})
+	must(t, err)
+	eq(t, "granted", got.State, "GRANTED")
+	ptrEq(t, "target", got.TargetID, tgt.ID)
+	timeEq(t, "granted at", got.GrantedAt, at(2))
+	isNil(t, "detail", got.Detail)
+	ptrEq(t, "still requested", got.ReleaseMemoryRequested, 700)
+
+	got, err = grow(read{"GRANTED", h, mem, req})
+	must(t, err)
+	ptrEq(t, "grown", got.ReleaseMemory, 700)
+	eq(t, "memory generation", got.MemoryGeneration, int64(6))
+	isNil(t, "requested", got.ReleaseMemoryRequested)
+	isNil(t, "requested at", got.ReleaseMemoryRequestedAt)
+
+	// Two nulls are the same.
+	bare := mkLease(t, ctx, q, leaseOpts{state: "QUEUED"})
+	_, err = q.SetLeaseDetail(ctx, store.SetLeaseDetailParams{ID: bare.ID, Detail: ptr("waits"), ReadState: "QUEUED"})
+	must(t, err)
+}
+
 // leaseFixture is a small estate shared by the list queries.
 type leaseFixture struct {
 	tgt, other                       store.Target
@@ -230,6 +298,8 @@ func TestQueriesLeaseLists(t *testing.T) {
 		list("occupying", rows, err, f.granted, f.running, f.preparer, f.ending, f.grantedKeyed)
 		rows, err = q.ListOccupyingLeasesByTarget(ctx, &T)
 		list("occupying on target", rows, err, f.granted, f.running, f.preparer, f.ending, f.grantedKeyed)
+		rows, err = q.ListOccupyingLeasesByTargetForUpdate(ctx, &T)
+		list("occupying on target, locked", rows, err, f.granted, f.running, f.preparer, f.ending, f.grantedKeyed)
 		rows, err = q.ListOccupyingLeasesByTarget(ctx, &f.other.ID)
 		list("occupying on other", rows, err)
 		rows, err = q.ListEndingLeases(ctx)

@@ -392,6 +392,182 @@ func (q *Queries) GetLeaseForUpdate(ctx context.Context, id string) (Lease, erro
 	return i, err
 }
 
+const grantQueuedLease = `-- name: GrantQueuedLease :one
+update lease set
+    state = 'GRANTED',
+    target_id = $1::uuid,
+    granted_at = $2::timestamptz,
+    detail = null
+where id = $3
+  and state = $4
+  and spec_hash is not distinct from $5
+  and release_memory is not distinct from $6
+  and release_memory_requested is not distinct from $7
+returning id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest, memory_generation, memory_limit_generation, holder, host, claimant, claimed_at, last_report_at, reserved
+`
+
+type GrantQueuedLeaseParams struct {
+	TargetID                   string
+	GrantedAt                  time.Time
+	ID                         string
+	ReadState                  string
+	ReadSpecHash               *string
+	ReadReleaseMemory          *int32
+	ReadReleaseMemoryRequested *int32
+}
+
+// The next three are the writes of an allocation pass. It holds no row lock, so each one writes only
+// if the lease is still what the pass decided for, and answers no row otherwise (qits-5159).
+func (q *Queries) GrantQueuedLease(ctx context.Context, arg GrantQueuedLeaseParams) (Lease, error) {
+	row := q.db.QueryRow(ctx, grantQueuedLease,
+		arg.TargetID,
+		arg.GrantedAt,
+		arg.ID,
+		arg.ReadState,
+		arg.ReadSpecHash,
+		arg.ReadReleaseMemory,
+		arg.ReadReleaseMemoryRequested,
+	)
+	var i Lease
+	err := row.Scan(
+		&i.ID,
+		&i.SlotType,
+		&i.OwnerApp,
+		&i.OwnerRef,
+		&i.ProjectID,
+		&i.WorkKey,
+		&i.PinTargetID,
+		&i.AvoidTargetID,
+		&i.TargetID,
+		&i.Priority,
+		&i.State,
+		&i.Spec,
+		&i.SpecHash,
+		&i.Adopt,
+		&i.ExitCode,
+		&i.Detail,
+		&i.RequestedAt,
+		&i.GrantedAt,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.EndingSince,
+		&i.EndingNudgedAt,
+		&i.CausationID,
+		&i.OomKills,
+		&i.OomEvents,
+		&i.MemoryPeakBytes,
+		&i.OomKilled,
+		&i.Resolvers,
+		&i.ResolversStale,
+		&i.Generation,
+		&i.ReleaseMemory,
+		&i.ReleaseMemoryRequested,
+		&i.ReleaseMemoryRequestedAt,
+		&i.MemoryLimitBytes,
+		&i.Role,
+		&i.Repository,
+		&i.ImageBuild,
+		&i.Digest,
+		&i.MemoryGeneration,
+		&i.MemoryLimitGeneration,
+		&i.Holder,
+		&i.Host,
+		&i.Claimant,
+		&i.ClaimedAt,
+		&i.LastReportAt,
+		&i.Reserved,
+	)
+	return i, err
+}
+
+const growLease = `-- name: GrowLease :one
+update lease set
+    release_memory = $1::int,
+    memory_generation = memory_generation + $2::bigint,
+    release_memory_requested = null,
+    release_memory_requested_at = null,
+    detail = null
+where id = $3
+  and state = $4
+  and spec_hash is not distinct from $5
+  and release_memory is not distinct from $6
+  and release_memory_requested is not distinct from $7
+returning id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest, memory_generation, memory_limit_generation, holder, host, claimant, claimed_at, last_report_at, reserved
+`
+
+type GrowLeaseParams struct {
+	ReleaseMemory              int32
+	GenerationStep             int64
+	ID                         string
+	ReadState                  string
+	ReadSpecHash               *string
+	ReadReleaseMemory          *int32
+	ReadReleaseMemoryRequested *int32
+}
+
+// generation_step is added to the stored generation, so that it never moves backwards.
+func (q *Queries) GrowLease(ctx context.Context, arg GrowLeaseParams) (Lease, error) {
+	row := q.db.QueryRow(ctx, growLease,
+		arg.ReleaseMemory,
+		arg.GenerationStep,
+		arg.ID,
+		arg.ReadState,
+		arg.ReadSpecHash,
+		arg.ReadReleaseMemory,
+		arg.ReadReleaseMemoryRequested,
+	)
+	var i Lease
+	err := row.Scan(
+		&i.ID,
+		&i.SlotType,
+		&i.OwnerApp,
+		&i.OwnerRef,
+		&i.ProjectID,
+		&i.WorkKey,
+		&i.PinTargetID,
+		&i.AvoidTargetID,
+		&i.TargetID,
+		&i.Priority,
+		&i.State,
+		&i.Spec,
+		&i.SpecHash,
+		&i.Adopt,
+		&i.ExitCode,
+		&i.Detail,
+		&i.RequestedAt,
+		&i.GrantedAt,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.EndingSince,
+		&i.EndingNudgedAt,
+		&i.CausationID,
+		&i.OomKills,
+		&i.OomEvents,
+		&i.MemoryPeakBytes,
+		&i.OomKilled,
+		&i.Resolvers,
+		&i.ResolversStale,
+		&i.Generation,
+		&i.ReleaseMemory,
+		&i.ReleaseMemoryRequested,
+		&i.ReleaseMemoryRequestedAt,
+		&i.MemoryLimitBytes,
+		&i.Role,
+		&i.Repository,
+		&i.ImageBuild,
+		&i.Digest,
+		&i.MemoryGeneration,
+		&i.MemoryLimitGeneration,
+		&i.Holder,
+		&i.Host,
+		&i.Claimant,
+		&i.ClaimedAt,
+		&i.LastReportAt,
+		&i.Reserved,
+	)
+	return i, err
+}
+
 const lastGrantedCharges = `-- name: LastGrantedCharges :many
 select distinct on (target_id, (case when reserved then 'desk' else slot_type end)::text)
     target_id, (case when reserved then 'desk' else slot_type end)::text as slot_type, spec
@@ -1184,6 +1360,81 @@ func (q *Queries) ListOccupyingLeasesByTarget(ctx context.Context, targetID *str
 	return items, nil
 }
 
+const listOccupyingLeasesByTargetForUpdate = `-- name: ListOccupyingLeasesByTargetForUpdate :many
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest, memory_generation, memory_limit_generation, holder, host, claimant, claimed_at, last_report_at, reserved from lease
+where target_id = $1 and state in ('GRANTED', 'RUNNING', 'ENDING')
+order by requested_at, id
+for update
+`
+
+// For a caller that writes them back with UpdateLease (qits-5159).
+func (q *Queries) ListOccupyingLeasesByTargetForUpdate(ctx context.Context, targetID *string) ([]Lease, error) {
+	rows, err := q.db.Query(ctx, listOccupyingLeasesByTargetForUpdate, targetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Lease
+	for rows.Next() {
+		var i Lease
+		if err := rows.Scan(
+			&i.ID,
+			&i.SlotType,
+			&i.OwnerApp,
+			&i.OwnerRef,
+			&i.ProjectID,
+			&i.WorkKey,
+			&i.PinTargetID,
+			&i.AvoidTargetID,
+			&i.TargetID,
+			&i.Priority,
+			&i.State,
+			&i.Spec,
+			&i.SpecHash,
+			&i.Adopt,
+			&i.ExitCode,
+			&i.Detail,
+			&i.RequestedAt,
+			&i.GrantedAt,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.EndingSince,
+			&i.EndingNudgedAt,
+			&i.CausationID,
+			&i.OomKills,
+			&i.OomEvents,
+			&i.MemoryPeakBytes,
+			&i.OomKilled,
+			&i.Resolvers,
+			&i.ResolversStale,
+			&i.Generation,
+			&i.ReleaseMemory,
+			&i.ReleaseMemoryRequested,
+			&i.ReleaseMemoryRequestedAt,
+			&i.MemoryLimitBytes,
+			&i.Role,
+			&i.Repository,
+			&i.ImageBuild,
+			&i.Digest,
+			&i.MemoryGeneration,
+			&i.MemoryLimitGeneration,
+			&i.Holder,
+			&i.Host,
+			&i.Claimant,
+			&i.ClaimedAt,
+			&i.LastReportAt,
+			&i.Reserved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOnTargetsForAbsentDeadline = `-- name: ListOnTargetsForAbsentDeadline :many
 select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest, memory_generation, memory_limit_generation, holder, host, claimant, claimed_at, last_report_at, reserved from lease
 where target_id is not null
@@ -1664,6 +1915,86 @@ func (q *Queries) RunningLeaseCountsExcludingPreparer(ctx context.Context) ([]Ru
 	return items, nil
 }
 
+const setLeaseDetail = `-- name: SetLeaseDetail :one
+update lease set detail = $1
+where id = $2
+  and state = $3
+  and spec_hash is not distinct from $4
+  and release_memory is not distinct from $5
+  and release_memory_requested is not distinct from $6
+returning id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest, memory_generation, memory_limit_generation, holder, host, claimant, claimed_at, last_report_at, reserved
+`
+
+type SetLeaseDetailParams struct {
+	Detail                     *string
+	ID                         string
+	ReadState                  string
+	ReadSpecHash               *string
+	ReadReleaseMemory          *int32
+	ReadReleaseMemoryRequested *int32
+}
+
+func (q *Queries) SetLeaseDetail(ctx context.Context, arg SetLeaseDetailParams) (Lease, error) {
+	row := q.db.QueryRow(ctx, setLeaseDetail,
+		arg.Detail,
+		arg.ID,
+		arg.ReadState,
+		arg.ReadSpecHash,
+		arg.ReadReleaseMemory,
+		arg.ReadReleaseMemoryRequested,
+	)
+	var i Lease
+	err := row.Scan(
+		&i.ID,
+		&i.SlotType,
+		&i.OwnerApp,
+		&i.OwnerRef,
+		&i.ProjectID,
+		&i.WorkKey,
+		&i.PinTargetID,
+		&i.AvoidTargetID,
+		&i.TargetID,
+		&i.Priority,
+		&i.State,
+		&i.Spec,
+		&i.SpecHash,
+		&i.Adopt,
+		&i.ExitCode,
+		&i.Detail,
+		&i.RequestedAt,
+		&i.GrantedAt,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.EndingSince,
+		&i.EndingNudgedAt,
+		&i.CausationID,
+		&i.OomKills,
+		&i.OomEvents,
+		&i.MemoryPeakBytes,
+		&i.OomKilled,
+		&i.Resolvers,
+		&i.ResolversStale,
+		&i.Generation,
+		&i.ReleaseMemory,
+		&i.ReleaseMemoryRequested,
+		&i.ReleaseMemoryRequestedAt,
+		&i.MemoryLimitBytes,
+		&i.Role,
+		&i.Repository,
+		&i.ImageBuild,
+		&i.Digest,
+		&i.MemoryGeneration,
+		&i.MemoryLimitGeneration,
+		&i.Holder,
+		&i.Host,
+		&i.Claimant,
+		&i.ClaimedAt,
+		&i.LastReportAt,
+		&i.Reserved,
+	)
+	return i, err
+}
+
 const setLeasePriority = `-- name: SetLeasePriority :exec
 update lease set priority = $2 where id = $1
 `
@@ -1756,8 +2087,9 @@ type UpdateLeaseParams struct {
 	MemoryLimitGeneration    *int64
 }
 
-// UpdateLease leaves the priority alone: callers write a row they read earlier, and would
-// undo a new priority that came in between (qits-4740).
+// UpdateLease writes the whole row back, so the caller must hold the row lock of the lease since it
+// read it: without the lock it undoes an end or a new spec that came in between (qits-5159). It
+// leaves the priority alone, which has its own queries (qits-4740).
 func (q *Queries) UpdateLease(ctx context.Context, arg UpdateLeaseParams) (Lease, error) {
 	row := q.db.QueryRow(ctx, updateLease,
 		arg.ID,

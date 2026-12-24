@@ -1130,17 +1130,12 @@ func (s *Service) ReconcileReleasePreparers(ctx context.Context) {
 			_, _, _ = s.endOneLease(ctx, l.ID, false, &det)
 			continue
 		}
-		pin := strOrEmpty(l.PinTargetID)
-		if pin != "" {
-			byPin[pin] = l
-		}
 		if strOrEmpty(l.SpecHash) != prep.SpecHash {
-			l.Spec = prep.Spec
-			h := prep.SpecHash
-			l.SpecHash = &h
-			if _, uerr := s.q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr == nil && l.TargetID != nil {
-				s.PushEstate(ctx, *l.TargetID)
-			}
+			l = s.rollPreparer(ctx, l, prep)
+		}
+		// One that ended meanwhile must not keep its target from getting a new preparer (qits-5159).
+		if pin := strOrEmpty(l.PinTargetID); pin != "" && l.State != apigen.ListLeasesStateEnded.String() {
+			byPin[pin] = l
 		}
 	}
 	if !hasPrep {
@@ -1195,6 +1190,36 @@ func (s *Service) ReconcileReleasePreparers(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// rollPreparer gives the preparer lease read the spec of prep, unless it ends or ended since it was
+// read, and answers the lease as it is now.
+func (s *Service) rollPreparer(ctx context.Context, read store.Lease, prep store.ReleasePreparer) store.Lease {
+	now, rolled := read, false
+	err := s.withTx(ctx, func(q *store.Queries) error {
+		l, err := q.GetLeaseForUpdate(ctx, read.ID)
+		if err != nil {
+			return err
+		}
+		if l.State != apigen.ListLeasesStateEnding.String() && l.State != apigen.ListLeasesStateEnded.String() {
+			l.Spec = prep.Spec
+			l.SpecHash = &prep.SpecHash
+			if l, err = q.UpdateLease(ctx, leaseToUpdateParams(l)); err != nil {
+				return err
+			}
+			rolled = true
+		}
+		now = l
+		return nil
+	})
+	if err != nil {
+		s.log.Warn("a release preparer did not get its new spec", "leaseId", read.ID, "error", err)
+		return read
+	}
+	if rolled && now.TargetID != nil {
+		s.PushEstate(ctx, *now.TargetID)
+	}
+	return now
 }
 
 // --- Lease Execs ---

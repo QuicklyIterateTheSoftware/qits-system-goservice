@@ -94,7 +94,11 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 		// Filter leases waiting for release isolation.
 		var eligible []store.Lease
 		for _, l := range queued {
-			if held, updated := s.heldForIsolationInTx(ctx, q, l, targetRows, byID, volByKey); held {
+			held, updated, err := s.heldForIsolationInTx(ctx, q, l, targetRows, byID, volByKey)
+			if err != nil {
+				return err
+			}
+			if held {
 				if updated != nil {
 					changed = append(changed, *updated)
 				}
@@ -122,13 +126,21 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 			if volKey := volumeKeyOf(l); volKey != "" {
 				if v, ok := volByKey[l.OwnerApp+"\x00"+volKey]; ok {
 					if v.PurgeRequestedAt != nil {
-						if setLeaseDetailInTx(ctx, q, &l, ptrStr(VolumePurgingDetail)) {
+						wrote, _, err := setLeaseDetailInTx(ctx, q, &l, ptrStr(VolumePurgingDetail))
+						if err != nil {
+							return err
+						}
+						if wrote {
 							changed = append(changed, l)
 						}
 						continue
 					}
 					if v.LostAt != nil {
-						if setLeaseDetailInTx(ctx, q, &l, ptrStr(VolumeLostDetail)) {
+						wrote, _, err := setLeaseDetailInTx(ctx, q, &l, ptrStr(VolumeLostDetail))
+						if err != nil {
+							return err
+						}
+						if wrote {
 							changed = append(changed, l)
 						}
 						continue
@@ -158,7 +170,11 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 			if hasTarget && wanted+floor > offered {
 				why := fmt.Sprintf("waits to grow to %d MB of release memory: target %s offers %d MB of release memory: it never fits there; raise the target's release memory",
 					wanted, on.Name, offered)
-				if setLeaseDetailInTx(ctx, q, &l, &why) {
+				wrote, _, err := setLeaseDetailInTx(ctx, q, &l, &why)
+				if err != nil {
+					return err
+				}
+				if wrote {
 					changed = append(changed, l)
 				}
 				continue
@@ -167,57 +183,95 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 			requests = append(requests, runs.order(l, s.growthOf(l, wanted, time.Now().UTC())))
 		}
 
-		decisions = Allocate(slots, requests, runs.keeps)
 		now := time.Now().UTC()
 
-		for _, dec := range decisions {
+		// A lease that changed since it was read is skipped, and its decision with it: whoever
+		// changed it requests the next pass (qits-5159).
+		for _, dec := range Allocate(slots, requests, runs.keeps) {
 			if grown, isGrow := growsMap[dec.LeaseID]; isGrow {
 				wanted := s.poolHoldAt(int(*grown.ReleaseMemoryRequested))
 				if dec.Granted() {
-					_ = runs.recordPeak(ctx, q, grown, wanted)
-					limitBefore := s.memoryOf(grown)
-					grown.ReleaseMemory = grown.ReleaseMemoryRequested
-					s.bumpMemoryGeneration(&grown, limitBefore)
-					grown.ReleaseMemoryRequested = nil
-					grown.ReleaseMemoryRequestedAt = nil
-					grown.Detail = nil
-					if upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(grown)); uerr == nil {
-						changed = append(changed, upd)
-						if upd.TargetID != nil {
-							grantedTargets[*upd.TargetID] = struct{}{}
-						}
+					next := grown
+					next.ReleaseMemory = grown.ReleaseMemoryRequested
+					s.bumpMemoryGeneration(&next, s.memoryOf(grown))
+					upd, err := q.GrowLease(ctx, store.GrowLeaseParams{
+						ID:                         grown.ID,
+						ReleaseMemory:              *next.ReleaseMemory,
+						GenerationStep:             next.MemoryGeneration - grown.MemoryGeneration,
+						ReadState:                  grown.State,
+						ReadSpecHash:               grown.SpecHash,
+						ReadReleaseMemory:          grown.ReleaseMemory,
+						ReadReleaseMemoryRequested: grown.ReleaseMemoryRequested,
+					})
+					if errors.Is(err, pgx.ErrNoRows) {
+						continue
+					}
+					if err != nil {
+						return err
+					}
+					if err := runs.recordPeak(ctx, q, grown, wanted); err != nil {
+						return err
+					}
+					changed = append(changed, upd)
+					if upd.TargetID != nil {
+						grantedTargets[*upd.TargetID] = struct{}{}
 					}
 				} else {
 					why := fmt.Sprintf("waits to grow to %d MB of release memory: %s", wanted, dec.Detail)
-					if setLeaseDetailInTx(ctx, q, &grown, &why) {
+					wrote, stale, err := setLeaseDetailInTx(ctx, q, &grown, &why)
+					if err != nil {
+						return err
+					}
+					if stale {
+						continue
+					}
+					if wrote {
 						changed = append(changed, grown)
 					}
 				}
+				decisions = append(decisions, dec)
 				continue
 			}
 
 			l, ok := leaseMap[dec.LeaseID]
 			if !ok {
+				decisions = append(decisions, dec)
 				continue
 			}
 			if !dec.Granted() {
 				d := dec.Detail
-				if setLeaseDetailInTx(ctx, q, &l, &d) {
+				wrote, stale, err := setLeaseDetailInTx(ctx, q, &l, &d)
+				if err != nil {
+					return err
+				}
+				if stale {
+					continue
+				}
+				if wrote {
 					changed = append(changed, l)
 				}
+				decisions = append(decisions, dec)
 				continue
 			}
 
 			target := byID[dec.TargetID]
-			_ = runs.recordPeak(ctx, q, l, s.requestOf(l, target.ID).PoolHold())
-			l.State = apigen.ListLeasesStateGranted.String()
-			tid := target.ID
-			l.TargetID = &tid
-			l.GrantedAt = &now
-			l.Detail = nil
-			upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l))
-			if uerr != nil {
-				return uerr
+			upd, err := q.GrantQueuedLease(ctx, store.GrantQueuedLeaseParams{
+				ID:                         l.ID,
+				TargetID:                   target.ID,
+				GrantedAt:                  now,
+				ReadState:                  l.State,
+				ReadSpecHash:               l.SpecHash,
+				ReadReleaseMemory:          l.ReleaseMemory,
+				ReadReleaseMemoryRequested: l.ReleaseMemoryRequested,
+			})
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if err := runs.recordPeak(ctx, q, l, s.requestOf(l, target.ID).PoolHold()); err != nil {
+				return err
 			}
 			if volKey := volumeKeyOf(l); volKey != "" && !hasVol[l.ID] {
 				startedAt := s.priorRunStartedAtInTx(ctx, q, l.OwnerApp, volKey, now)
@@ -234,6 +288,7 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 			}
 			changed = append(changed, upd)
 			grantedTargets[target.ID] = struct{}{}
+			decisions = append(decisions, dec)
 		}
 		return nil
 	})
@@ -257,15 +312,15 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 	return decisions, nil
 }
 
-func (s *Service) heldForIsolationInTx(ctx context.Context, q *store.Queries, l store.Lease, targetRows []store.Target, byID map[string]store.Target, volByKey map[string]store.WorkVolume) (bool, *store.Lease) {
+func (s *Service) heldForIsolationInTx(ctx context.Context, q *store.Queries, l store.Lease, targetRows []store.Target, byID map[string]store.Target, volByKey map[string]store.WorkVolume) (bool, *store.Lease, error) {
 	if l.SlotType != apigen.SlotTypeRelease.String() || MountPolicyOf(l.Spec) == "" {
-		return false, nil
+		return false, nil, nil
 	}
 	targetID := ""
 	if l.WorkKey != nil {
 		if v, ok := volByKey[l.OwnerApp+"\x00"+*l.WorkKey]; ok {
 			if v.PurgeRequestedAt != nil {
-				return false, nil
+				return false, nil, nil
 			}
 			targetID = v.TargetID
 		}
@@ -289,12 +344,16 @@ func (s *Service) heldForIsolationInTx(ctx context.Context, q *store.Queries, l 
 		}
 	}
 	if waits == "" {
-		return false, nil
+		return false, nil, nil
 	}
-	if setLeaseDetailInTx(ctx, q, &l, &waits) {
-		return true, &l
+	wrote, _, err := setLeaseDetailInTx(ctx, q, &l, &waits)
+	if err != nil {
+		return false, nil, err
 	}
-	return true, nil
+	if wrote {
+		return true, &l, nil
+	}
+	return true, nil, nil
 }
 
 // Capacity answers GET /system/api/targets/capacity?slotType=...
@@ -1285,15 +1344,28 @@ func WorkVolumeName(workKey, targetID string) string {
 	return "qits-system-runner-work-" + workKey + "-" + prefix
 }
 
-func setLeaseDetailInTx(ctx context.Context, q *store.Queries, l *store.Lease, detail *string) bool {
+// setLeaseDetailInTx writes why l waits, when that is new, and updates l to the written row. stale
+// answers that the lease changed since l was read; then nothing is written and l is left as it was.
+func setLeaseDetailInTx(ctx context.Context, q *store.Queries, l *store.Lease, detail *string) (wrote, stale bool, err error) {
 	if strOrEmpty(l.Detail) == strOrEmpty(detail) && (l.Detail == nil) == (detail == nil) {
-		return false
+		return false, false, nil
 	}
-	l.Detail = detail
-	if upd, err := q.UpdateLease(ctx, leaseToUpdateParams(*l)); err == nil {
-		*l = upd
+	upd, err := q.SetLeaseDetail(ctx, store.SetLeaseDetailParams{
+		ID:                         l.ID,
+		Detail:                     detail,
+		ReadState:                  l.State,
+		ReadSpecHash:               l.SpecHash,
+		ReadReleaseMemory:          l.ReleaseMemory,
+		ReadReleaseMemoryRequested: l.ReleaseMemoryRequested,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, true, nil
 	}
-	return true
+	if err != nil {
+		return false, false, err
+	}
+	*l = upd
+	return true, false, nil
 }
 
 func leaseToUpdateParams(l store.Lease) store.UpdateLeaseParams {

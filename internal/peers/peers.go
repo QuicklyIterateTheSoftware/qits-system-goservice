@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -323,11 +324,6 @@ func (c *Commissioner) listAt(ctx context.Context, targetURL string) ([]map[stri
 
 // --- Projects Client (qits-projects-goservice) ---
 
-type Project struct {
-	ID   string
-	Slug string
-}
-
 type ProjectsClient struct {
 	baseURL    string // e.g. https://projects.qits.<domain>/projects
 	bearer     BearerSource
@@ -336,9 +332,15 @@ type ProjectsClient struct {
 
 	mu      sync.Mutex
 	slugs   map[string]string
-	fetched time.Time
-	unknown time.Time // when ShownSlugOf last got no slug
+	unknown map[string]time.Time // when qits-projects last had no project of an id
+	failed  time.Time            // when qits-projects last did not say
 }
+
+const (
+	unknownProjectFor = time.Minute
+	projectsFailedFor = 30 * time.Second
+	shownSlugWait     = 2 * time.Second
+)
 
 func NewProjectsClient(baseURL string, bearer BearerSource, httpClient *http.Client, log *slog.Logger) *ProjectsClient {
 	if httpClient == nil {
@@ -354,6 +356,7 @@ func NewProjectsClient(baseURL string, bearer BearerSource, httpClient *http.Cli
 		httpClient: httpClient,
 		log:        log,
 		slugs:      map[string]string{},
+		unknown:    map[string]time.Time{},
 	}
 }
 
@@ -364,93 +367,87 @@ func (p *ProjectsClient) apiBase() string {
 	return p.baseURL + "/api"
 }
 
-// Projects calls GET /projects/api/projects and parses entries[].project.{id, slug}.
-func (p *ProjectsClient) Projects(ctx context.Context) ([]Project, error) {
+// ProjectSlug calls GET /projects/api/projects/{id}: the slug of the project with that id, "" when
+// there is none.
+func (p *ProjectsClient) ProjectSlug(ctx context.Context, projectID string) (string, error) {
 	if p == nil || p.baseURL == "" {
-		return nil, fmt.Errorf("no address is configured for qits-projects")
+		return "", fmt.Errorf("no address is configured for qits-projects")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.apiBase()+"/projects", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.apiBase()+"/projects/"+url.PathEscape(projectID), nil)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	if err := p.attachAuth(ctx, req); err != nil {
-		return nil, err
+		return "", err
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", nil
+	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("qits-projects answered %d to GET /projects", resp.StatusCode)
+		return "", fmt.Errorf("qits-projects answered %d to GET /projects/%s", resp.StatusCode, projectID)
 	}
 	var doc struct {
-		Entries []struct {
-			Project struct {
-				ID   string `json:"id"`
-				Slug string `json:"slug"`
-			} `json:"project"`
-		} `json:"entries"`
+		Project struct {
+			Slug string `json:"slug"`
+		} `json:"project"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
-		return nil, err
+		return "", err
 	}
-	out := make([]Project, 0, len(doc.Entries))
-	for _, e := range doc.Entries {
-		if e.Project.ID != "" && e.Project.Slug != "" {
-			out = append(out, Project{ID: e.Project.ID, Slug: e.Project.Slug})
-		}
+	if doc.Project.Slug == "" {
+		return "", fmt.Errorf("qits-projects answered GET /projects/%s without a slug", projectID)
 	}
-	return out, nil
+	return doc.Project.Slug, nil
 }
 
-// SlugOf returns the cached project slug for projectID (refreshing on miss, in-memory cache by design).
+// SlugOf is the slug of the project a lease names by its id; "" while it is not known. A slug never
+// changes, so a known one stays. An id without a project is asked for again after a minute, and after
+// a failure nothing is asked for 30 s.
 func (p *ProjectsClient) SlugOf(ctx context.Context, projectID string) string {
-	if p == nil || projectID == "" {
-		return ""
-	}
-	p.mu.Lock()
-	if slug, ok := p.slugs[projectID]; ok {
-		p.mu.Unlock()
-		return slug
-	}
-	stale := time.Since(p.fetched) > 30*time.Second
-	p.mu.Unlock()
-	if stale && p.baseURL != "" {
-		if list, err := p.Projects(ctx); err == nil {
-			p.mu.Lock()
-			for _, pr := range list {
-				p.slugs[pr.ID] = pr.Slug
-			}
-			p.fetched = time.Now()
-			slug := p.slugs[projectID]
-			p.mu.Unlock()
-			return slug
-		}
-	}
-	return ""
+	return p.slugOf(ctx, projectID, 0)
 }
 
-// ShownSlugOf is SlugOf for an answer, which is right without the slug too: it waits at most 2 s, and
-// after a slug it did not get, it asks qits-projects again only after 30 s.
+// ShownSlugOf is SlugOf for an answer, which is right without the slug too: it waits at most 2 s.
 func (p *ProjectsClient) ShownSlugOf(ctx context.Context, projectID string) string {
-	if p == nil || projectID == "" {
+	return p.slugOf(ctx, projectID, shownSlugWait)
+}
+
+func (p *ProjectsClient) slugOf(ctx context.Context, projectID string, wait time.Duration) string {
+	if p == nil || p.baseURL == "" || projectID == "" {
 		return ""
 	}
 	p.mu.Lock()
 	slug := p.slugs[projectID]
-	wait := time.Since(p.unknown) < 30*time.Second
+	ask := time.Since(p.unknown[projectID]) >= unknownProjectFor && time.Since(p.failed) >= projectsFailedFor
 	p.mu.Unlock()
-	if slug != "" || wait {
+	if slug != "" || !ask {
 		return slug
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if slug = p.SlugOf(ctx, projectID); slug == "" {
-		p.mu.Lock()
-		p.unknown = time.Now()
-		p.mu.Unlock()
+	asking := ctx
+	if wait > 0 {
+		var cancel context.CancelFunc
+		asking, cancel = context.WithTimeout(ctx, wait)
+		defer cancel()
+	}
+	slug, err := p.ProjectSlug(asking, projectID)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch {
+	case err != nil && ctx.Err() != nil: // the caller left; that says nothing about qits-projects
+	case err != nil:
+		p.failed = time.Now()
+		p.log.Warn("a project's slug cannot be read", "projectId", projectID, "error", err)
+	case slug == "":
+		maps.DeleteFunc(p.unknown, func(_ string, at time.Time) bool { return time.Since(at) >= unknownProjectFor })
+		p.unknown[projectID] = time.Now()
+	default:
+		p.slugs[projectID] = slug
 	}
 	return slug
 }
