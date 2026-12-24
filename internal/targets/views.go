@@ -16,6 +16,7 @@ import (
 // The shapes of the API, as docs/openapi.yml has them.
 type (
 	SlotCounts                    = apigen.SlotCounts
+	TargetHarnessLoginView        = apigen.TargetHarnessLogin
 	TargetLoginView               = apigen.TargetLogin
 	TargetMemoryView              = apigen.TargetMemory
 	TargetSlotsView               = apigen.TargetSlots
@@ -473,6 +474,11 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 			CheckedAt:       t.LoginCheckedAt,
 			ReadAt:          t.LoginReadAt,
 			UnansweredSince: t.LoginUnansweredSince,
+		},
+		HarnessLogins: []TargetHarnessLoginView{
+			{Harness: "claude", DisplayName: "Claude", State: *loginOrUnknown(t.LoginClaude), LoginCommand: claudeCmd},
+			{Harness: "kimi", DisplayName: "Kimi", State: *loginOrUnknown(t.LoginKimi), LoginCommand: kimiCmd},
+			{Harness: "agy", DisplayName: "Antigravity", State: *loginOrUnknown(t.LoginAgy), LoginCommand: agyCmd},
 		},
 		CredentialVolume:  t.CredentialVolume,
 		LoginCommand:      claudeCmd,

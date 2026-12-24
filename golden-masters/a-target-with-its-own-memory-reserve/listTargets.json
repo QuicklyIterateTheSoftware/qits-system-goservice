@@ -30,6 +30,26 @@
       "readAt": null,
       "unansweredSince": null
     },
+    "harnessLogins": [
+      {
+        "harness": "claude",
+        "displayName": "Claude",
+        "state": "PRESENT",
+        "loginCommand": null
+      },
+      {
+        "harness": "kimi",
+        "displayName": "Kimi",
+        "state": "ABSENT",
+        "loginCommand": null
+      },
+      {
+        "harness": "agy",
+        "displayName": "Antigravity",
+        "state": "UNKNOWN",
+        "loginCommand": null
+      }
+    ],
     "credentialVolume": "qits-system-runner-dot-claude-00000000",
     "loginCommand": null,
     "kimiLoginCommand": null,

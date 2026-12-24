@@ -30,6 +30,26 @@
       "readAt": null,
       "unansweredSince": null
     },
+    "harnessLogins": [
+      {
+        "harness": "claude",
+        "displayName": "Claude",
+        "state": "UNKNOWN",
+        "loginCommand": null
+      },
+      {
+        "harness": "kimi",
+        "displayName": "Kimi",
+        "state": "UNKNOWN",
+        "loginCommand": null
+      },
+      {
+        "harness": "agy",
+        "displayName": "Antigravity",
+        "state": "UNKNOWN",
+        "loginCommand": null
+      }
+    ],
     "credentialVolume": null,
     "loginCommand": null,
     "kimiLoginCommand": null,

@@ -1634,7 +1634,7 @@ components:
     Target:
       type: object
       required: [id, name, description, slotsTotal, slots, reservations, maximums, used, login,
-        credentialVolume, loginCommand, kimiLoginCommand, agyLoginCommand, connected, connectedSince,
+        harnessLogins, credentialVolume, loginCommand, kimiLoginCommand, agyLoginCommand, connected, connectedSince,
         connectionState, upgradingFrom, upgradingTo, upgradingSince, quarantined, quarantineReason,
         quarantinedAt, runnerVersion, runnerImage, runnerPin, nodeMirrorImage, nodeMirrorPin, hostname, engineId, registered,
         registeredAt, lastSeenAt, lastHealthCheckAt, lastHealthCheckOk, createdAt, memory,
@@ -1671,6 +1671,11 @@ components:
             \ WORKSPACE leases without reserved, desk those with it"
         login:
           $ref: "#/components/schemas/TargetLogin"
+        harnessLogins:
+          type: array
+          items:
+            $ref: "#/components/schemas/TargetHarnessLogin"
+          description: Every coding-agent harness's login state and manual sign-in command on this target, in display order (qits-5187).
         credentialVolume:
           type: [string, "null"]
         loginCommand:
@@ -2061,6 +2066,22 @@ components:
           items:
             type: string
           description: Reference prefixes whose images are kept PINNED
+    TargetHarnessLogin:
+      type: object
+      required: [harness, displayName, state, loginCommand]
+      properties:
+        harness:
+          type: string
+          description: Wire harness key accepted by POST /system/api/targets/{id}/sign-ins (e.g. claude, kimi, agy).
+        displayName:
+          type: string
+          description: Human-readable label for the harness (e.g. Claude, Kimi, Antigravity).
+        state:
+          type: string
+          description: PRESENT, ABSENT or UNKNOWN.
+        loginCommand:
+          type: [string, "null"]
+          description: Manual docker run fallback command; null until a loginState arrived on the current connection and a workspace image is known.
     TargetLogin:
       type: object
       required: [claude, kimi, agy, checkedAt, readAt, unansweredSince]

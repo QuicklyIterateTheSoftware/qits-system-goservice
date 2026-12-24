@@ -1219,9 +1219,12 @@ type Target struct {
 	Maximums SlotCounts `json:"maximums"`
 	// GRANTED, RUNNING and ENDING leases: workspace counts the WORKSPACE leases without reserved,
 	// desk those with it
-	Used             SlotCounts  `json:"used"`
-	Login            TargetLogin `json:"login"`
-	CredentialVolume *string     `json:"credentialVolume"`
+	Used  SlotCounts  `json:"used"`
+	Login TargetLogin `json:"login"`
+	// Every coding-agent harness's login state and manual sign-in command on this target, in
+	// display order (qits-5187).
+	HarnessLogins    []TargetHarnessLogin `json:"harnessLogins"`
+	CredentialVolume *string              `json:"credentialVolume"`
 	// The manual fallback, run on the target's node: the sign-in doors need no shell. Null until
 	// a loginState arrived on the current connection, and while there is no workspace image yet
 	LoginCommand     *string `json:"loginCommand"`
@@ -1451,6 +1454,20 @@ type TargetImageGcRequest struct {
 	Keep []string `json:"keep,omitempty"`
 	// Reference prefixes whose images are kept PINNED
 	KeepPrefixes []string `json:"keepPrefixes,omitempty"`
+}
+
+// TargetHarnessLogin is the document's schema.
+type TargetHarnessLogin struct {
+	// Wire harness key accepted by POST /system/api/targets/{id}/sign-ins (e.g. claude, kimi,
+	// agy).
+	Harness string `json:"harness"`
+	// Human-readable label for the harness (e.g. Claude, Kimi, Antigravity).
+	DisplayName string `json:"displayName"`
+	// PRESENT, ABSENT or UNKNOWN.
+	State string `json:"state"`
+	// Manual docker run fallback command; null until a loginState arrived on the current
+	// connection and a workspace image is known.
+	LoginCommand *string `json:"loginCommand"`
 }
 
 // TargetLogin is the document's schema.
