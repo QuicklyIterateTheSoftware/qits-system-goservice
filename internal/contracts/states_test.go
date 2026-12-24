@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
@@ -90,6 +91,7 @@ type providerStates struct {
 	t      *testing.T
 	env    *testkit.Env
 	runner *testkit.FakeRunner
+	tx     pgx.Tx // set while inTx runs; execSQL writes through it
 }
 
 func (p *providerStates) closeRunner() {
@@ -205,8 +207,31 @@ func (p *providerStates) marker(name string) {
 }
 
 func (p *providerStates) execSQL(sql string, args ...any) {
-	if _, err := p.env.Pool.Exec(context.Background(), sql, args...); err != nil {
+	exec := p.env.Pool.Exec
+	if p.tx != nil {
+		exec = p.tx.Exec
+	}
+	if _, err := exec(context.Background(), sql, args...); err != nil {
 		p.t.Fatalf("exec sql %q: %v", sql, err)
+	}
+}
+
+// inTx runs seed with every execSQL in one transaction.
+func (p *providerStates) inTx(seed func()) {
+	ctx := context.Background()
+	tx, err := p.env.Pool.Begin(ctx)
+	if err != nil {
+		p.t.Fatalf("begin seed tx: %v", err)
+	}
+	p.tx = tx
+	// Also runs when seed exits through Fatalf; after a commit the rollback is a no-op (ErrTxClosed).
+	defer func() {
+		p.tx = nil
+		_ = tx.Rollback(ctx)
+	}()
+	seed()
+	if err := tx.Commit(ctx); err != nil {
+		p.t.Fatalf("commit seed tx: %v", err)
 	}
 }
 
@@ -658,25 +683,29 @@ func (p *providerStates) aTargetReportingUsage() map[string]string {
 }
 
 func (p *providerStates) seedReleaseLease(id, ownerRef, workKey string, mb int, state string) {
-	placed := state != "QUEUED"
-	var tidPtr *string
-	if placed {
-		tid := gmTargetID
-		tidPtr = &tid
-	}
-	p.seedLease(id, "RELEASE", tenantReleases.app, ownerRef, state, tidPtr)
-	spec := fmt.Sprintf(`{"env":{"QITS_TOKEN":"qits_tok_lease"},"image":"%s","limits":{"memory":"%dm"},"user":"1000"}`, gmReleaseImage, mb)
-	var detail *string
-	if !placed {
-		d := fmt.Sprintf("no target has %d MB of release memory free", mb)
-		detail = &d
-	}
-	p.execSQL(`update lease set work_key=$2, release_memory=$3, spec=$4::jsonb, spec_hash='spec-hash-1', detail=$5 where id=$1`,
-		id, workKey, mb, spec, detail)
-	if placed {
-		p.execSQL(`insert into work_volume (owner_app, work_key, target_id, volume_name, created_at) values ($1,$2,$3,$4,$5)`,
-			tenantReleases.app, workKey, gmTargetID, "qits-system-runner-work-"+workKey+"-00000000", gmT0)
-	}
+	// The runner is already connected, so an allocation pass may read the lease at any time,
+	// and a half-written QUEUED lease fits and is granted: commit it whole.
+	p.inTx(func() {
+		placed := state != "QUEUED"
+		var tidPtr *string
+		if placed {
+			tid := gmTargetID
+			tidPtr = &tid
+		}
+		p.seedLease(id, "RELEASE", tenantReleases.app, ownerRef, state, tidPtr)
+		spec := fmt.Sprintf(`{"env":{"QITS_TOKEN":"qits_tok_lease"},"image":"%s","limits":{"memory":"%dm"},"user":"1000"}`, gmReleaseImage, mb)
+		var detail *string
+		if !placed {
+			d := fmt.Sprintf("no target has %d MB of release memory free", mb)
+			detail = &d
+		}
+		p.execSQL(`update lease set work_key=$2, release_memory=$3, spec=$4::jsonb, spec_hash='spec-hash-1', detail=$5 where id=$1`,
+			id, workKey, mb, spec, detail)
+		if placed {
+			p.execSQL(`insert into work_volume (owner_app, work_key, target_id, volume_name, created_at) values ($1,$2,$3,$4,$5)`,
+				tenantReleases.app, workKey, gmTargetID, "qits-system-runner-work-"+workKey+"-00000000", gmT0)
+		}
+	})
 }
 
 func (p *providerStates) aTargetWithLittleMemory() map[string]string {
