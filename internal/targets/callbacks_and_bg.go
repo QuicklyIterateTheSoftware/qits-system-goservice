@@ -288,7 +288,8 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		tid := targetID
-		mine, gerr := q.ListOccupyingLeasesByTarget(ctx, &tid)
+		// Locked: each reported lease is written back whole, and must not undo its end (qits-5159).
+		mine, gerr := q.ListOccupyingLeasesByTargetForUpdate(ctx, &tid)
 		if gerr != nil {
 			return gerr
 		}
