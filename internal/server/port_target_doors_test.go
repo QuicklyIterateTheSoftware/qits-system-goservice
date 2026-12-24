@@ -69,12 +69,12 @@ func TestPortTargetDeclareReadAndRoles(t *testing.T) {
 	t.Run("the capacity door needs a known slot type", func(t *testing.T) {
 		status, obj, _ := s.call(agent, "GET", "/system/api/targets/capacity?slotType=workspace", "")
 		s.expect(status, 200, obj)
-		for _, q := range []string{"", "?slotType=", "?slotType=NOPE"} {
+		for _, q := range []string{"", "?slotType=", "?slotType=NOPE", "?slotType=DESK"} {
 			if st, _, _ := s.call(agent, "GET", "/system/api/targets/capacity"+q, ""); st != 400 {
 				t.Errorf("capacity%s = %d, want 400", q, st)
 			}
 		}
-		if st, _, _ := s.call("Bearer "+s.env.Idp.MintSub(t, "x", "qits:reader"), "GET", "/system/api/targets/capacity?slotType=DESK", ""); st != 403 {
+		if st, _, _ := s.call("Bearer "+s.env.Idp.MintSub(t, "x", "qits:reader"), "GET", "/system/api/targets/capacity?slotType=RELEASE", ""); st != 403 {
 			t.Errorf("a caller with no read role = %d, want 403", st)
 		}
 	})

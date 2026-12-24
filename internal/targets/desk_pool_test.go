@@ -155,13 +155,13 @@ func orNone[T any](p *T) string {
 }
 
 // The aggregates over stored leases count each lease where the version before did: its queries,
-// frozen, beside the ones of now, over plain, reserved and DESK leases in every state.
+// frozen, beside the ones of now, over plain, reserved and release leases in every state.
 func TestStoredLeasesCountWhereTheyDid(t *testing.T) {
 	const was = "(case when reserved then 'DESK' else slot_type end)"
 	f := newOfflineFleet(t)
 	i := 0
 	for _, state := range []string{"QUEUED", "GRANTED", "RUNNING", "EXITED", "FAILED", "ENDING", "ENDED"} {
-		for _, kind := range []string{"WORKSPACE", "reserved", "DESK", "RELEASE"} {
+		for _, kind := range []string{"WORKSPACE", "reserved", "RELEASE"} {
 			for range i%3 + 1 {
 				i++
 				slot := kind

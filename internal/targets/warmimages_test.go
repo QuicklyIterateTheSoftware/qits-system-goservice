@@ -46,7 +46,7 @@ func warmRow(t *testing.T, q *store.Queries, slot string) store.WarmImage {
 
 // The cause of qits-4286: the default map named "qits/qits-workspace", which nothing releases.
 // qits-4309: qits/project-agent is released by nothing since qits-projects-daemon retired, and every
-// warm package is a released slot image. The DESK slot is retired too (qits-4856).
+// warm package is a released slot image. The DESK slot type is gone (qits-4856).
 func TestWarmImagePackagesNameTheReleasedSlotImages(t *testing.T) {
 	cfg := config.FromEnv()
 	got := cfg.Targets.WarmImagePackages["qits/workspace"]

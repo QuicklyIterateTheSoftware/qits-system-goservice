@@ -135,7 +135,7 @@ func TestTheAckIsTheGoldenFrame(t *testing.T) {
 				goldenWarmImage(r, c.probe)
 			}
 			if name == "ack" {
-				lease := r.lease("DESK", "qits-projects", "desk-7", nil, &id, "RUNNING")
+				lease := r.lease("WORKSPACE", "qits-workspaces", "ws-7", nil, &id, "RUNNING")
 				r.exec("update lease set id=$2 where id=$1", lease, held)
 			}
 			slots, _ := golden["slots"].(float64)
@@ -144,14 +144,6 @@ func TestTheAckIsTheGoldenFrame(t *testing.T) {
 			}
 			s := r.connectWith(id, protocol.Hello{RunnerVersion: leasePin, CapabilityVersion: 1, Slots: int(slots), HeldLeases: c.held})
 			ack := s.last(protocol.TypeAck)
-			// The runners before 2026.1224.115801 read slotImages.desk, so this service sends it until
-			// the DESK type is gone here too. The golden frames do not hold it any more (qits-4856).
-			images := ack["slotImages"].(map[string]any)
-			if desk, ok := images["desk"]; !ok || desk != images["workspace"] {
-				t.Errorf("slotImages.desk is %v, want the workspace's %v", desk, images["workspace"])
-			}
-			delete(images, "desk")
-			delete(golden["slotImages"].(map[string]any), "desk")
 			testkit.CheckFrame(t, goldenEncoded(t, ack), golden, c.differs)
 		})
 	}
@@ -263,12 +255,7 @@ func goldenLease(r *leaseRig, target string, l map[string]any) {
 			r.t.Fatalf("preparer: %v", err)
 		}
 	} else {
-		// A DESK lease is asked for by nobody any more (qits-4856): one from before is stored as one.
-		asked := slot
-		if slot == "DESK" {
-			asked = "WORKSPACE"
-		}
-		in := targets.CreateLeaseInput{SlotType: asked, OwnerRef: id, WorkKey: text("workVolume"), Spec: maps.Clone(spec)}
+		in := targets.CreateLeaseInput{SlotType: slot, OwnerRef: id, WorkKey: text("workVolume"), Spec: maps.Clone(spec)}
 		if slot == "RELEASE" || slot == "IMAGE_BUILD" {
 			mb, err := strconv.Atoi(strings.TrimSuffix(*text("memory"), "m"))
 			if err != nil {
@@ -284,7 +271,7 @@ func goldenLease(r *leaseRig, target string, l map[string]any) {
 		}
 		// A frame without a project is a lease from before PROJECT_REQUIRED: asked for with one, and
 		// stored without.
-		old := (slot == "WORKSPACE" || slot == "DESK") && spec[targets.SpecProject] == nil
+		old := slot == "WORKSPACE" && spec[targets.SpecProject] == nil
 		if old {
 			in.Spec[targets.SpecProject] = "p-1"
 		}
@@ -310,8 +297,8 @@ func goldenLease(r *leaseRig, target string, l map[string]any) {
 		if err != nil {
 			r.t.Fatalf("create lease: %v", err)
 		}
-		r.exec("update lease set id=$2, target_id=$3, spec_hash=$4, spec = case when $5 then spec - 'project' else spec end, slot_type=$6 where id=$1",
-			v.ID, id, target, *hash, old, slot)
+		r.exec("update lease set id=$2, target_id=$3, spec_hash=$4, spec = case when $5 then spec - 'project' else spec end where id=$1",
+			v.ID, id, target, *hash, old)
 	}
 	state := "RUNNING"
 	if l["desired"] == "ENDED" {
@@ -339,10 +326,6 @@ func TestBothSidesKnowTheSameSlotTypesAndSpecValues(t *testing.T) {
 	slots := entries(func(l, _ map[string]any) []any { return []any{l["slotType"]} })
 	// An ADHOC lease runs on a person's machine: no estate ever names one (qits-4754).
 	slots = append(slots, string(targets.SlotAdhoc))
-	// The retired DESK type is still read from stored leases; the golden frames drop it (qits-4856).
-	if !slices.Contains(slots, string(targets.SlotDesk)) {
-		slots = append(slots, string(targets.SlotDesk))
-	}
 	slices.Sort(slots)
 	if got := testkit.StringConsts(t, ".", "Slot"); !slices.Equal(got, slots) {
 		t.Errorf("slot types here %v, of the golden frames and ADHOC %v", got, slots)

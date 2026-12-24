@@ -288,7 +288,7 @@ func TestLeaseAnEndedLeasePastItsRetentionIsCollected(t *testing.T) {
 	now := time.Now().UTC()
 	old := r.lease("WORKSPACE", "qits-workspaces", "ws-old", nil, nil, "ENDED")
 	r.exec("update lease set ended_at=$2 where id=$1", old, now.Add(-31*24*time.Hour))
-	noEnd := r.lease("DESK", "qits-projects", "desk-old", nil, nil, "ENDED")
+	noEnd := r.lease("WORKSPACE", "qits-workspaces", "ws-asked", nil, nil, "ENDED")
 	r.exec("update lease set requested_at=$2 where id=$1", noEnd, now.Add(-31*24*time.Hour))
 	recent := r.lease("WORKSPACE", "qits-workspaces", "ws-new", nil, nil, "ENDED")
 	r.exec("update lease set ended_at=$2 where id=$1", recent, now.Add(-24*time.Hour))

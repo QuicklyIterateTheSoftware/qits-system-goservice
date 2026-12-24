@@ -133,7 +133,7 @@ func TestAllocMaintenanceAWindowThatStartsLaterIsAnnouncedWhenItStartsAndCleared
 	if v.Maintenance.Active || v.MaintenanceWindow == nil || v.MaintenanceWindow.Active || v.MaintenanceWindow.Leases.String() != targets.MaintenanceEnd {
 		t.Fatalf("a later window is set, not active: %+v %+v", v.Maintenance, v.MaintenanceWindow)
 	}
-	running := f.lease("DESK", "qits-projects", "qits", nil, &f.lab, nil, "RUNNING")
+	running := f.lease("WORKSPACE", "qits-workspaces", "qits", nil, &f.lab, nil, "RUNNING")
 	preparer := f.lease("RELEASE", admitRelease, "prep", nil, &f.lab, allocStr("PREPARER"), "RUNNING")
 	if len(f.allocEvents("TargetMaintenanceStarted")) != 0 {
 		t.Fatal("nothing started yet")
@@ -271,7 +271,7 @@ func TestAllocMaintenanceARecurringWindowIsAddedListedAndRemoved(t *testing.T) {
 		t.Fatalf("view %+v %v", v.Maintenance, err)
 	}
 	// A lease pinned to it waits and says why.
-	queued := f.lease("DESK", "qits-projects", "qits", nil, nil, nil, "QUEUED")
+	queued := f.lease("WORKSPACE", "qits-workspaces", "qits", nil, nil, nil, "QUEUED")
 	if _, err := f.pool.Exec(f.ctx, "update lease set pin_target_id=$2 where id=$1", queued, f.lab); err != nil {
 		t.Fatal(err)
 	}

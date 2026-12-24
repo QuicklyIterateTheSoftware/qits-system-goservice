@@ -709,7 +709,7 @@ func TestLeaseUsageIsPublishedWhenItMovesAndReadPerTarget(t *testing.T) {
 	r.lease("RELEASE", leaseRelease, "rel-rr-1-step", &wk, &lab, "RUNNING")
 	r.lease("RELEASE", leaseRelease, "rel-rr-1-next", &wk, nil, "QUEUED")
 	r.lease("WORKSPACE", "qits-workspaces", "ws-1", nil, nil, "QUEUED")
-	pinned := r.lease("DESK", "qits-projects", "desk-1", nil, nil, "QUEUED")
+	pinned := r.lease("WORKSPACE", "qits-workspaces", "ws-2", nil, nil, "QUEUED")
 	r.exec("update lease set pin_target_id=$2 where id=$1", pinned, idle)
 
 	u, err := r.svc.TargetsUsage(r.ctx)

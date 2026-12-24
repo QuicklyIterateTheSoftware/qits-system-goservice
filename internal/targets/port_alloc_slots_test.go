@@ -10,7 +10,7 @@ import (
 
 // The slot rule, ported from the Java TargetAllocatorTest, TargetGrantableTest,
 // TargetSettingsRefusalTest and SlotsByMemoryTest. CI and AGENT are retired (qits-4010, qits-4213),
-// and the CI builder with them: the scenarios run on WORKSPACE and DESK, the two slot types left.
+// and the CI builder with them: the scenarios run on the workspace slots and the desk pool, the two left.
 
 const allocSixG = 6 * allocGiB
 

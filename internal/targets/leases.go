@@ -100,9 +100,6 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 	if !ok {
 		return LeaseView{}, syserr.BadRequest("A lease needs a slotType: WORKSPACE, RELEASE, IMAGE_BUILD or ADHOC")
 	}
-	if st == SlotDesk {
-		return LeaseView{}, syserr.BadRequest("The DESK slot type is retired: ask for a WORKSPACE lease with reserved true")
-	}
 	if strings.TrimSpace(in.OwnerRef) == "" || len(in.OwnerRef) > OwnerRefMax {
 		return LeaseView{}, syserr.BadRequest(fmt.Sprintf("A lease needs an ownerRef of at most %d characters", OwnerRefMax))
 	}

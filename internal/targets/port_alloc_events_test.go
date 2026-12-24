@@ -191,8 +191,8 @@ func TestAllocALeaseChangePublishesItsProjectAndOomScope(t *testing.T) {
 	}{
 		{store.Lease{ID: "a", ProjectID: allocStrp("p-1"), State: "RUNNING", OomKills: &one, OomEvents: &one}, "qits", "LEASE"},
 		{store.Lease{ID: "b", ProjectID: allocStrp("p-gone"), State: "RUNNING", OomKills: &one, OomKilled: &yes}, nil, "NODE"}, // docker's flag alone, no own oom events: NODE
-		{store.Lease{ID: "c", SlotType: "DESK", OwnerApp: "qits-projects", OwnerRef: "qits", State: "RUNNING", OomKills: &one}, "qits", "NODE"},
-		{store.Lease{ID: "d", SlotType: "DESK", OwnerApp: "qits-workspaces", OwnerRef: "x", State: "RUNNING", OomKills: &zero}, nil, nil},
+		{store.Lease{ID: "c", SlotType: "WORKSPACE", OwnerApp: "qits-projects", OwnerRef: "qits", State: "RUNNING", OomKills: &one}, nil, "NODE"},
+		{store.Lease{ID: "d", SlotType: "WORKSPACE", OwnerApp: "qits-workspaces", OwnerRef: "x", State: "RUNNING", OomKills: &zero}, nil, nil},
 	}
 	for _, c := range cases {
 		e.LeaseChanged(ctx, c.lease, allocStrp("lab"))

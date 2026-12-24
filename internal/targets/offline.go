@@ -27,7 +27,7 @@ import (
 //  3. every RUNNING command of that work in the owner's leases or a preparer lease is FAILED.
 //
 // Each lost volume and each ended lease is a target_audit row (WORK_VOLUME_LOST, LEASE_LOST) by
-// SystemActor. A WORKSPACE or DESK lease is left to the absent deadline. A second tick
+// SystemActor. A WORKSPACE lease is left to the absent deadline. A second tick
 // finds nothing left to do.
 
 // LostWorkVolume is one release work volume an offline target gave up.

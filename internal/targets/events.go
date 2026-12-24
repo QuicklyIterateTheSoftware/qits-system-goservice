@@ -217,9 +217,6 @@ func (e *Events) LeaseChanged(ctx context.Context, lease store.Lease, targetName
 		if slug := e.projects.SlugOf(ctx, *lease.ProjectID); slug != "" {
 			projectSlug = &slug
 		}
-	} else if lease.SlotType == string(SlotDesk) && lease.OwnerApp == "qits-projects" && lease.OwnerRef != "" {
-		ref := lease.OwnerRef
-		projectSlug = &ref
 	}
 	ev := targetLeaseChangedEvent{
 		EventID:    ids.New().String(),

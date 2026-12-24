@@ -1270,9 +1270,6 @@ func (s *Service) ListWarmImages(ctx context.Context) ([]WarmImageView, error) {
 	}
 	out := make([]WarmImageView, 0, len(rows))
 	for _, r := range rows {
-		if r.SlotType == string(SlotDesk) { // nothing moves the retired type's row any more (qits-4856)
-			continue
-		}
 		out = append(out, WarmImageToView(r))
 	}
 	return out, nil
@@ -1688,7 +1685,7 @@ func (s *Service) capacityBeforeReleaseOf(t store.Target, globalReserve int64) *
 // sweep: the current workspace launch image, which is the WORKSPACE warm image (qits-4307).
 // warm_image follows every qits/workspace release (qits-4309), every runner able to run a
 // workspace already pulls it, and a just-released image is still in the registry. It used to be
-// the image of the most recently requested live WORKSPACE (then DESK) lease, so one long-running
+// the image of the most recently requested live WORKSPACE lease, so one long-running
 // workspace on a superseded image pinned the probe for the whole estate, long after that image
 // had left the registry. The newest lease image is now only the fallback for an estate with no
 // warm image yet, and the configured fallback after that. "" is no workspace image yet, as on a

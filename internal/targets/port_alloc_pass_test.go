@@ -25,6 +25,7 @@ type allocLeaseSpec struct {
 	priority                     int32
 	adopt, imageBuild            []byte
 	askedAgo                     time.Duration
+	reserved                     bool
 }
 
 func (f *offlineFleet) allocLease(in allocLeaseSpec) string {
@@ -41,7 +42,7 @@ func (f *offlineFleet) allocLease(in allocLeaseSpec) string {
 		ID: id, SlotType: in.slot, OwnerApp: in.owner, OwnerRef: in.ownerRef, WorkKey: in.workKey,
 		State: in.state, TargetID: in.target, PinTargetID: in.pin, ReleaseMemory: in.releaseMB, RequestedAt: asked,
 		Role: in.role, Repository: in.repository, ProjectID: in.project, Priority: in.priority,
-		Adopt: in.adopt, ImageBuild: in.imageBuild, Spec: []byte(in.spec), SpecHash: ptrStr("h-" + in.ownerRef),
+		Adopt: in.adopt, ImageBuild: in.imageBuild, Spec: []byte(in.spec), SpecHash: ptrStr("h-" + in.ownerRef), Reserved: in.reserved,
 	}); err != nil {
 		f.t.Fatalf("create lease %s: %v", in.ownerRef, err)
 	}
@@ -198,7 +199,7 @@ func TestAllocAGrantMakesItsVolumeKeepingItsQueuePositionAndAdoptedName(t *testi
 	a := f.allocLease(allocLeaseSpec{slot: "RELEASE", owner: admitRelease, ownerRef: "a", state: "QUEUED", workKey: &wk, pin: &f.lab, releaseMB: allocI32(0)})
 	b := f.allocLease(allocLeaseSpec{slot: "RELEASE", owner: admitRelease, ownerRef: "b", state: "QUEUED", workKey: &adopted, pin: &f.lab2, releaseMB: allocI32(0), adopt: []byte(`{"volume":"old-volume-name"}`)})
 	plain := "plain-work"
-	c := f.allocLease(allocLeaseSpec{slot: "DESK", owner: "qits-projects", ownerRef: "c", state: "QUEUED", workKey: &plain})
+	c := f.allocLease(allocLeaseSpec{slot: "WORKSPACE", reserved: true, owner: "qits-workspaces", ownerRef: "c", state: "QUEUED", workKey: &plain})
 	repo := "qits-system-goservice"
 	d := f.allocLease(allocLeaseSpec{slot: "IMAGE_BUILD", owner: admitRelease, ownerRef: "d", state: "QUEUED", workKey: ptrStr("rel-qits-rr-7"), repository: &repo, releaseMB: allocI32(1000),
 		imageBuild: []byte(`{"repository":"qits-system-goservice","dockerfile":"Dockerfile"}`)})
@@ -217,7 +218,7 @@ func TestAllocAGrantMakesItsVolumeKeepingItsQueuePositionAndAdoptedName(t *testi
 	if err != nil || vol.VolumeName != "old-volume-name" {
 		t.Fatalf("the adopted name: %+v %v", vol, err)
 	}
-	if _, err := f.q.GetWorkVolume(f.ctx, store.GetWorkVolumeParams{OwnerApp: "qits-projects", WorkKey: plain}); err != nil {
+	if _, err := f.q.GetWorkVolume(f.ctx, store.GetWorkVolumeParams{OwnerApp: "qits-workspaces", WorkKey: plain}); err != nil {
 		t.Fatalf("a plain work key gets a volume: %v", err)
 	}
 	if _, err := f.q.GetWorkVolume(f.ctx, store.GetWorkVolumeParams{OwnerApp: admitRelease, WorkKey: "rel-qits-rr-7"}); err == nil {
@@ -256,18 +257,18 @@ func TestAllocAPreparerIsOrderedByTheOldestRunOnItsTarget(t *testing.T) {
 
 func TestAllocTheCapacityReadOfASlotType(t *testing.T) {
 	f := newOfflineFleet(t)
-	f.allocExec(`update target set login_claude='PRESENT', max_desk=2`)
-	f.allocLease(allocLeaseSpec{slot: "DESK", owner: "qits-projects", ownerRef: "running", state: "RUNNING", target: &f.lab, spec: `{"image":"x","limits":{"memory":"2g"}}`})
-	f.allocLease(allocLeaseSpec{slot: "DESK", owner: "qits-projects", ownerRef: "queued", state: "QUEUED", pin: &f.lab})
-	c, err := f.svc.Capacity(f.ctx, targets.SlotDesk)
+	f.allocExec(`update target set login_claude='PRESENT', max_workspace=2`)
+	f.allocLease(allocLeaseSpec{slot: "WORKSPACE", owner: "qits-workspaces", ownerRef: "running", state: "RUNNING", target: &f.lab, spec: `{"image":"x","limits":{"memory":"2g"}}`})
+	f.allocLease(allocLeaseSpec{slot: "WORKSPACE", owner: "qits-workspaces", ownerRef: "queued", state: "QUEUED", pin: &f.lab})
+	c, err := f.svc.Capacity(f.ctx, targets.SlotWorkspace)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.SlotType.String() != "DESK" || c.Held != 1 || c.Queued != 1 || c.Grantable != 2 {
+	if c.SlotType.String() != "WORKSPACE" || c.Held != 1 || c.Queued != 1 || c.Grantable != 2 {
 		t.Fatalf("capacity %+v", c)
 	}
 	for _, e := range c.Targets {
-		if e.ID == f.lab && (e.Held != 1 || e.Grantable != 0 || e.Detail == nil || *e.Detail != "target lab runs its maximum of 2 desk lease(s)") {
+		if e.ID == f.lab && (e.Held != 1 || e.Grantable != 0 || e.Detail == nil || *e.Detail != "target lab runs its maximum of 2 WORKSPACE lease(s)") {
 			t.Fatalf("lab %+v", e)
 		}
 	}
@@ -283,16 +284,13 @@ func TestAllocTheEstateCarriesEachLeaseAsItsRunnerRunsIt(t *testing.T) {
 	f.allocExec("update lease set generation=3 where id=$1", running)
 	build := f.allocLease(allocLeaseSpec{slot: "IMAGE_BUILD", owner: admitRelease, ownerRef: "ib", state: "GRANTED", workKey: ptrStr("rel-qits-rr-11"), target: &f.lab, releaseMB: allocI32(1000),
 		repository: &repo, project: &project, imageBuild: []byte(`{"repository":"qits-ci-service","dockerfile":"Dockerfile"}`)})
-	ending := f.allocLease(allocLeaseSpec{slot: "DESK", owner: "qits-projects", ownerRef: "e", state: "ENDING", target: &f.lab})
-	f.allocLease(allocLeaseSpec{slot: "DESK", owner: "qits-projects", ownerRef: "q", state: "QUEUED", target: &f.lab})
+	ending := f.allocLease(allocLeaseSpec{slot: "WORKSPACE", reserved: true, owner: "qits-workspaces", ownerRef: "e", state: "ENDING", target: &f.lab})
+	f.allocLease(allocLeaseSpec{slot: "WORKSPACE", reserved: true, owner: "qits-workspaces", ownerRef: "q", state: "QUEUED", target: &f.lab})
 	// A purging and a lost volume are purged; a name a held row names is never purged.
 	f.allocVolume("rel-qits-rr-12", f.lab, 0)
 	f.allocExec("update work_volume set purge_requested_at=now() where work_key='rel-qits-rr-12'")
 	f.allocExec(`insert into lost_work_volume (target_id, volume_name, owner_app, work_key, lost_at) values ($1, $2, $3, $4, now()), ($1, 'lost-elsewhere', $3, 'rel-x', now())`,
 		f.lab, targets.WorkVolumeName(wk, f.lab), admitRelease, wk)
-	if _, err := f.q.UpsertWarmImage(f.ctx, store.UpsertWarmImageParams{SlotType: "DESK", PackageName: "qits/project-agent", Version: "2026.1", Image: "registry/qits/project-agent:2026.1", UpdatedAt: time.Now().UTC()}); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := f.q.UpsertWarmImage(f.ctx, store.UpsertWarmImageParams{SlotType: "WORKSPACE", PackageName: "qits/workspace", Version: "2026.1", Image: "registry/qits/workspace:2026.1", UpdatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +323,7 @@ func TestAllocTheEstateCarriesEachLeaseAsItsRunnerRunsIt(t *testing.T) {
 		t.Fatalf("purges %v", purges)
 	}
 	if wi, _ := frame["warmImages"].([]string); len(wi) != 1 || wi[0] != "registry/qits/workspace:2026.1" {
-		t.Fatalf("the workspace image is warmed for reserved leases alone, the retired DESK row's never: %v", frame["warmImages"])
+		t.Fatalf("the workspace image is warmed for reserved leases alone: %v", frame["warmImages"])
 	}
 	f.allocExec("update target set max_desk=0 where id=$1", f.lab)
 	if frame, err = f.svc.EstateOf(f.ctx, f.lab); err != nil {

@@ -26,11 +26,10 @@ func (s *Service) WarmSlotsOf(pkg string) []SlotType {
 
 // warmsTarget reports whether a target with these slots pulls the warm image of slotType ahead: it
 // may run a lease that uses it. A WORKSPACE image is a reserved lease's too, and a target whose
-// slots are all in the desk pool runs only those. The DESK row nothing moves any more (qits-4856)
-// warms nothing.
+// slots are all in the desk pool runs only those.
 func warmsTarget(slotType string, total int, reservations map[SlotType]int, maximums map[SlotType]*int) bool {
 	st, ok := ParseSlotType(slotType)
-	if !ok || st == SlotDesk {
+	if !ok {
 		return false
 	}
 	return CanEverRun(total, reservations, maximums, st) ||
@@ -135,11 +134,9 @@ func (s *Service) FlushWarmReleases(ctx context.Context) (int, error) {
 		if !ok {
 			continue
 		}
-		m := false
-		if st != SlotDesk { // queued by a version that still warmed the retired type (qits-4856)
-			if m, err = s.applyWarmImage(ctx, st, p.PackageName, p.Version, p.CausationID); err != nil {
-				return moved, err
-			}
+		m, err := s.applyWarmImage(ctx, st, p.PackageName, p.Version, p.CausationID)
+		if err != nil {
+			return moved, err
 		}
 		if m {
 			moved++

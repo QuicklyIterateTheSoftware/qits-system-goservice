@@ -170,8 +170,8 @@ func newLeaseFixture(t *testing.T) (*store.Queries, leaseFixture) {
 	f.preparer = mkLease(t, ctx, q, leaseOpts{minute: 4, state: "RUNNING", slot: "RELEASE", role: "PREPARER", workKey: "prep", target: T, spec: `{"image":"rel:2"}`})
 	f.ending = mkLease(t, ctx, q, leaseOpts{minute: 5, state: "ENDING", target: T, spec: `{"image":"img:2"}`})
 	f.grantedKeyed = mkLease(t, ctx, q, leaseOpts{minute: 6, state: "GRANTED", slot: "IMAGE_BUILD", workKey: "w", target: T, detail: ptr("reported")})
-	f.endedPrice = mkLease(t, ctx, q, leaseOpts{minute: 7, state: "ENDED", slot: "DESK", target: T})
-	f.endedPlain = mkLease(t, ctx, q, leaseOpts{minute: 8, state: "ENDED", slot: "DESK"})
+	f.endedPrice = mkLease(t, ctx, q, leaseOpts{minute: 7, state: "ENDED", reserved: true, target: T})
+	f.endedPlain = mkLease(t, ctx, q, leaseOpts{minute: 8, state: "ENDED", reserved: true})
 	f.queuedHigh = mkLease(t, ctx, q, leaseOpts{minute: 9, prio: 9, spec: `{"image":"img:3"}`})
 
 	f.running = update(t, ctx, q, f.running, func(p *store.UpdateLeaseParams) {
@@ -311,7 +311,7 @@ func TestQueriesLeaseLists(t *testing.T) {
 		eq(t, "newest per slot", len(newest), 4)
 		desk := 0
 		for _, n := range newest {
-			if n.SlotType == "desk" { // a lease of the retired DESK type counts on the desk pool
+			if n.SlotType == "desk" { // a reserved lease counts on the desk pool
 				desk++
 			}
 			if n.SlotType == "RELEASE" {

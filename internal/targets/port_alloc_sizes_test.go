@@ -13,12 +13,12 @@ import (
 // DockerSizes cases of TargetAllocatorTest.
 
 func TestAllocSlotTypesAndLeaseStatesParseAsJava(t *testing.T) {
-	for _, s := range []string{"workspace", " DESK ", "Release", "image_build"} {
+	for _, s := range []string{" workspace ", "Release", "image_build"} {
 		if _, ok := ParseSlotType(s); !ok {
 			t.Errorf("ParseSlotType(%q) refused", s)
 		}
 	}
-	for _, s := range []string{"CI", "AGENT", ""} {
+	for _, s := range []string{"CI", "AGENT", "DESK", "desk", ""} {
 		if _, ok := ParseSlotType(s); ok {
 			t.Errorf("ParseSlotType(%q) accepted", s)
 		}

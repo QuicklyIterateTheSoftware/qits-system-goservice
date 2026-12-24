@@ -64,7 +64,7 @@ func TestQueriesWarmImages(t *testing.T) {
 	eq(t, "upserted version", w.Version, "2")
 	ptrEq(t, "causation", w.CausationID, cause)
 	_, err = q.UpsertWarmImage(ctx, store.UpsertWarmImageParams{
-		SlotType: "DESK", PackageName: "qits/workspace", Version: "2", Image: "reg/ws:2", UpdatedAt: at(2),
+		SlotType: "RELEASE", PackageName: "qits/workspace", Version: "2", Image: "reg/ws:2", UpdatedAt: at(2),
 	})
 	must(t, err)
 
@@ -79,7 +79,7 @@ func TestQueriesWarmImages(t *testing.T) {
 
 func TestQueriesWarmImagePendingReleases(t *testing.T) {
 	q, ctx := openQ(t)
-	_, err := q.GetWarmImagePendingRelease(ctx, "DESK")
+	_, err := q.GetWarmImagePendingRelease(ctx, "RELEASE")
 	mustNoRows(t, err)
 
 	must(t, q.UpsertWarmImagePendingRelease(ctx, store.UpsertWarmImagePendingReleaseParams{
@@ -90,7 +90,7 @@ func TestQueriesWarmImagePendingReleases(t *testing.T) {
 		SlotType: "WORKSPACE", PackageName: "p", Version: "2", QueuedAt: at(2), CausationID: &cause,
 	}))
 	must(t, q.UpsertWarmImagePendingRelease(ctx, store.UpsertWarmImagePendingReleaseParams{
-		SlotType: "DESK", PackageName: "p", Version: "2", QueuedAt: at(3),
+		SlotType: "RELEASE", PackageName: "p", Version: "2", QueuedAt: at(3),
 	}))
 
 	got, err := q.GetWarmImagePendingRelease(ctx, "WORKSPACE")
@@ -100,7 +100,7 @@ func TestQueriesWarmImagePendingReleases(t *testing.T) {
 	list, err := q.ListWarmImagePendingReleases(ctx)
 	must(t, err)
 	eq(t, "count", len(list), 2)
-	eq(t, "ordered by slot", list[0].SlotType, "DESK")
+	eq(t, "ordered by slot", list[0].SlotType, "RELEASE")
 
 	// A different version is not the queued one: the delete is a no-op.
 	must(t, q.DeleteWarmImagePendingRelease(ctx, store.DeleteWarmImagePendingReleaseParams{SlotType: "WORKSPACE", Version: "1"}))

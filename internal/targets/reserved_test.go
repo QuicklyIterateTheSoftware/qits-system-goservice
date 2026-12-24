@@ -8,7 +8,7 @@ import (
 )
 
 // Reserved WORKSPACE leases (qits-4851): they take the slots a target keeps apart from its other
-// workspaces, its desk pool, which the retired DESK slot type (qits-4856) left them.
+// workspaces, its desk pool, which the former DESK slot type (qits-4856) left them.
 
 const reservedOwner = "qits-workspaces-goservice"
 
@@ -53,26 +53,6 @@ func TestOnlyAReservedWorkspaceTakesTheReservedSlot(t *testing.T) {
 	}
 }
 
-func TestAStoredDeskLeaseCountsOnTheDeskPool(t *testing.T) {
-	f := reservedFleet(t)
-	f.lease("DESK", "qits-projects", "desk", ptrStr("desk-1"), &f.lab, nil, "RUNNING")
-	// The desk holds the reserved slot, so a plain workspace may have the other one.
-	plain := f.workspace("1", false)
-	f.pass()
-	if got := f.leaseRow(plain).State; got != "GRANTED" {
-		t.Fatalf("the plain workspace reads %s: %s", got, f.detail(plain))
-	}
-	for _, c := range []struct {
-		slot targets.SlotType
-		held int
-	}{{targets.SlotWorkspace, 1}, {targets.SlotDesk, 1}} {
-		v, err := f.svc.Capacity(f.ctx, c.slot)
-		if err != nil || int(v.Held) != c.held {
-			t.Fatalf("%s holds %d (%v), want %d", c.slot, v.Held, err, c.held)
-		}
-	}
-}
-
 func TestOnlyAWorkspaceLeaseIsReserved(t *testing.T) {
 	f := newOfflineFleet(t)
 	mb := 100
@@ -92,7 +72,7 @@ func TestANewDeskLeaseIsRefused(t *testing.T) {
 			SlotType: "DESK", OwnerRef: "desk", WorkKey: ptrStr("desk-1"), Reserved: reserved,
 			Spec: map[string]any{"image": "registry.qits.wohlben.eu/qits/workspace:2026.1", "project": "p-1"},
 		})
-		if err == nil || !strings.Contains(err.Error(), "The DESK slot type is retired") {
+		if err == nil || !strings.Contains(err.Error(), "A lease needs a slotType: WORKSPACE, RELEASE, IMAGE_BUILD or ADHOC") {
 			t.Fatalf("reserved %v: %v", reserved, err)
 		}
 	}

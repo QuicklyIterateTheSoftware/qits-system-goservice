@@ -297,11 +297,9 @@ func (s *Service) heldForIsolationInTx(ctx context.Context, q *store.Queries, l 
 	return true, nil
 }
 
-// Capacity answers GET /system/api/targets/capacity?slotType=...; for DESK it is the desk pool's, as
-// long as the type can be asked for.
+// Capacity answers GET /system/api/targets/capacity?slotType=...
 func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView, error) {
 	var out CapacityView
-	counted := slotType.CountedAs(false)
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		targetRows, err := q.ListTargets(ctx)
 		if err != nil {
@@ -330,7 +328,7 @@ func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView
 		queuedCount := 0
 		var requests []AllocRequest
 		for _, l := range queuedRows {
-			if SlotTypeCounted(l) == counted {
+			if SlotTypeCounted(l) == slotType {
 				queuedCount++
 			}
 			pinned := strOrEmpty(l.PinTargetID)
@@ -372,7 +370,7 @@ func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView
 		if err != nil {
 			return err
 		}
-		grantables := Grantable(slots, requests, counted, newestCharges[counted], runs.keeps)
+		grantables := Grantable(slots, requests, slotType, newestCharges[slotType], runs.keeps)
 		heldSum, grantableSum := 0, 0
 		entries := make([]TargetCapacityView, 0, len(grantables))
 		for _, g := range grantables {

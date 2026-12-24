@@ -10,7 +10,7 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
 
-// qits-4739: a WORKSPACE or DESK lease that names its project goes only to a runner that keeps
+// qits-4739: a WORKSPACE lease that names its project goes only to a runner that keeps
 // projects' session files apart.
 
 const (
@@ -199,7 +199,7 @@ func TestProjectALeaseFixedToATargetThatCannotWaits(t *testing.T) {
 func TestProjectANewSpecAndARefreshKeepTheRule(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
 	lab, _ := r.projTarget("lab", projNone)
-	id := r.projOld("DESK", "1")
+	id := r.projOld("WORKSPACE", "1")
 	r.projPass()
 	r.wantGranted(id, lab)
 	r.exec("update lease set state='RUNNING', started_at=now() where id=$1", id)
@@ -242,27 +242,25 @@ func TestProjectANewSpecAndARefreshKeepTheRule(t *testing.T) {
 
 func TestProjectANewSpecWithoutOneIsRefused(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
-	for _, slot := range []string{"WORKSPACE", "DESK"} {
-		kept := r.projCreate(projIn("WORKSPACE", "kept-"+slot, projSpec(projID)))
-		old := r.projOld(slot, "old-"+slot)
-		for what, spec := range map[string]map[string]any{"absent": leaseSpec(), "null": projSpec(nil)} {
-			_, err := r.svc.CreateLease(r.ctx, projOwner, projIn("WORKSPACE", "new", spec))
+	kept := r.projCreate(projIn("WORKSPACE", "kept", projSpec(projID)))
+	old := r.projOld("WORKSPACE", "old")
+	for what, spec := range map[string]map[string]any{"absent": leaseSpec(), "null": projSpec(nil)} {
+		_, err := r.svc.CreateLease(r.ctx, projOwner, projIn("WORKSPACE", "new", spec))
+		leaseWant(t, err, 400, syserr.ProjectRequired)
+		if !strings.Contains(err.Error(), "spec.project") {
+			t.Errorf("%s: %v does not name spec.project", what, err)
+		}
+		for _, id := range []string{kept, old} {
+			was := r.leaseRow(id)
+			_, err = r.svc.ReplaceLeaseSpec(r.ctx, id, projOwner, spec)
 			leaseWant(t, err, 400, syserr.ProjectRequired)
-			if !strings.Contains(err.Error(), "spec.project") {
-				t.Errorf("%s: %v does not name spec.project", what, err)
-			}
-			for _, id := range []string{kept, old} {
-				was := r.leaseRow(id)
-				_, err = r.svc.ReplaceLeaseSpec(r.ctx, id, projOwner, spec)
-				leaseWant(t, err, 400, syserr.ProjectRequired)
-				if now := r.leaseRow(id); *now.SpecHash != *was.SpecHash {
-					t.Errorf("%s: a refused spec was kept: %s", what, now.Spec)
-				}
+			if now := r.leaseRow(id); *now.SpecHash != *was.SpecHash {
+				t.Errorf("%s: a refused spec was kept: %s", what, now.Spec)
 			}
 		}
 	}
-	if ls, err := r.svc.ListLeases(r.ctx, targets.LeaseFilter{}); err != nil || len(ls) != 4 {
-		t.Fatalf("%d leases, %v; want the 4 made here", len(ls), err)
+	if ls, err := r.svc.ListLeases(r.ctx, targets.LeaseFilter{}); err != nil || len(ls) != 2 {
+		t.Fatalf("%d leases, %v; want the 2 made here", len(ls), err)
 	}
 	// The other types are not asked for one.
 	release := leaseReleaseIn("rel-rr-1-a", "rel-rr-1", 0)

@@ -94,7 +94,7 @@ func TestAllocTheSlotsATargetsMemoryHolds(t *testing.T) {
 	}
 	// 16 GiB less 2 GiB reserved, desks last granted at 6g: two.
 	f.allocExec("update target set memory_total_bytes=$2, node_memory_reserve_bytes=$3, login_claude='PRESENT' where id=$1", box, 16*allocGiB, 2*allocGiB)
-	f.allocLease(allocLeaseSpec{slot: "DESK", owner: "qits-projects", ownerRef: "d1", state: "RUNNING", target: &box, spec: `{"image":"x","limits":{"memory":"6g"}}`})
+	f.allocLease(allocLeaseSpec{slot: "WORKSPACE", reserved: true, owner: "qits-workspaces", ownerRef: "d1", state: "RUNNING", target: &box, spec: `{"image":"x","limits":{"memory":"6g"}}`})
 	if moved, total, err := f.svc.AllocRecalculate(f.ctx, box); err != nil || !moved || total != 2 {
 		t.Fatalf("by memory: %v %d %v", moved, total, err)
 	}
@@ -154,7 +154,7 @@ func TestAllocWhatTheAllocationAnswersWhenTheDatabaseFailsIt(t *testing.T) {
 	f := newOfflineFleet(t)
 	wk := "rel-qits-rr-30"
 	f.allocVolume(wk, f.lab, 0)
-	f.allocLease(allocLeaseSpec{slot: "DESK", owner: "qits-projects", ownerRef: "q", state: "QUEUED"})
+	f.allocLease(allocLeaseSpec{slot: "WORKSPACE", owner: "qits-workspaces", ownerRef: "q", state: "QUEUED"})
 	f.allocLease(allocLeaseSpec{slot: "RELEASE", owner: admitRelease, ownerRef: "c1", state: "QUEUED", workKey: &wk, releaseMB: allocI32(0)})
 
 	type read struct {

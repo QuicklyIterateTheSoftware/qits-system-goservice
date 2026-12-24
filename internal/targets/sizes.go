@@ -18,17 +18,15 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
-// SlotType matches SlotType.java in exact priority order (WORKSPACE, DESK, RELEASE, IMAGE_BUILD).
+// SlotType matches SlotType.java in exact priority order (WORKSPACE, RELEASE, IMAGE_BUILD).
 // ADHOC (qits-4754) is no target's: a person's CLI claims the lease and runs it on their machine.
 // The CI type is removed (qits-4010): qits-ci is retired.
 // The AGENT type is removed (qits-4213): qits-agents is retired.
+// The DESK type is removed (qits-4856): the desk runs in a reserved WORKSPACE lease.
 type SlotType string
 
 const (
-	SlotWorkspace SlotType = "WORKSPACE"
-	// SlotDesk is retired (qits-4856): the desk runs in a reserved WORKSPACE lease, and a new DESK
-	// lease is refused. A stored one is still read, and counts on PoolDesk.
-	SlotDesk       SlotType = "DESK"
+	SlotWorkspace  SlotType = "WORKSPACE"
 	SlotRelease    SlotType = "RELEASE"
 	SlotImageBuild SlotType = "IMAGE_BUILD"
 	SlotAdhoc      SlotType = "ADHOC"
@@ -53,8 +51,6 @@ func ParseSlotType(s string) (SlotType, bool) {
 	switch SlotType(strings.ToUpper(strings.TrimSpace(s))) {
 	case SlotWorkspace:
 		return SlotWorkspace, true
-	case SlotDesk:
-		return SlotDesk, true
 	case SlotRelease:
 		return SlotRelease, true
 	case SlotImageBuild:
@@ -77,9 +73,9 @@ func (s SlotType) CountsSlots() bool {
 }
 
 // CountedAs is the slot type a lease of type s counts as when leases are placed: its own, and
-// PoolDesk for a reserved one and for one of the retired DESK type.
+// PoolDesk for a reserved one.
 func (s SlotType) CountedAs(reserved bool) SlotType {
-	if reserved || s == SlotDesk {
+	if reserved {
 		return PoolDesk
 	}
 	return s

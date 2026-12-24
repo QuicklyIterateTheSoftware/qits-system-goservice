@@ -127,7 +127,7 @@ func TestLeaseTheAckNamesTheNodeMirrors(t *testing.T) {
 		t.Fatalf("ack = %v", ack)
 	}
 	images := ack["slotImages"].(map[string]any)
-	if images["release"] == "" || images["desk"] != images["workspace"] {
+	if len(images) != 2 || images["release"] == "" || images["workspace"] == "" {
 		t.Fatalf("slot images = %v", images)
 	}
 	plain := r.target("plain", 0)

@@ -100,14 +100,13 @@ type ContainerSummary struct {
 
 // CreateLeaseRequest is the document's schema.
 type CreateLeaseRequest struct {
-	// WORKSPACE, RELEASE, IMAGE_BUILD or ADHOC; must be the caller's. DESK is retired and answers
-	// 400 (qits-4856): the desk runs in a WORKSPACE lease with reserved true
+	// WORKSPACE, RELEASE, IMAGE_BUILD or ADHOC; must be the caller's
 	SlotType string `json:"slotType"`
 	// The owner's own key for the work (a run id, a row id)
 	OwnerRef  string `json:"ownerRef"`
 	ProjectID *UUID  `json:"projectId"`
-	// ws-<rowId>, desk-<deskId>, or rel-<request>: the work volume, kept between leases. Required
-	// on a RELEASE lease, and there it must start with rel- (qits-3408)
+	// ws-<rowId> or rel-<request>: the work volume, kept between leases. Required on a RELEASE
+	// lease, and there it must start with rel- (qits-3408)
 	WorkKey *string `json:"workKey"`
 	// Higher first; default 0
 	Priority *int32 `json:"priority,omitempty"`
@@ -117,11 +116,11 @@ type CreateLeaseRequest struct {
 	// runner that reports releaseIsolation is sent one; the lease waits QUEUED until its target's
 	// does. When the target its work volume or pin names is known already and its runner does
 	// not, the create answers 409 RELEASE_ISOLATION_UNSUPPORTED. project (qits-4739) is the id of
-	// the project a WORKSPACE or DESK lease is for, required there (400 PROJECT_REQUIRED) and
-	// refused on a RELEASE or IMAGE_BUILD one: a letter or digit, then up to 63 letters, digits,
-	// '_' or '-'. The container gets that project's session volume, so it does not see other
-	// projects' session files. Only a runner that reports projectSessions is sent one; while no
-	// connected target does, the lease waits QUEUED with the detail "waits for a target with
+	// the project a WORKSPACE lease is for, required there (400 PROJECT_REQUIRED) and refused on
+	// a RELEASE or IMAGE_BUILD one: a letter or digit, then up to 63 letters, digits, '_' or '-'.
+	// The container gets that project's session volume, so it does not see other projects'
+	// session files. Only a runner that reports projectSessions is sent one; while no connected
+	// target does, the lease waits QUEUED with the detail "waits for a target with
 	// projectSessions (connected: <name>=no, ...)". When the target its work volume or pin names
 	// is known already and its runner does not, the create answers 409
 	// PROJECT_SESSIONS_UNSUPPORTED. An ADHOC lease's spec (qits-4754) takes only image, env, user
@@ -967,7 +966,6 @@ type SlotType struct{ isSlotType string }
 // The values of SlotType. There are no others: the zero SlotType is no value, and is not written.
 var (
 	SlotTypeWorkspace  = SlotType{"WORKSPACE"}
-	SlotTypeDesk       = SlotType{"DESK"}
 	SlotTypeRelease    = SlotType{"RELEASE"}
 	SlotTypeImageBuild = SlotType{"IMAGE_BUILD"}
 	SlotTypeAdhoc      = SlotType{"ADHOC"}
@@ -978,8 +976,6 @@ func ParseSlotType(s string) (SlotType, error) {
 	switch s {
 	case "WORKSPACE":
 		return SlotTypeWorkspace, nil
-	case "DESK":
-		return SlotTypeDesk, nil
 	case "RELEASE":
 		return SlotTypeRelease, nil
 	case "IMAGE_BUILD":
@@ -2361,10 +2357,10 @@ func CreateLease201(body Lease) CreateLeaseAnswer { return CreateLeaseAnswer{api
 // CreateLease400 answers 400. A malformed request, IMAGE_NOT_ALLOWED, NOT_A_RELEASE_WORK_KEY:
 // a RELEASE lease's work key does not start with rel-, or MOUNT_POLICY_NOT_ALLOWED: a
 // mountPolicy on a lease that is not a RELEASE request's; UNKNOWN_CAPABILITY: requires names
-// a capability other than kvm, or one twice (qits-4171). PROJECT_REQUIRED: a WORKSPACE or
-// DESK lease whose spec.project is absent or null, because its container would see every
-// project's session files (qits-4739). A spec.project that is no project id, or on a RELEASE
-// or IMAGE_BUILD lease. Also a holder on any type but ADHOC, and an ADHOC lease without one
+// a capability other than kvm, or one twice (qits-4171). PROJECT_REQUIRED: a WORKSPACE lease
+// whose spec.project is absent or null, because its container would see every project's
+// session files (qits-4739). A spec.project that is no project id, or on a RELEASE or
+// IMAGE_BUILD lease. Also a holder on any type but ADHOC, and an ADHOC lease without one
 func CreateLease400(body ErrorBody) CreateLeaseAnswer {
 	return CreateLeaseAnswer{apicall.JSON(400, body)}
 }
@@ -3181,10 +3177,10 @@ func ReplaceLeaseSpec200(body Lease) ReplaceLeaseSpecAnswer {
 }
 
 // ReplaceLeaseSpec400 answers 400. A malformed spec, IMAGE_NOT_ALLOWED, or
-// MOUNT_POLICY_NOT_ALLOWED; PROJECT_REQUIRED: a WORKSPACE or DESK lease's new spec whose
-// project is absent or null, also when the lease has none yet (qits-4739); a spec.project
-// that is no project id, or on a RELEASE or IMAGE_BUILD lease; on an ADHOC lease also an
-// unknown key or an image outside this platform's registry
+// MOUNT_POLICY_NOT_ALLOWED; PROJECT_REQUIRED: a WORKSPACE lease's new spec whose project is
+// absent or null, also when the lease has none yet (qits-4739); a spec.project that is no
+// project id, or on a RELEASE or IMAGE_BUILD lease; on an ADHOC lease also an unknown key or
+// an image outside this platform's registry
 func ReplaceLeaseSpec400(body ErrorBody) ReplaceLeaseSpecAnswer {
 	return ReplaceLeaseSpecAnswer{apicall.JSON(400, body)}
 }

@@ -66,26 +66,6 @@ func TestAllocAWarmImageIsListedOnceItMoved(t *testing.T) {
 	}
 }
 
-// What a version that still warmed DESK left behind (qits-4856): its row is neither listed nor
-// moved, and a release it queued for it is dropped.
-func TestAllocTheRetiredDeskRowWarmsNothing(t *testing.T) {
-	f := newOfflineFleet(t)
-	f.allocExec(`insert into warm_image (slot_type, package_name, version, image, updated_at) values ('DESK', 'qits/workspace', '2026.1', 'registry/qits/workspace:2026.1', now())`)
-	f.allocExec(`insert into warm_image_pending_release (slot_type, package_name, version, queued_at) values ('DESK', 'qits/workspace', '2026.2', now())`)
-	if moved, err := f.svc.FlushWarmReleases(f.ctx); err != nil || moved != 0 {
-		t.Fatalf("moved %d %v", moved, err)
-	}
-	if pending, err := f.q.ListWarmImagePendingReleases(f.ctx); err != nil || len(pending) != 0 {
-		t.Fatalf("still queued: %v %v", pending, err)
-	}
-	if row, err := f.q.GetWarmImage(f.ctx, "DESK"); err != nil || row.Version != "2026.1" {
-		t.Fatalf("the row moved: %+v %v", row, err)
-	}
-	if views, err := f.svc.ListWarmImages(f.ctx); err != nil || len(views) != 0 {
-		t.Fatalf("listed: %+v %v", views, err)
-	}
-}
-
 func TestAllocAVersionSegmentThatIsNoNumberComparesAsText(t *testing.T) {
 	for _, c := range []struct {
 		a, b string

@@ -195,9 +195,7 @@ components:
       properties:
         slotType:
           type: string
-          description: "WORKSPACE, RELEASE, IMAGE_BUILD or ADHOC; must be the caller's.\
-            \ DESK is retired and answers 400 (qits-4856): the desk runs in a WORKSPACE\
-            \ lease with reserved true"
+          description: "WORKSPACE, RELEASE, IMAGE_BUILD or ADHOC; must be the caller's"
         ownerRef:
           type: string
           description: "The owner's own key for the work (a run id, a row id)"
@@ -207,7 +205,7 @@ components:
           - type: "null"
         workKey:
           type: [string, "null"]
-          description: "ws-<rowId>, desk-<deskId>, or rel-<request>:\
+          description: "ws-<rowId> or rel-<request>:\
             \ the work volume, kept between leases. Required on a RELEASE lease, and\
             \ there it must start with rel- (qits-3408)"
         priority:
@@ -223,7 +221,7 @@ components:
             \ releaseIsolation is sent one; the lease waits QUEUED until its target's\
             \ does. When the target its work volume or pin names is known already\
             \ and its runner does not, the create answers 409 RELEASE_ISOLATION_UNSUPPORTED.\
-            \ project (qits-4739) is the id of the project a WORKSPACE or DESK lease is\
+            \ project (qits-4739) is the id of the project a WORKSPACE lease is\
             \ for, required there (400 PROJECT_REQUIRED) and refused on a RELEASE or\
             \ IMAGE_BUILD one: a letter or digit, then up to\
             \ 63 letters, digits, '_' or '-'. The container gets that project's session\
@@ -1474,7 +1472,6 @@ components:
       type: string
       enum:
       - WORKSPACE
-      - DESK
       - RELEASE
       - IMAGE_BUILD
       - ADHOC
@@ -2793,7 +2790,7 @@ paths:
       x-qits-action:
         version: 1
         command: targets leases
-        summary: "Leases, oldest first: filter by target, slot type (workspace, desk or release)
+        summary: "Leases, oldest first: filter by target, slot type (workspace, release, image_build or adhoc)
           or state. Each lease shows its work key and, for a release lease, the MB of release
           memory it takes (a QUEUED one: the MB it waits for). show reads one lease; end ends
           one."
@@ -2898,7 +2895,7 @@ paths:
             \ a RELEASE lease's work key does not start with rel-, or MOUNT_POLICY_NOT_ALLOWED:\
             \ a mountPolicy on a lease that is not a RELEASE request's; UNKNOWN_CAPABILITY:\
             \ requires names a capability other than kvm, or one twice (qits-4171).\
-            \ PROJECT_REQUIRED: a WORKSPACE or DESK lease whose spec.project is absent or null,\
+            \ PROJECT_REQUIRED: a WORKSPACE lease whose spec.project is absent or null,\
             \ because its container would see every project's session files (qits-4739).\
             \ A spec.project that is no project id, or on a RELEASE or IMAGE_BUILD lease.\
             \ Also a holder on any type but ADHOC, and an ADHOC lease without one"
@@ -4014,7 +4011,7 @@ paths:
                 $ref: "#/components/schemas/Lease"
         "400":
           description: "A malformed spec, IMAGE_NOT_ALLOWED, or MOUNT_POLICY_NOT_ALLOWED;\
-            \ PROJECT_REQUIRED: a WORKSPACE or DESK lease's new spec whose project is absent or\
+            \ PROJECT_REQUIRED: a WORKSPACE lease's new spec whose project is absent or\
             \ null, also when the lease has none yet (qits-4739);\
             \ a spec.project that is no project id, or on a RELEASE or IMAGE_BUILD lease;\
             \ on an ADHOC lease also an unknown key or an image outside this platform's registry"

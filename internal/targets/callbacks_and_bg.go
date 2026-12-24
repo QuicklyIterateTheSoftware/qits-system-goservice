@@ -135,13 +135,10 @@ func (s *Service) sendAckTo(ctx context.Context, t store.Target, sess *runner.Se
 	regHost := s.addresses.RegistryHost()
 	slotImages := map[string]any{
 		"workspace": "",
-		"desk":      "",
 		"release":   "",
 	}
 	if regHost != "" {
-		// The desk prefix is for the runners that still know the retired DESK type (qits-4856).
 		slotImages["workspace"] = regHost + "/" + config.WorkspaceImagePackage
-		slotImages["desk"] = regHost + "/" + config.WorkspaceImagePackage
 		slotImages["release"] = regHost + "/" + config.BuildImagesDirectory
 	}
 	ext := map[string]any{
