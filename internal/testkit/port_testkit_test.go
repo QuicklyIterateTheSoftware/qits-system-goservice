@@ -121,8 +121,8 @@ func TestIdpIntrospectsOnlyGrantedBearers(t *testing.T) {
 	if code, _ := do(t, http.MethodPost, url, "", "{bad"); code != http.StatusBadRequest {
 		t.Errorf("bad json = %d, want 400", code)
 	}
-	if code, _ := do(t, http.MethodPost, url, "", map[string]string{"token": "qits_tok_unknown"}); code != http.StatusUnauthorized {
-		t.Errorf("unknown token = %d, want 401", code)
+	if code, _ := do(t, http.MethodPost, url, "", map[string]string{"token": "qits_tok_unknown"}); code != http.StatusNotFound {
+		t.Errorf("unknown token = %d, want 404", code)
 	}
 	idp.GrantBearer("Bearer qits_tok_granted", "a-client", "qits:operator", "qits:system")
 	code, raw := do(t, http.MethodPost, url, "", map[string]string{"token": "qits_tok_granted"})
@@ -138,8 +138,8 @@ func TestIdpIntrospectsOnlyGrantedBearers(t *testing.T) {
 		t.Fatalf("exchanged token = %+v, %v", claims, err)
 	}
 	idp.Reset()
-	if code, _ := do(t, http.MethodPost, url, "", map[string]string{"token": "qits_tok_granted"}); code != http.StatusUnauthorized {
-		t.Errorf("after Reset = %d, want 401", code)
+	if code, _ := do(t, http.MethodPost, url, "", map[string]string{"token": "qits_tok_granted"}); code != http.StatusNotFound {
+		t.Errorf("after Reset = %d, want 404", code)
 	}
 }
 

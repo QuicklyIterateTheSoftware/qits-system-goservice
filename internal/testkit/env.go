@@ -110,7 +110,7 @@ func NewIdp(t testing.TB) *Idp {
 		granted, ok := idp.opaqueBearers[body.Token]
 		idp.mu.Unlock()
 		if !ok {
-			http.Error(w, `{"message":"unknown token"}`, http.StatusUnauthorized)
+			http.Error(w, `{"error":"not_found"}`, http.StatusNotFound)
 			return
 		}
 		jwtStr, err := idp.signClaims(granted.Subject, granted.Claims, granted.Roles...)
