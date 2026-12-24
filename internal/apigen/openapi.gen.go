@@ -1135,7 +1135,7 @@ type SetTargetMirrorImageRequest struct {
 
 // StartTargetSignInRequest is the document's schema.
 type StartTargetSignInRequest struct {
-	// claude or kimi
+	// claude, kimi or agy
 	Harness string `json:"harness"`
 	// Sign in although the login is present, and replace it once the sign-in succeeds. Without it
 	// a present login settles the sign-in as SUCCEEDED at once and nothing is renewed. Needs a
@@ -1226,6 +1226,7 @@ type Target struct {
 	// a loginState arrived on the current connection, and while there is no workspace image yet
 	LoginCommand     *string `json:"loginCommand"`
 	KimiLoginCommand *string `json:"kimiLoginCommand"`
+	AgyLoginCommand  *string `json:"agyLoginCommand"`
 	// Whether a connection serves the target: it takes new leases. False while it upgrades
 	// (connectionState UPGRADING)
 	Connected bool `json:"connected"`
@@ -1456,10 +1457,11 @@ type TargetImageGcRequest struct {
 type TargetLogin struct {
 	Claude    *string    `json:"claude"`
 	Kimi      *string    `json:"kimi"`
+	Agy       *string    `json:"agy"`
 	CheckedAt *time.Time `json:"checkedAt"`
 	// When a probe last answered for claude (PRESENT or ABSENT); null when none ever did
-	// (qits-4834). A probe with no answer leaves claude and kimi as they were until the first
-	// such probe is 15 minutes old.
+	// (qits-4834). A probe with no answer leaves claude, kimi and agy as they were until the
+	// first such probe is 15 minutes old.
 	ReadAt *time.Time `json:"readAt"`
 	// When the probes stopped answering; null while the last one answered
 	UnansweredSince *time.Time `json:"unansweredSince"`
@@ -1919,14 +1921,14 @@ type TargetReleaseMemory struct {
 // TargetSignIn is the document's schema.
 type TargetSignIn struct {
 	SignInID UUID `json:"signInId"`
-	// claude or kimi
+	// claude, kimi or agy
 	Harness string `json:"harness"`
-	// STARTING, AWAITING_CODE (claude: open url, post the code it shows), AWAITING_BROWSER (kimi:
-	// open url, approve userCode), or the terminal SUCCEEDED, FAILED, EXPIRED, CANCELLED
+	// STARTING, AWAITING_CODE (claude or agy: open url, post the code it shows), AWAITING_BROWSER
+	// (kimi: open url, approve userCode), or the terminal SUCCEEDED, FAILED, EXPIRED, CANCELLED
 	State string `json:"state"`
 	// The browser url the CLI printed; null until it did
 	URL *string `json:"url"`
-	// Kimi Code's device code; null for claude
+	// Kimi Code's device code; null for claude and agy
 	UserCode *string `json:"userCode"`
 	// Why, on a terminal state; else null
 	Detail    *string `json:"detail"`
@@ -5861,7 +5863,7 @@ func StartTargetSignIn202(body TargetSignIn) StartTargetSignInAnswer {
 	return StartTargetSignInAnswer{apicall.JSON(202, body)}
 }
 
-// StartTargetSignIn400 answers 400. A harness other than claude or kimi
+// StartTargetSignIn400 answers 400. A harness other than claude, kimi or agy
 func StartTargetSignIn400(body ErrorBody) StartTargetSignInAnswer {
 	return StartTargetSignInAnswer{apicall.JSON(400, body)}
 }

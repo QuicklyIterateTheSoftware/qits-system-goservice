@@ -139,6 +139,7 @@ erDiagram
     timestamptz last_health_check_at
     boolean last_health_check_ok
     timestamptz last_seen_at
+    text login_agy
     timestamptz login_checked_at
     text login_claude
     text login_kimi

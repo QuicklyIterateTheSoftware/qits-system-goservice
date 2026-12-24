@@ -524,6 +524,8 @@ func LoginCommand(volume, probeImage, harness string) string {
 	switch strings.ToLower(strings.TrimSpace(harness)) {
 	case "kimi":
 		return fmt.Sprintf("docker run --rm -it -v %s:/home/developer/.claude -v %s-kimi:/home/developer/.kimi %s kimi login", volume, volume, probeImage)
+	case "agy":
+		return fmt.Sprintf("docker run --rm -it --user 1000 --entrypoint agy -v %s:/claude-home -e HOME=/claude-home %s login --no-browser", volume, probeImage)
 	default:
 		return fmt.Sprintf("docker run --rm -it -v %s:/home/developer/.claude %s claude", volume, probeImage)
 	}

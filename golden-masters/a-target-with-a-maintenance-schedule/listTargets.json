@@ -25,6 +25,7 @@
     "login": {
       "claude": "UNKNOWN",
       "kimi": "UNKNOWN",
+      "agy": "UNKNOWN",
       "checkedAt": null,
       "readAt": null,
       "unansweredSince": null
@@ -32,6 +33,7 @@
     "credentialVolume": "qits-system-runner-dot-claude-00000000",
     "loginCommand": null,
     "kimiLoginCommand": null,
+    "agyLoginCommand": null,
     "connected": true,
     "connectedSince": "2026-01-01T00:00:00Z",
     "connectionState": "CONNECTED",

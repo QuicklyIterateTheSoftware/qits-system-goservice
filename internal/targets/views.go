@@ -367,7 +367,8 @@ func targetReleaseMemoryBytes(t store.Target) int64 {
 }
 
 func targetSignedIn(t store.Target) bool {
-	return strOrEmpty(t.LoginClaude) == "PRESENT" || strOrEmpty(t.LoginKimi) == "PRESENT"
+	return strOrEmpty(t.LoginClaude) == "PRESENT" || strOrEmpty(t.LoginKimi) == "PRESENT" ||
+		strOrEmpty(t.LoginAgy) == "PRESENT"
 }
 
 func targetRegistered(t store.Target) bool {
@@ -429,14 +430,16 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 		reserveSource = "TARGET"
 	}
 
-	var claudeCmd, kimiCmd *string
+	var claudeCmd, kimiCmd, agyCmd *string
 	if t.LoginCheckedAt != nil && connState != runner.ConnDisconnected && s.registry.LoginSeen(t.ID) {
 		vol := strOrEmpty(t.CredentialVolume)
 		if img := s.probeImage(); img != "" {
 			c := runner.LoginCommand(vol, img, "claude")
 			k := runner.LoginCommand(vol, img, "kimi")
+			a := runner.LoginCommand(vol, img, "agy")
 			claudeCmd = &c
 			kimiCmd = &k
+			agyCmd = &a
 		}
 	}
 
@@ -466,6 +469,7 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 		Login: TargetLoginView{
 			Claude:          loginOrUnknown(t.LoginClaude),
 			Kimi:            loginOrUnknown(t.LoginKimi),
+			Agy:             loginOrUnknown(t.LoginAgy),
 			CheckedAt:       t.LoginCheckedAt,
 			ReadAt:          t.LoginReadAt,
 			UnansweredSince: t.LoginUnansweredSince,
@@ -473,6 +477,7 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 		CredentialVolume:  t.CredentialVolume,
 		LoginCommand:      claudeCmd,
 		KimiLoginCommand:  kimiCmd,
+		AgyLoginCommand:   agyCmd,
 		Connected:         connState == runner.ConnConnected,
 		ConnectedSince:    connectedSince,
 		ConnectionState:   enum(apigen.ParseTargetConnectionState, string(connState)),

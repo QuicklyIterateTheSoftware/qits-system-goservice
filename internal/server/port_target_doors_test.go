@@ -439,6 +439,8 @@ func TestPortTargetSignInDoors(t *testing.T) {
 		}
 		status, obj, _ = s.call(s.alice, "POST", api, `{"harness":"kimi"}`)
 		s.expect(status, 202, obj)
+		status, obj, _ = s.call(s.alice, "POST", api, `{"harness":"agy"}`)
+		s.expect(status, 202, obj)
 	})
 
 	t.Run("a cancel tells the runner and settles at once", func(t *testing.T) {

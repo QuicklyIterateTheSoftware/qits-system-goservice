@@ -131,6 +131,7 @@ type targetLoginChangedEvent struct {
 	TargetName string    `json:"targetName"`
 	Claude     string    `json:"claude"`
 	Kimi       string    `json:"kimi"`
+	Agy        string    `json:"agy"`
 	CheckedAt  *string   `json:"checkedAt"`
 	OccurredAt time.Time `json:"occurredAt"`
 }
@@ -264,12 +265,17 @@ func (e *Events) LoginChanged(ctx context.Context, target store.Target) {
 	if kimi == "" {
 		kimi = "UNKNOWN"
 	}
+	agy := strOrEmpty(target.LoginAgy)
+	if agy == "" {
+		agy = "UNKNOWN"
+	}
 	ev := targetLoginChangedEvent{
 		EventID:    ids.New().String(),
 		TargetID:   target.ID,
 		TargetName: target.Name,
 		Claude:     claude,
 		Kimi:       kimi,
+		Agy:        agy,
 		CheckedAt:  checked,
 		OccurredAt: time.Now().UTC(),
 	}

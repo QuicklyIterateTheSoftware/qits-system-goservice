@@ -195,6 +195,7 @@ type Target struct {
 	LoginReadAt                        *time.Time
 	LoginUnansweredSince               *time.Time
 	NodeMirrorImage                    *string
+	LoginAgy                           *string
 }
 
 type TargetAudit struct {
