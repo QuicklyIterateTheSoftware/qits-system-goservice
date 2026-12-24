@@ -1050,10 +1050,7 @@ func (s *Service) GetReleasePreparer(ctx context.Context) (ReleasePreparerView, 
 	if err != nil {
 		return ReleasePreparerView{}, err
 	}
-	views := make([]LeaseView, 0, len(leases))
-	for _, l := range leases {
-		views = append(views, LeaseToView(l))
-	}
+	views := s.leaseViews(ctx, leases)
 	if !hasRow {
 		return ReleasePreparerView{Leases: views}, nil
 	}

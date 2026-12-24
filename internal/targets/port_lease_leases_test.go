@@ -650,3 +650,32 @@ func TestLeaseOnePreparerStandsOnEachTargetThatOffersReleaseMemory(t *testing.T)
 		t.Fatalf("the preparer is still there: %+v", v4)
 	}
 }
+
+// qits-5082: the preparer's leases are answered through leaseViews, so a lease on a named target
+// carries that target's name rather than a bare id.
+func TestLeaseThePreparersLeasesNameTheirTarget(t *testing.T) {
+	r := leaseNewRig(t, nil, nil)
+	lab := r.target("lab", 8000)
+	if _, err := r.svc.PutReleasePreparer(r.ctx, leaseRelease, leaseSpec()); err != nil {
+		t.Fatalf("put: %v", err)
+	}
+	v, err := r.svc.GetReleasePreparer(r.ctx)
+	if err != nil || len(v.Leases) != 1 {
+		t.Fatalf("preparer = %+v, %v", v, err)
+	}
+	// The rig runs no allocation pass in the foreground; place the lease as the allocator would.
+	r.exec("update lease set target_id=$1 where id=$2", lab, v.Leases[0].ID)
+	if v, err = r.svc.GetReleasePreparer(r.ctx); err != nil || len(v.Leases) != 1 {
+		t.Fatalf("preparer = %+v, %v", v, err)
+	}
+	l := v.Leases[0]
+	if l.PinTargetID == nil || *l.PinTargetID != lab {
+		t.Fatalf("preparer pinned to %v, want %s", l.PinTargetID, lab)
+	}
+	if l.PinTargetName == nil || *l.PinTargetName != "lab" {
+		t.Fatalf("PinTargetName = %v, want lab", l.PinTargetName)
+	}
+	if l.TargetName == nil || *l.TargetName != "lab" {
+		t.Fatalf("TargetName = %v, want lab", l.TargetName)
+	}
+}
