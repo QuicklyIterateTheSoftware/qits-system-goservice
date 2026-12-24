@@ -269,6 +269,34 @@ while the others stay on the service pin:
   upgrade; a draining runner whose pin moved back to the version it runs serves again. A target
   without a connected runner takes it at its next Hello.
 
+## A node mirror image per target (qits-5049)
+
+A target that keeps a git, artifacts or image mirror runs one mirror container. Its image is pinned for
+the whole service by `MIRROR_NODE` in `internal/config/Dockerfile.pins`, name and version together:
+`qits/qits-mirror-node` is the Java mirror, `qits/qits-mirror-node-go` the Go one. Two variables
+override the line, each its own half: `QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE` the name (without a
+registry host), `QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE_VERSION` the version. They are not checked: two
+images never share a version, so set both to use another image than the line's.
+
+A target may carry its own mirror image instead, so a mirror is tried on one target first:
+
+- `PUT /system/api/targets/{id}/mirror-image` `{"nodeMirrorImage": "registry.qits.<domain>/qits/qits-mirror-node-go:<tag>"}`
+  sets it (`qits targets mirror-image set --target <name> --image <ref>`); `DELETE` on the same path
+  clears it (`qits targets mirror-image clear --target <name>`), and the target follows the service pin
+  again. Roles and checks are the runner image's: only a tag of one of the two repositories on the
+  service pin's registry (else 400), and only one the registry holds (422
+  `MIRROR_IMAGE_NOT_IN_REGISTRY`, 503 `REGISTRY_UNAVAILABLE`). Each is a target audit row
+  (`MIRROR_IMAGE_SET`, `MIRROR_IMAGE_CLEAR`) with who.
+- The Target resource shows `nodeMirrorImage` (null when none) and the effective `nodeMirrorPin`
+  `{version, image, source: TARGET|SERVICE}`. It says what the mirror is held to, not what runs: the
+  runner's `nodeMirror` health check has `stamp` and `configuredStamp`, which are equal once it runs.
+- **A change reaches a connected runner at once**, as `nodeMirror.image` of a new Ack; no lease is
+  drained and the runner does not restart. A target without a connected runner takes it with the Ack of
+  its next Hello. The runner (from 2026.1224.80916 on) pulls the image first and keeps the old mirror
+  until it is there; then it sends the routing back to the platform, replaces the container once and
+  keeps its volumes. An Ack that names the image that runs replaces nothing. A build that reads through
+  the mirror at that moment may fail, so switch in a quiet one (`qits targets maintenance start`).
+
 ## The prefix of the platform's Go modules (qits-4823)
 
 `QITS_GO_MODULE_PREFIX` is what the platform's own Go modules start with, as the sources' `go.mod`
@@ -279,7 +307,7 @@ outside it with 404 itself. No address follows it. It must be `qits.` and a doma
 value, a blank one too, stops the start. A changed value replaces the mirror container of
 every node that has the artifacts mirror on, so set it before the first node.
 
-## Runner image tags the registry keeps (qits-4786)
+## Image tags the registry keeps (qits-4786)
 
 - **`GET /system/api/pins`** answers every runner image tag the registry gc must keep, for every
   stored target whatever its connection: its effective pin (`PINNED`) and the version its runner
@@ -289,6 +317,12 @@ every node that has the artifacts mirror on, so set it before the first node.
   runner's `qits/qits-system-runner`, which a runner not yet upgraded off a Java version still
   runs. Roles: those of `GET /system/api/targets` (`qits:system` included, which
   qits-orchestrator's registry gc calls with).
+- **It lists the node mirror's images too** (qits-5049): every target's effective mirror pin
+  (`PINNED`), whether or not a mirror is on, and the service pin (`"service": true`). A runner does not
+  report its mirror's version, so there is no `RUNNING` for one. qits-maintenance reads the same list
+  and counts each version as deployed by the repository that publishes the image, so the mirror's pacts
+  are among the deployed ones (qits-5095). Both readers refuse the whole answer for one malformed
+  pin, so an image that is not `<repo>/<image>` and a tag is logged and left out.
 - **A pin must be in the registry.** `PUT /system/api/targets/{id}/runner-image` first asks
   qits-artifacts for the image's tags (`GET /artifacts/api/repositories/{repo}/images/{image}/tags`,
   with this service's own token). A tag it does not hold answers 422 `RUNNER_IMAGE_NOT_IN_REGISTRY`;
