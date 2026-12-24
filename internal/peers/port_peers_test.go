@@ -304,8 +304,8 @@ func TestBadURLsFailFast(t *testing.T) {
 		t.Fatal("list with a bad url")
 	}
 	pc := NewProjectsClient("http://bad host", nil, nil, nil)
-	if _, err := pc.Projects(context.Background()); err == nil {
-		t.Fatal("projects")
+	if _, err := pc.ProjectSlug(context.Background(), "p"); err == nil {
+		t.Fatal("project")
 	}
 	if _, err := pc.OpenIssue(context.Background(), "p", "t", "d"); err == nil {
 		t.Fatal("open")
@@ -327,64 +327,113 @@ func TestBadURLsFailFast(t *testing.T) {
 
 // --- ProjectsClient ---
 
-func TestProjectsListAndSlugCache(t *testing.T) {
-	var n atomic.Int32
-	p := newPeer(t, func(w http.ResponseWriter, r *http.Request) {
-		n.Add(1)
-		answer(200, `{"entries":[{"project":{"id":"p1","slug":"qits"}},{"project":{"id":"p2","slug":""}},{"project":{"id":"p3","slug":"tools"}}]}`)(w, r)
-	})
-	pc := NewProjectsClient(p.URL+"/projects/", bearer("Bearer sys"), nil, nil)
-	list, err := pc.Projects(context.Background())
-	if err != nil || len(list) != 2 || list[0] != (Project{ID: "p1", Slug: "qits"}) {
-		t.Fatalf("%+v %v", list, err)
-	}
-	if r := p.requests()[0]; r.Path != "/projects/api/projects" || r.Auth != "Bearer sys" {
-		t.Fatalf("%+v", r)
-	}
-
-	n.Store(0)
-	pc = NewProjectsClient(p.URL+"/projects/api", bearer(""), nil, nil)
-	if got := pc.SlugOf(context.Background(), "p3"); got != "tools" {
-		t.Fatalf("slug %q", got)
-	}
-	if got := pc.SlugOf(context.Background(), "p1"); got != "qits" || n.Load() != 1 {
-		t.Fatalf("cached slug %q after %d calls", got, n.Load())
-	}
-	// A miss within 30s of a fetch does not refetch.
-	if got := pc.SlugOf(context.Background(), "unknown"); got != "" || n.Load() != 1 {
-		t.Fatalf("miss %q calls=%d", got, n.Load())
-	}
-	if p.requests()[len(p.requests())-1].Auth != "" {
-		t.Fatal("an empty bearer set a header")
-	}
-	var nilPC *ProjectsClient
-	if nilPC.SlugOf(context.Background(), "p1") != "" || pc.SlugOf(context.Background(), "") != "" {
-		t.Fatal("nil/empty")
-	}
-	if NewProjectsClient("", nil, nil, nil).SlugOf(context.Background(), "p1") != "" {
-		t.Fatal("unconfigured")
-	}
-	down := NewProjectsClient(newPeer(t, answer(500, ``)).URL, nil, nil, nil)
-	if down.SlugOf(context.Background(), "p1") != "" {
-		t.Fatal("down")
+// aProject answers GET /projects/{id} for the given id -> slug pairs, and 404 for any other id. The
+// answer names no id: nothing may read one (qits-4963).
+func aProject(slugs map[string]string) func(http.ResponseWriter, *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
+		slug, ok := slugs[strings.TrimPrefix(r.URL.Path, "/projects/api/projects/")]
+		if !ok {
+			answer(404, `{"message":"Project not found"}`)(w, r)
+			return
+		}
+		answer(200, `{"project":{"slug":"`+slug+`"}}`)(w, r)
 	}
 }
 
-func TestProjectsRefusals(t *testing.T) {
+func TestSlugOfAsksForOneProjectAndKeepsItsSlug(t *testing.T) {
 	ctx := context.Background()
-	if _, err := (*ProjectsClient)(nil).Projects(ctx); err == nil || !strings.Contains(err.Error(), "no address") {
+	p := newPeer(t, aProject(map[string]string{"p1": "qits", "p3": "tools"}))
+	pc := NewProjectsClient(p.URL+"/projects/", bearer("Bearer sys"), nil, nil)
+	for range 2 {
+		if got := pc.SlugOf(ctx, "p3"); got != "tools" || len(p.requests()) != 1 {
+			t.Fatalf("slug %q after %d calls", got, len(p.requests()))
+		}
+	}
+	if r := p.requests()[0]; r.Method != "GET" || r.Path != "/projects/api/projects/p3" || r.Auth != "Bearer sys" {
+		t.Fatalf("%+v", r)
+	}
+
+	// No such project: asked for again only after a minute, and no other project waits for it.
+	for range 2 {
+		if got := pc.SlugOf(ctx, "gone"); got != "" || len(p.requests()) != 2 {
+			t.Fatalf("gone %q after %d calls", got, len(p.requests()))
+		}
+	}
+	if got := pc.SlugOf(ctx, "p1"); got != "qits" || len(p.requests()) != 3 {
+		t.Fatalf("another project %q after %d calls", got, len(p.requests()))
+	}
+	pc.unknown["gone"] = time.Now().Add(-unknownProjectFor)
+	pc.unknown["older"] = time.Now().Add(-unknownProjectFor)
+	if pc.SlugOf(ctx, "gone"); len(p.requests()) != 4 || len(pc.unknown) != 1 {
+		t.Fatalf("after a minute: %d calls, unknown %v", len(p.requests()), pc.unknown)
+	}
+
+	var nilPC *ProjectsClient
+	if nilPC.SlugOf(ctx, "p1") != "" || pc.SlugOf(ctx, "") != "" || NewProjectsClient("", nil, nil, nil).SlugOf(ctx, "p1") != "" {
+		t.Fatal("nil, empty or unconfigured")
+	}
+}
+
+func TestSlugOfPausesAfterAFailureAndKeepsWhatItKnows(t *testing.T) {
+	ctx := context.Background()
+	var down atomic.Bool
+	up := aProject(map[string]string{"p1": "qits", "p2": "tools"})
+	p := newPeer(t, func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			answer(503, ``)(w, r)
+			return
+		}
+		up(w, r)
+	})
+	pc := NewProjectsClient(p.URL+"/projects/api", bearer(""), nil, nil)
+	pc.SlugOf(ctx, "p1")
+	if p.requests()[0].Auth != "" {
+		t.Fatal("an empty bearer set a header")
+	}
+	down.Store(true)
+	for range 3 {
+		if got := pc.SlugOf(ctx, "p2"); got != "" || len(p.requests()) != 2 {
+			t.Fatalf("down: %q after %d calls", got, len(p.requests()))
+		}
+	}
+	if got := pc.SlugOf(ctx, "p1"); got != "qits" {
+		t.Fatalf("a known slug while down: %q", got)
+	}
+	down.Store(false)
+	pc.failed = time.Now().Add(-projectsFailedFor)
+	if got := pc.SlugOf(ctx, "p2"); got != "tools" {
+		t.Fatalf("up again: %q", got)
+	}
+
+	// A caller that left says nothing about qits-projects.
+	left, cancel := context.WithCancel(ctx)
+	cancel()
+	pc = NewProjectsClient(p.URL+"/projects/api", bearer(""), nil, nil)
+	if pc.SlugOf(left, "p2") != "" || pc.SlugOf(ctx, "p2") != "tools" {
+		t.Fatal("a cancelled caller paused the others")
+	}
+}
+
+func TestProjectSlugRefusals(t *testing.T) {
+	ctx := context.Background()
+	if _, err := (*ProjectsClient)(nil).ProjectSlug(ctx, "p"); err == nil || !strings.Contains(err.Error(), "no address") {
 		t.Fatal(err)
 	}
-	if _, err := NewProjectsClient(newPeer(t, answer(502, ``)).URL, nil, nil, nil).Projects(ctx); err == nil || !strings.Contains(err.Error(), "answered 502") {
+	for name, c := range map[string]struct{ body, want string }{
+		"garbled": {`[`, "EOF"},
+		"no slug": {`{"project":{"slug":""}}`, "without a slug"},
+	} {
+		if _, err := NewProjectsClient(newPeer(t, answer(200, c.body)).URL, nil, nil, nil).ProjectSlug(ctx, "p"); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if _, err := NewProjectsClient(newPeer(t, answer(403, ``)).URL, nil, nil, nil).ProjectSlug(ctx, "p"); err == nil || !strings.Contains(err.Error(), "answered 403") {
 		t.Fatal(err)
 	}
-	if _, err := NewProjectsClient(newPeer(t, answer(200, `[`)).URL, nil, nil, nil).Projects(ctx); err == nil {
-		t.Fatal("garbled")
-	}
-	if _, err := NewProjectsClient("http://127.0.0.1:1", nil, nil, nil).Projects(ctx); err == nil {
+	if _, err := NewProjectsClient("http://127.0.0.1:1", nil, nil, nil).ProjectSlug(ctx, "p"); err == nil {
 		t.Fatal("unreachable")
 	}
-	if _, err := NewProjectsClient("http://x", failingBearer, nil, nil).Projects(ctx); err == nil || err.Error() != "no token" {
+	if _, err := NewProjectsClient("http://x", failingBearer, nil, nil).ProjectSlug(ctx, "p"); err == nil || err.Error() != "no token" {
 		t.Fatal(err)
 	}
 }
@@ -564,27 +613,34 @@ func TestConstructorsDefaultTimeouts(t *testing.T) {
 	}
 }
 
-// An answer shows the slug when it can: a slug that is not known is asked for once in a while only.
+// An answer shows the slug when it can, and does not wait long for it.
 func TestShownSlugOf(t *testing.T) {
-	var n atomic.Int32
-	status := atomic.Int32{}
-	status.Store(500)
+	ctx := context.Background()
+	var slow atomic.Bool
+	slow.Store(true)
+	up := aProject(map[string]string{"p1": "qits"})
 	p := newPeer(t, func(w http.ResponseWriter, r *http.Request) {
-		n.Add(1)
-		answer(int(status.Load()), `{"entries":[{"project":{"id":"p1","slug":"qits"}}]}`)(w, r)
+		if slow.Load() {
+			<-r.Context().Done()
+			return
+		}
+		up(w, r)
 	})
 	pc := NewProjectsClient(p.URL+"/projects/api", bearer(""), nil, nil)
-	ctx := context.Background()
+	began := time.Now()
 	for range 3 {
-		if got := pc.ShownSlugOf(ctx, "p1"); got != "" || n.Load() != 1 {
-			t.Fatalf("down: %q after %d calls", got, n.Load())
+		if got := pc.ShownSlugOf(ctx, "p1"); got != "" || len(p.requests()) != 1 {
+			t.Fatalf("slow: %q after %d calls", got, len(p.requests()))
 		}
 	}
-	status.Store(200)
-	pc.unknown = time.Time{}
+	if took := time.Since(began); took > 2*shownSlugWait {
+		t.Fatalf("waited %s", took)
+	}
+	slow.Store(false)
+	pc.failed = time.Time{}
 	for range 2 {
-		if got := pc.ShownSlugOf(ctx, "p1"); got != "qits" || n.Load() != 2 {
-			t.Fatalf("up: %q after %d calls", got, n.Load())
+		if got := pc.ShownSlugOf(ctx, "p1"); got != "qits" || len(p.requests()) != 2 {
+			t.Fatalf("up: %q after %d calls", got, len(p.requests()))
 		}
 	}
 	var none *ProjectsClient

@@ -1,10 +1,14 @@
 package targets_test
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
@@ -678,4 +682,81 @@ func TestLeaseThePreparersLeasesNameTheirTarget(t *testing.T) {
 	if l.TargetName == nil || *l.TargetName != "lab" {
 		t.Fatalf("TargetName = %v, want lab", l.TargetName)
 	}
+}
+
+// qits-4963: a lease keeps its project's id, and the slug is only shown beside it. Without the slug
+// the lease is created, placed, told to its runner, listed and ended all the same.
+func TestLeaseAProjectWithoutASlugStopsNoLease(t *testing.T) {
+	const project = "11111111-1111-4111-8111-111111111111"
+	for name, c := range map[string]struct {
+		status int
+		slug   *string
+	}{
+		"known":   {http.StatusOK, leasePtr("qits")},
+		"gone":    {http.StatusNotFound, nil},
+		"refused": {http.StatusForbidden, nil},
+		"down":    {http.StatusServiceUnavailable, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/projects/api/projects/"+project {
+					t.Errorf("asked for %s", r.URL.Path)
+				}
+				w.WriteHeader(c.status)
+				_, _ = w.Write([]byte(`{"project":{"slug":"qits"}}`))
+			}))
+			defer srv.Close()
+			r := leaseNewRig(t, func(cfg *config.Config) { cfg.Targets.ProjectsURL = srv.URL + "/projects" }, nil)
+			lab := r.target("lab", 8000)
+			s := r.connect(lab)
+			if _, _, err := r.svc.HoldWorkVolume(r.ctx, leaseRelease, "rel-rr-9", nil, false, nil); err != nil {
+				t.Fatalf("hold: %v", err)
+			}
+			in := leaseReleaseIn("rel-rr-9-checkout", "rel-rr-9", 0)
+			in.ProjectID = leasePtr(project)
+			in.Repository = &targets.RepositoryInput{ProjectID: project, Name: "qits-ci-service"}
+			v, err := r.svc.CreateLease(r.ctx, leaseRelease, in)
+			if err != nil {
+				t.Fatalf("create: %v", err)
+			}
+			if _, err := r.svc.Pass(r.ctx); err != nil {
+				t.Fatalf("pass: %v", err)
+			}
+			leaseEventually(t, "an estate naming the project by its id", func() bool {
+				for _, f := range s.typed(protocol.TypeEstate) {
+					for _, l := range f["leases"].([]map[string]any) {
+						if l["leaseId"] == v.ID {
+							repo, _ := l["repository"].(map[string]any)
+							return repo["projectId"] == project
+						}
+					}
+				}
+				return false
+			})
+			rows, err := r.svc.ListLeases(r.ctx, targets.LeaseFilter{})
+			if err != nil || len(rows) != 1 || rows[0].State != "GRANTED" || *rows[0].ProjectID != project || !reflect.DeepEqual(rows[0].ProjectSlug, c.slug) {
+				t.Fatalf("listed = %+v, %v", rows, err)
+			}
+			evs := r.outbox.named("TargetLeaseChanged")
+			if len(evs) == 0 {
+				t.Fatal("no TargetLeaseChanged")
+			}
+			if got, _ := evs[0].payload["projectId"].(string); got != strOr(c.slug) {
+				t.Fatalf("the event names %q", got)
+			}
+			if _, err := r.svc.EndLeaseByOwner(r.ctx, v.ID, leaseRelease, "done"); err != nil {
+				t.Fatalf("end: %v", err)
+			}
+			if vols, err := r.svc.ListWorkVolumes(r.ctx, nil, nil); err != nil || len(vols) != 1 || vols[0].PurgeRequestedAt != nil || vols[0].LostAt != nil {
+				t.Fatalf("volumes = %+v, %v", vols, err)
+			}
+		})
+	}
+}
+
+func strOr(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

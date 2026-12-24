@@ -64,15 +64,16 @@ func allocLogged() (*slog.Logger, *bytes.Buffer) {
 
 func allocStrp(s string) *string { return &s }
 
-// allocProjects is a projects client whose GET /projects lists the given id -> slug pairs.
+// allocProjects is a projects client whose GET /projects/{id} knows the given id -> slug pairs.
 func allocProjects(t *testing.T, slugs map[string]string) *peers.ProjectsClient {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var entries []map[string]any
-		for id, slug := range slugs {
-			entries = append(entries, map[string]any{"project": map[string]any{"id": id, "slug": slug}})
+		slug, ok := slugs[strings.TrimPrefix(r.URL.Path, "/api/projects/")]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"entries": entries})
+		_ = json.NewEncoder(w).Encode(map[string]any{"project": map[string]any{"slug": slug}})
 	}))
 	t.Cleanup(srv.Close)
 	return peers.NewProjectsClient(srv.URL, nil, srv.Client(), slog.Default())

@@ -176,7 +176,7 @@
         "references": {
           "qits-call": {
             "app": "qits-projects-goservice",
-            "operationId": "listProjects"
+            "operationId": "getProject"
           },
           "qits-trigger": {
             "app": "qits-system-goservice",
@@ -185,32 +185,42 @@
           }
         }
       },
-      "description": "targets.Events.LeaseChanged: listProjects",
+      "description": "targets.Events.LeaseChanged: getProject",
       "pending": false,
       "providerStates": [
         {
-          "name": "two projects exist",
+          "name": "a project exists",
           "params": {
-            "projectId": "00000000-0000-4000-8000-000000000001",
-            "secondProjectId": "00000000-0000-4000-8000-000000000002"
+            "projectId": "00000000-0000-4000-8000-000000000001"
           }
         }
       ],
       "request": {
+        "generators": {
+          "path": {
+            "expression": "/projects/api/projects/${projectId}",
+            "type": "ProviderState"
+          }
+        },
+        "matchingRules": {
+          "path": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          }
+        },
         "method": "GET",
-        "path": "/projects/api/projects"
+        "path": "/projects/api/projects/00000000-0000-4000-8000-000000000001"
       },
       "response": {
         "body": {
           "content": {
-            "entries": [
-              {
-                "project": {
-                  "id": "00000000-0000-4000-8000-000000000001",
-                  "slug": "qits-00000001"
-                }
-              }
-            ]
+            "project": {
+              "slug": "contract-00000001"
+            }
           },
           "contentType": "application/json",
           "encoded": false
@@ -222,25 +232,7 @@
         },
         "matchingRules": {
           "body": {
-            "$.entries": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "type",
-                  "min": 0
-                }
-              ]
-            },
-            "$.entries[*].project.id": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "regex",
-                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-                }
-              ]
-            },
-            "$.entries[*].project.slug": {
+            "$.project.slug": {
               "combine": "AND",
               "matchers": [
                 {
@@ -262,6 +254,57 @@
           }
         },
         "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-projects-goservice",
+            "operationId": "getProject"
+          },
+          "qits-trigger": {
+            "app": "qits-system-goservice",
+            "call": "targets.Events.LeaseChanged",
+            "kind": "call"
+          }
+        }
+      },
+      "description": "targets.Events.LeaseChanged: getProject (no such project)",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "no project with the given id",
+          "params": {
+            "projectId": "00000000-0000-4000-8000-000000000001",
+            "repoName": "contract-service"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "expression": "/projects/api/projects/${projectId}",
+            "type": "ProviderState"
+          }
+        },
+        "matchingRules": {
+          "path": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          }
+        },
+        "method": "GET",
+        "path": "/projects/api/projects/00000000-0000-4000-8000-000000000001"
+      },
+      "response": {
+        "status": 404
       },
       "transport": "http",
       "type": "Synchronous/HTTP"
