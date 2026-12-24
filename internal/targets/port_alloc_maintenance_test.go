@@ -91,7 +91,7 @@ func TestAllocMaintenanceAnAdHocWindowIsSetAnnouncedAndCleared(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range c.Targets {
-		if e.ID == f.lab && (e.Detail == nil || !strings.HasPrefix(*e.Detail, "target lab is in maintenance until ")) {
+		if e.Name == "lab" && (e.Detail == nil || !strings.HasPrefix(*e.Detail, "target lab is in maintenance until ")) {
 			t.Fatalf("capacity of lab %+v", e)
 		}
 	}

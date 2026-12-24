@@ -485,9 +485,7 @@
           "status": 200,
           "file": "a-connected-target-with-leases/getTargetCapacity.json",
           "frozen": {
-            "ids": [
-              "$.targets[*].id"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "listFilteredTo": null
@@ -762,9 +760,7 @@
           "status": 200,
           "file": "a-held-release-work-volume/holdWorkVolume.json",
           "frozen": {
-            "ids": [
-              "$.targetId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "listFilteredTo": null
@@ -780,9 +776,7 @@
           "status": 202,
           "file": "a-held-release-work-volume/purgeWorkVolume.json",
           "frozen": {
-            "ids": [
-              "$.targetId"
-            ],
+            "ids": [],
             "instants": [
               "$.purgeRequestedAt"
             ],
@@ -1627,9 +1621,7 @@
           "status": 200,
           "file": "a-running-release-lease/getTargetCapacity.json",
           "frozen": {
-            "ids": [
-              "$.targets[*].id"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "listFilteredTo": null
@@ -2262,7 +2254,6 @@
           "frozen": {
             "ids": [
               "$.leases[*].id",
-              "$.leases[*].pinTargetId",
               "$.leases[*].targetId"
             ],
             "instants": [
@@ -2291,7 +2282,6 @@
           "frozen": {
             "ids": [
               "$.leases[*].id",
-              "$.leases[*].pinTargetId",
               "$.leases[*].targetId"
             ],
             "instants": [
@@ -2327,7 +2317,6 @@
           "frozen": {
             "ids": [
               "$.leases[*].id",
-              "$.leases[*].pinTargetId",
               "$.leases[*].targetId"
             ],
             "instants": [
@@ -3025,9 +3014,7 @@
           "status": 200,
           "file": "a-target-in-maintenance/getTargetCapacity.json",
           "frozen": {
-            "ids": [
-              "$.targets[*].id"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "listFilteredTo": null
@@ -3353,9 +3340,7 @@
           "status": 201,
           "file": "a-target-offering-release-memory/holdWorkVolume.json",
           "frozen": {
-            "ids": [
-              "$.targetId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "listFilteredTo": null
@@ -3407,9 +3392,7 @@
           "status": 200,
           "file": "a-target-reporting-its-usage/getTargetsUsage.json",
           "frozen": {
-            "ids": [
-              "$.targets[*].id"
-            ],
+            "ids": [],
             "instants": [
               "$.targets[*].sampledAt"
             ],
@@ -3660,9 +3643,7 @@
           "status": 200,
           "file": "a-target-with-a-release-lease/getTargetCapacity.json",
           "frozen": {
-            "ids": [
-              "$.targets[*].id"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "listFilteredTo": null
@@ -4311,9 +4292,7 @@
           "status": 202,
           "file": "an-unused-work-volume/purgeWorkVolume.json",
           "frozen": {
-            "ids": [
-              "$.targetId"
-            ],
+            "ids": [],
             "instants": [
               "$.purgeRequestedAt"
             ],
@@ -4328,9 +4307,7 @@
           "status": 202,
           "file": "an-unused-work-volume/purgeWorkVolumeAsOperator.json",
           "frozen": {
-            "ids": [
-              "$.targetId"
-            ],
+            "ids": [],
             "instants": [
               "$.purgeRequestedAt"
             ],
@@ -4362,9 +4339,7 @@
           "status": 202,
           "file": "an-unused-workspace-work-volume/purgeWorkVolume.json",
           "frozen": {
-            "ids": [
-              "$.targetId"
-            ],
+            "ids": [],
             "instants": [
               "$.purgeRequestedAt"
             ],
@@ -4749,9 +4724,7 @@
           "status": 200,
           "file": "a-target-asked-for-by-its-name/listWorkVolumes.json",
           "frozen": {
-            "ids": [
-              "$[*].targetId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "listFilteredTo": null

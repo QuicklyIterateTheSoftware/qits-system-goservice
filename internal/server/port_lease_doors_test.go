@@ -448,7 +448,7 @@ func TestPortReleasePreparerAndWorkVolumeDoors(t *testing.T) {
 		s.sql(`update target set max_release_memory = 8192 where id = $1`, s.lab)
 		status, obj, _ := s.call(rel, "PUT", "/system/api/work-volumes/rel-qits-ci-rr-7?targetId="+s.lab+"&force=false", "")
 		s.expect(status, 201, obj)
-		checks(t, obj, map[string]any{"ownerApp": "qits-release", "workKey": "rel-qits-ci-rr-7", "targetId": s.lab})
+		checks(t, obj, map[string]any{"ownerApp": "qits-release", "workKey": "rel-qits-ci-rr-7", "targetName": "lab"})
 		status, obj, _ = s.call(rel, "PUT", "/system/api/work-volumes/rel-qits-ci-rr-7", `{"targetId":"`+s.lab+`"}`)
 		s.expect(status, 200, obj)
 		status, obj, _ = s.call(rel, "PUT", "/system/api/work-volumes/rel-qits-ci-rr-8?requires=kvm,%20&requires=", "")

@@ -142,7 +142,7 @@ func TestTheFiltersTakeATargetsName(t *testing.T) {
 			if plen(rows, "") != 1 {
 				t.Fatalf("%s of %s: %v", path, target, rows)
 			}
-			checks(t, rows, map[string]any{"0.targetName": "lab", "0.targetId": rtLab})
+			checks(t, rows, map[string]any{"0.targetName": "lab"})
 		}
 		if rows := p.want(200, p.admin(), "GET", path+"?targetId="+rtUnknown, ""); plen(rows, "") != 0 {
 			t.Errorf("%s of an unknown id: %v", path, rows)
@@ -159,6 +159,45 @@ func TestTheFiltersTakeATargetsName(t *testing.T) {
 		map[string]any{"pinTargetName": "lab", "avoidTargetName": nil, "projectSlug": nil})
 }
 
+// qits-4943: an answer names a project or a target once, by what a person sees. The two ids that
+// stay have a reader: where a lease runs, and the target of a registration.
+func TestTheAnswersNameNoTechnicalIDBesideAName(t *testing.T) {
+	p := aLab(t)
+	const lease = "00000000-0000-4000-8000-0000000000b1"
+	p.sql(`insert into lease (id, slot_type, owner_app, owner_ref, state, spec, requested_at, project_id, target_id, pin_target_id) values
+		($2, 'WORKSPACE', 'qits-workspaces', '1', 'RUNNING', '{}', now(), '00000000-0000-4000-8000-0000000000c1', $1, $1)`, rtLab, lease)
+	p.sql(`insert into work_volume (owner_app, work_key, target_id, volume_name, created_at) values ('qits-workspaces', 'ws-1', $1, 'v', now())`, rtLab)
+	for _, c := range []struct {
+		path, row, name string
+		gone            []string
+	}{
+		{"/system/api/leases", "0", "targetName", []string{"projectId", "pinTargetId"}},
+		{"/system/api/leases/" + lease, "", "pinTargetName", []string{"projectId", "pinTargetId"}},
+		{"/system/api/work-volumes", "0", "targetName", []string{"targetId"}},
+		{"/system/api/targets/capacity?slotType=WORKSPACE", "targets.0", "name", []string{"id"}},
+		{"/system/api/targets/usage", "targets.0", "name", []string{"id"}},
+	} {
+		row, ok := pat(p.want(200, p.admin(), "GET", c.path, ""), c.row).(map[string]any)
+		if !ok || row[c.name] != "lab" {
+			t.Fatalf("%s names no target: %v", c.path, row)
+		}
+		for _, field := range c.gone {
+			if v, there := row[field]; there {
+				t.Errorf("%s still answers %s = %v", c.path, field, v)
+			}
+		}
+	}
+	one := p.want(200, p.admin(), "GET", "/system/api/leases/"+lease, "")
+	checks(t, one, map[string]any{"targetId": rtLab, "projectSlug": nil})
+	if _, there := one.(map[string]any)["projectSlug"]; !there {
+		t.Error("a slug that cannot be read is left out, not null")
+	}
+
+	// A pin on a target that is gone reads as none: the document says that null proves nothing.
+	p.sql(`update lease set pin_target_id = $1`, rtUnknown)
+	checks(t, p.want(200, p.admin(), "GET", "/system/api/leases/"+lease, ""), map[string]any{"pinTargetName": nil, "targetName": "lab"})
+}
+
 func TestALeaseIsPinnedByName(t *testing.T) {
 	p := aLab(t)
 	p.sql(`update target set capabilities='{"projectSessions":true}' where id=$1`, rtLab)
@@ -167,7 +206,7 @@ func TestALeaseIsPinnedByName(t *testing.T) {
 		return `{"slotType":"WORKSPACE","ownerRef":"` + ref + `","spec":{"image":"` + mtWorkspaceImage + `","project":"p-1"},` + more + `}`
 	}
 	checks(t, p.want(201, owner, "POST", "/system/api/leases", lease("1", `"pinTargetId":"lab"`)),
-		map[string]any{"pinTargetId": rtLab, "pinTargetName": "lab"})
+		map[string]any{"pinTargetName": "lab"})
 	checks(t, p.want(201, owner, "POST", "/system/api/leases", lease("2", `"avoidTargetId":"lab"`)),
 		map[string]any{"avoidTargetName": "lab"})
 	p.want(404, owner, "POST", "/system/api/leases", lease("3", `"pinTargetId":"nowhere"`))

@@ -1487,7 +1487,6 @@ func (s *Service) TargetsUsage(ctx context.Context) (TargetsUsageView, error) {
 			sampledAt = &ts
 		}
 		out = append(out, TargetUsageView{
-			ID:              t.ID,
 			Name:            t.Name,
 			Online:          state == apigen.TargetConnectionStateConnected || state == apigen.TargetConnectionStateUpgrading,
 			ConnectionState: state.String(),

@@ -502,15 +502,15 @@ type Lease struct {
 	ID       UUID     `json:"id"`
 	SlotType SlotType `json:"slotType"`
 	// True on a WORKSPACE lease that asked for reserved capacity (qits-4851); absent otherwise
-	Reserved  *bool  `json:"reserved,omitempty"`
-	OwnerApp  string `json:"ownerApp"`
-	OwnerRef  string `json:"ownerRef"`
-	ProjectID *UUID  `json:"projectId"`
-	// The project's slug; null while qits-projects does not say it
+	Reserved *bool  `json:"reserved,omitempty"`
+	OwnerApp string `json:"ownerApp"`
+	OwnerRef string `json:"ownerRef"`
+	// The project's slug. Null on a lease of no project, and also while qits-projects does not
+	// say it, so null never proves that there is no project
 	ProjectSlug *string `json:"projectSlug"`
 	WorkKey     *string `json:"workKey"`
-	PinTargetID *UUID   `json:"pinTargetId"`
-	// The pinned target's name
+	// The pinned target's name. Null on a lease that is not pinned, and also when that target is
+	// gone or the names cannot be read, so null never proves that there is no pin
 	PinTargetName *string `json:"pinTargetName"`
 	// The avoided target's name
 	AvoidTargetName *string `json:"avoidTargetName"`
@@ -1392,7 +1392,6 @@ type TargetCapacity struct {
 
 // TargetCapacityEntry is the document's schema.
 type TargetCapacityEntry struct {
-	ID   UUID   `json:"id"`
 	Name string `json:"name"`
 	// Its GRANTED, RUNNING and ENDING leases of the type
 	Held int32 `json:"held"`
@@ -2031,7 +2030,6 @@ type TargetUnstartedLease struct {
 
 // TargetUsage is the document's schema.
 type TargetUsage struct {
-	ID   UUID   `json:"id"`
 	Name string `json:"name"`
 	// Whether the target's runner is online: connectionState CONNECTED or UPGRADING
 	Online bool `json:"online"`
@@ -2229,8 +2227,8 @@ type WarmImage struct {
 type WorkVolume struct {
 	OwnerApp string `json:"ownerApp"`
 	WorkKey  string `json:"workKey"`
-	TargetID UUID   `json:"targetId"`
-	// The name of the target it is on
+	// The name of the target it is on, which a volume always has: null only when that target is
+	// gone or the names cannot be read, never because it is on none
 	TargetName       *string    `json:"targetName"`
 	VolumeName       string     `json:"volumeName"`
 	PurgeRequestedAt *time.Time `json:"purgeRequestedAt"`

@@ -119,7 +119,7 @@ func TestAllocAGrowthIsGrantedWhenItFitsAndSaysWhyWhenItDoesNot(t *testing.T) {
 		t.Fatalf("capacity %+v %v", c, err)
 	}
 	for _, e := range c.Targets {
-		if e.ID == f.lab && (e.Held != 6000+8000 || e.Grantable != 0) {
+		if e.Name == "lab" && (e.Held != 6000+8000 || e.Grantable != 0) {
 			t.Fatalf("lab %+v", e)
 		}
 	}
@@ -269,7 +269,7 @@ func TestAllocTheCapacityReadOfASlotType(t *testing.T) {
 		t.Fatalf("capacity %+v", c)
 	}
 	for _, e := range c.Targets {
-		if e.ID == f.lab && (e.Held != 1 || e.Grantable != 0 || e.Detail == nil || *e.Detail != "target lab runs its maximum of 2 WORKSPACE lease(s)") {
+		if e.Name == "lab" && (e.Held != 1 || e.Grantable != 0 || e.Detail == nil || *e.Detail != "target lab runs its maximum of 2 WORKSPACE lease(s)") {
 			t.Fatalf("lab %+v", e)
 		}
 	}

@@ -225,10 +225,10 @@ func TestHoldPlacesOnlyWithinTheBound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second hold: %v", err)
 	}
-	placed := map[string]bool{first.TargetID: true, second.TargetID: true}
-	if !placed[a.station] || !placed[a.laptop] {
-		t.Fatalf("holds went to %s and %s, want workstation and qits-laptop (ws-proof %s is full)",
-			first.TargetID, second.TargetID, a.wsProof)
+	placed := map[string]bool{allocDeref(first.TargetName): true, allocDeref(second.TargetName): true}
+	if !placed["workstation"] || !placed["qits-laptop"] {
+		t.Fatalf("holds went to %s and %s, want workstation and qits-laptop (ws-proof is full)",
+			allocDeref(first.TargetName), allocDeref(second.TargetName))
 	}
 	for _, id := range []string{a.wsProof, a.station, a.laptop} {
 		if rm := a.releaseMemory(id); rm.Provisioned > rm.RequestsAtOnce {
@@ -240,7 +240,7 @@ func TestHoldPlacesOnlyWithinTheBound(t *testing.T) {
 	wantCode(t, holdErr(a.hold("rel-new-rr-3", &a.station, false)), syserr.ReleaseTargetUnavailable)
 
 	forced, err := a.hold("rel-forced-rr-1", &a.wsProof, true)
-	if err != nil || forced.TargetID != a.wsProof {
+	if err != nil || allocDeref(forced.TargetName) != "ws-proof" {
 		t.Fatalf("forced hold on ws-proof = %+v, %v; want it there", forced, err)
 	}
 }

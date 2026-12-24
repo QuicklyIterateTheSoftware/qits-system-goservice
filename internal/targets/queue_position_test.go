@@ -47,8 +47,8 @@ func TestYieldedWorkVolumePreservesQueuePosition(t *testing.T) {
 	if err != nil || !created {
 		t.Fatalf("re-hold rel-older: created=%v err=%v", created, err)
 	}
-	if reheld.TargetID != a.laptop {
-		t.Fatalf("re-held target = %s, want %s", reheld.TargetID, a.laptop)
+	if got := allocDeref(reheld.TargetName); got != "qits-laptop" {
+		t.Fatalf("re-held target = %s, want qits-laptop", got)
 	}
 	reheldRow, err := a.q.GetWorkVolume(a.ctx, store.GetWorkVolumeParams{OwnerApp: admitRelease, WorkKey: "rel-older"})
 	if err != nil {

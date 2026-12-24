@@ -50,7 +50,7 @@ func (f *offlineFleet) poolUsed() int {
 		f.t.Fatalf("capacity: %v", err)
 	}
 	for _, e := range c.Targets {
-		if e.ID == f.lab && e.Held != v.ReleaseMemory.Used {
+		if e.Name == "lab" && e.Held != v.ReleaseMemory.Used {
 			f.t.Fatalf("capacity holds %d MB, the target view %d", e.Held, v.ReleaseMemory.Used)
 		}
 	}

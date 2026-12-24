@@ -388,7 +388,7 @@ func TestRaceAPreparerEndedDuringItsNewSpecStaysEnded(t *testing.T) {
 			}
 			live := 0
 			for _, l := range put.Leases {
-				if *l.PinTargetID != *second.PinTargetID {
+				if *r.leaseRow(l.ID).PinTargetID != *second.PinTargetID {
 					continue
 				}
 				live++

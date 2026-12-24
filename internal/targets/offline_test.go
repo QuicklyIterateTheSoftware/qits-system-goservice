@@ -279,7 +279,7 @@ func countOps(rows []targets.TargetAuditView, op string) int {
 func TestOfflineTargetFreesAPurgingVolume(t *testing.T) {
 	f := newOfflineFleet(t)
 	held, err := f.hold("rel-rr-x", &f.lab)
-	if err != nil || held.TargetID != f.lab {
+	if err != nil || allocDeref(held.TargetName) != "lab" {
 		t.Fatalf("hold on lab = %+v, %v", held, err)
 	}
 	if _, _, err := f.svc.PurgeWorkVolume(f.ctx, admitRelease, "rel-rr-x", false); err != nil {
@@ -310,7 +310,7 @@ func TestOfflineTargetFreesAPurgingVolume(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hold after the tick: %v", err)
 	}
-	if again.TargetID != f.lab2 || again.VolumeName != targets.WorkVolumeName("rel-rr-x", f.lab2) {
+	if allocDeref(again.TargetName) != "lab-2" || again.VolumeName != targets.WorkVolumeName("rel-rr-x", f.lab2) {
 		t.Fatalf("held again as %+v, want on lab-2", again)
 	}
 	if purges, _, _ := f.estate(f.lab); !slices.Contains(purges, held.VolumeName) {
@@ -326,7 +326,7 @@ func TestOfflineTargetFreesAPurgingVolume(t *testing.T) {
 func TestOfflineTargetGivesUpItsReleaseWork(t *testing.T) {
 	f := newOfflineFleet(t)
 	held, err := f.hold("rel-rr-1", &f.lab)
-	if err != nil || held.TargetID != f.lab {
+	if err != nil || allocDeref(held.TargetName) != "lab" {
 		t.Fatalf("hold on lab = %+v, %v", held, err)
 	}
 	wk := "rel-rr-1"
@@ -459,7 +459,7 @@ func TestOfflineTargetGivesUpItsReleaseWork(t *testing.T) {
 		t.Fatalf("lost rows after an inventory without the volume = %v", lost)
 	}
 	back, err := f.hold(wk, &f.lab)
-	if err != nil || back.TargetID != f.lab || back.VolumeName != held.VolumeName {
+	if err != nil || allocDeref(back.TargetName) != "lab" || back.VolumeName != held.VolumeName {
 		t.Fatalf("hold on returned lab = %+v, %v", back, err)
 	}
 	purges, workVolumes, _ = f.estate(f.lab)
@@ -509,7 +509,7 @@ func TestTargetBackWithinTheGraceKeepsItsWork(t *testing.T) {
 	if e := f.execRow(cmd); e.State != "RUNNING" {
 		t.Fatalf("command = %s, want RUNNING", e.State)
 	}
-	if v, err := f.hold(wk, nil); err != nil || v.TargetID != f.lab {
+	if v, err := f.hold(wk, nil); err != nil || allocDeref(v.TargetName) != "lab" {
 		t.Fatalf("hold = %+v, %v; want still on lab", v, err)
 	}
 }

@@ -212,7 +212,7 @@ func TestHoldPutsANewVolumeOnlyOnACapableTarget(t *testing.T) {
 	// qits-laptop has the least release memory, so it is chosen only because it alone has kvm.
 	a.capabilities(a.laptop, `{"kvm": true}`)
 	v, _, err := a.svc.HoldWorkVolume(a.ctx, admitRelease, "rel-vol-rr-1", nil, false, []string{"kvm"})
-	if err != nil || v.TargetID != a.laptop {
+	if err != nil || allocDeref(v.TargetName) != "qits-laptop" {
 		t.Fatalf("hold = %+v, %v; want it on qits-laptop", v, err)
 	}
 }

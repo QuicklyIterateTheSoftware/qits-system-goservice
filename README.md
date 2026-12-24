@@ -55,8 +55,12 @@ the role check. An unknown name is 404 "No target x". Names are unique, and
 text in the form of an id (8-4-4-4-12) is only ever an id: a new target cannot have such a name. Text
 that is neither a name nor an id is 404 without a query. A node is named by its hostname, its id, or `local`.
 
-Answers show `targetName`, `pinTargetName` and `projectSlug` beside the ids, and `avoidTargetName` alone.
-`projectSlug` is null while qits-projects does not say it.
+Answers name a target and a project once (qits-4943): `targetName`, `pinTargetName`, `avoidTargetName`
+and `projectSlug`, and `name` in the capacity and the usage. Two ids stand beside a name still: a
+lease's `targetId`, and the registration check's, which qits-network-access compares. A name is null
+also when the target is gone or the names cannot be read, and `projectSlug` while qits-projects does
+not say it, so null never proves that there is no target, pin or project. Requests, events and
+the runner's frames carry the ids as before.
 
 **A target can be renamed** (qits-4999): `PATCH /system/api/targets/{id}` `{"name": "<new name>"}`,
 under the rules of the create (400 for a malformed or reserved name, 409 `TARGET_NAME_TAKEN`); absent

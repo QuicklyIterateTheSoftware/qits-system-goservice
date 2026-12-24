@@ -103,7 +103,7 @@ func TestLeaseAReleaseLeaseNamesARepositoryOfItsOwnProjectAndTheEstateCarriesIt(
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if v.Repository == nil || *v.Repository != "qits-ci-service" || *v.ProjectID != project || v.State != "QUEUED" ||
+	if v.Repository == nil || *v.Repository != "qits-ci-service" || *r.leaseRow(v.ID).ProjectID != project || v.State != "QUEUED" ||
 		memoryLimit(v) != "128m" {
 		t.Fatalf("created = %+v", v)
 	}
@@ -532,12 +532,12 @@ func TestLeaseAHoldThatNamesATargetPutsTheVolumeThereOrIsRefused(t *testing.T) {
 	leaseWant(t, err, 409, syserr.CapabilityUnsupported)
 
 	v, created, err := r.svc.HoldWorkVolume(r.ctx, leaseRelease, "rel-rr-1", &lab2, false, nil)
-	if err != nil || !created || v.TargetID != lab2 {
+	if err != nil || !created || allocDeref(v.TargetName) != "lab-2" {
 		t.Fatalf("hold on lab-2 = %+v %v, %v", v, created, err)
 	}
 	// anExistingVolumeIsAnsweredWhereItIs
 	again, created, err := r.svc.HoldWorkVolume(r.ctx, leaseRelease, "rel-rr-1", nil, false, nil)
-	if err != nil || created || again.TargetID != lab2 {
+	if err != nil || created || allocDeref(again.TargetName) != "lab-2" {
 		t.Fatalf("hold again = %+v %v, %v", again, created, err)
 	}
 	_, _, err = r.svc.HoldWorkVolume(r.ctx, leaseRelease, "rel-rr-1", &lab, false, nil)
@@ -579,7 +579,7 @@ func TestLeaseAVolumeIsHeldOnlyWhereReleaseMemoryIsOffered(t *testing.T) {
 // onePreparerStandsOnEachTargetThatOffersReleaseMemory / thePreparerIsItsOwners (ReleaseExecTest).
 func TestLeaseOnePreparerStandsOnEachTargetThatOffersReleaseMemory(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
-	lab := r.target("lab", 8000)
+	r.target("lab", 8000)
 	lab2 := r.target("lab-2", 8000)
 	r.target("plain", 0)
 
@@ -606,12 +606,10 @@ func TestLeaseOnePreparerStandsOnEachTargetThatOffersReleaseMemory(t *testing.T)
 		if l.Role == nil || l.Role.String() != apigen.LeaseRolePreparer.String() || *l.ReleaseMemory != 0 || !strings.HasPrefix(l.OwnerRef, targets.PreparerOwnerRefPrefix) {
 			t.Fatalf("preparer lease = %+v", l)
 		}
-		pins = append(pins, *l.PinTargetID)
+		pins = append(pins, allocDeref(l.PinTargetName))
 	}
 	slices.Sort(pins)
-	want := []string{lab, lab2}
-	slices.Sort(want)
-	if !slices.Equal(pins, want) {
+	if want := []string{"lab", "lab-2"}; !slices.Equal(pins, want) {
 		t.Fatalf("preparers pinned to %v, want %v", pins, want)
 	}
 
@@ -634,7 +632,7 @@ func TestLeaseOnePreparerStandsOnEachTargetThatOffersReleaseMemory(t *testing.T)
 	r.exec("update target set max_release_memory=null where id=$1", lab2)
 	r.svc.ReconcileReleasePreparers(r.ctx)
 	v3, _ := r.svc.GetReleasePreparer(r.ctx)
-	if len(v3.Leases) != 1 || *v3.Leases[0].PinTargetID != lab {
+	if len(v3.Leases) != 1 || allocDeref(v3.Leases[0].PinTargetName) != "lab" {
 		t.Fatalf("live preparers after lab-2 stopped offering = %+v, want lab's alone", v3.Leases)
 	}
 
@@ -642,7 +640,7 @@ func TestLeaseOnePreparerStandsOnEachTargetThatOffersReleaseMemory(t *testing.T)
 	r.exec("update lease set pin_target_id='00000000-0000-0000-0000-00000000dead' where id=$1", v3.Leases[0].ID)
 	r.svc.ReconcileReleasePreparers(r.ctx)
 	v5, _ := r.svc.GetReleasePreparer(r.ctx)
-	if len(v5.Leases) != 1 || v5.Leases[0].ID == v3.Leases[0].ID || *v5.Leases[0].PinTargetID != lab {
+	if len(v5.Leases) != 1 || v5.Leases[0].ID == v3.Leases[0].ID || allocDeref(v5.Leases[0].PinTargetName) != "lab" {
 		t.Fatalf("preparers after a target was deleted = %+v, want a new one for lab alone", v5.Leases)
 	}
 
@@ -674,8 +672,8 @@ func TestLeaseThePreparersLeasesNameTheirTarget(t *testing.T) {
 		t.Fatalf("preparer = %+v, %v", v, err)
 	}
 	l := v.Leases[0]
-	if l.PinTargetID == nil || *l.PinTargetID != lab {
-		t.Fatalf("preparer pinned to %v, want %s", l.PinTargetID, lab)
+	if pin := r.leaseRow(l.ID).PinTargetID; pin == nil || *pin != lab {
+		t.Fatalf("preparer pinned to %v, want %s", pin, lab)
 	}
 	if l.PinTargetName == nil || *l.PinTargetName != "lab" {
 		t.Fatalf("PinTargetName = %v, want lab", l.PinTargetName)
@@ -735,7 +733,7 @@ func TestLeaseAProjectWithoutASlugStopsNoLease(t *testing.T) {
 				return false
 			})
 			rows, err := r.svc.ListLeases(r.ctx, targets.LeaseFilter{})
-			if err != nil || len(rows) != 1 || rows[0].State != "GRANTED" || *rows[0].ProjectID != project || !reflect.DeepEqual(rows[0].ProjectSlug, c.slug) {
+			if err != nil || len(rows) != 1 || rows[0].State != "GRANTED" || *r.leaseRow(v.ID).ProjectID != project || !reflect.DeepEqual(rows[0].ProjectSlug, c.slug) {
 				t.Fatalf("listed = %+v, %v", rows, err)
 			}
 			evs := r.outbox.named("TargetLeaseChanged")

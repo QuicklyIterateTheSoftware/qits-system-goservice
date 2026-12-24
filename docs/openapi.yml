@@ -627,8 +627,8 @@ components:
       - STRING
     Lease:
       type: object
-      required: [id, slotType, ownerApp, ownerRef, projectId, projectSlug, workKey, pinTargetId,
-        pinTargetName, avoidTargetName, targetId, targetName, priority, state, spec, specHash,
+      required: [id, slotType, ownerApp, ownerRef, projectSlug, workKey, pinTargetName,
+        avoidTargetName, targetId, targetName, priority, state, spec, specHash,
         adopt, exitCode, detail, requestedAt, grantedAt, startedAt, endedAt, oomKills, oomScope,
         memoryPeakBytes, oomKilled, resolvers, resolversStale, generation, releaseMemory,
         releaseMemoryRequested, memoryLimitBytes, role, repository, imageBuild, digest, holder,
@@ -646,22 +646,16 @@ components:
           type: string
         ownerRef:
           type: string
-        projectId:
-          oneOf:
-          - $ref: "#/components/schemas/UUID"
-          - type: "null"
         projectSlug:
           type: [string, "null"]
-          description: "The project's slug; null while qits-projects does not say it"
+          description: "The project's slug. Null on a lease of no project, and also while qits-projects\
+            \ does not say it, so null never proves that there is no project"
         workKey:
           type: [string, "null"]
-        pinTargetId:
-          oneOf:
-          - $ref: "#/components/schemas/UUID"
-          - type: "null"
         pinTargetName:
           type: [string, "null"]
-          description: The pinned target's name
+          description: "The pinned target's name. Null on a lease that is not pinned, and also when that\
+            \ target is gone or the names cannot be read, so null never proves that there is no pin"
         avoidTargetName:
           type: [string, "null"]
           description: The avoided target's name
@@ -1959,10 +1953,8 @@ components:
           description: "One per target, by name"
     TargetCapacityEntry:
       type: object
-      required: [id, name, held, grantable, detail]
+      required: [name, held, grantable, detail]
       properties:
-        id:
-          $ref: "#/components/schemas/UUID"
         name:
           type: string
         held:
@@ -2513,11 +2505,9 @@ components:
             it
     TargetUsage:
       type: object
-      required: [id, name, online, connectionState, quarantined, cpu, memory, storage,
+      required: [name, online, connectionState, quarantined, cpu, memory, storage,
         releaseMemory, leases, sampledAt]
       properties:
-        id:
-          $ref: "#/components/schemas/UUID"
         name:
           type: string
         online:
@@ -2775,18 +2765,17 @@ components:
           description: When the newest release moved it here
     WorkVolume:
       type: object
-      required: [ownerApp, workKey, targetId, targetName, volumeName, purgeRequestedAt, lostAt,
+      required: [ownerApp, workKey, targetName, volumeName, purgeRequestedAt, lostAt,
         lostDetail]
       properties:
         ownerApp:
           type: string
         workKey:
           type: string
-        targetId:
-          $ref: "#/components/schemas/UUID"
         targetName:
           type: [string, "null"]
-          description: The name of the target it is on
+          description: "The name of the target it is on, which a volume always has: null only when that\
+            \ target is gone or the names cannot be read, never because it is on none"
         volumeName:
           type: string
         purgeRequestedAt:

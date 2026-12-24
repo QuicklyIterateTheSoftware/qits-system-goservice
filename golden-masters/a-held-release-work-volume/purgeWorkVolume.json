@@ -1,7 +1,6 @@
 {
   "ownerApp": "qits-release",
   "workKey": "rel-rr-1",
-  "targetId": "00000000-0000-4000-8000-000000000001",
   "targetName": "lab",
   "volumeName": "qits-system-runner-work-rel-rr-1-00000000",
   "purgeRequestedAt": "2026-01-01T00:00:00Z",

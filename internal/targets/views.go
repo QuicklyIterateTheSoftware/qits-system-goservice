@@ -202,9 +202,7 @@ func LeaseToView(l store.Lease) LeaseView {
 		Reserved:               trueOrNil(l.Reserved),
 		OwnerApp:               l.OwnerApp,
 		OwnerRef:               l.OwnerRef,
-		ProjectID:              l.ProjectID,
 		WorkKey:                l.WorkKey,
-		PinTargetID:            l.PinTargetID,
 		TargetID:               l.TargetID,
 		Priority:               l.Priority,
 		State:                  l.State,
@@ -282,7 +280,6 @@ func WorkVolumeToView(v store.WorkVolume) WorkVolumeView {
 	return WorkVolumeView{
 		OwnerApp:         v.OwnerApp,
 		WorkKey:          v.WorkKey,
-		TargetID:         v.TargetID,
 		VolumeName:       v.VolumeName,
 		PurgeRequestedAt: v.PurgeRequestedAt,
 		LostAt:           v.LostAt,

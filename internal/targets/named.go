@@ -6,7 +6,8 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
 
-// The answers name a target and a project by what a person sees, beside the id.
+// The answers name a target and a project by what a person sees. Only a lease's targetId and the
+// registration check's still stand beside the name (qits-4943).
 
 // targetNames are the names by id. An answer is right without them, so a failed read is no error.
 func (s *Service) targetNames(ctx context.Context) map[string]string {

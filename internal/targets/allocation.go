@@ -436,7 +436,6 @@ func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView
 			heldSum += g.Held
 			grantableSum += g.Grantable
 			entries = append(entries, TargetCapacityView{
-				ID:        g.TargetID,
 				Name:      g.Name,
 				Held:      int32(g.Held),
 				Grantable: int32(g.Grantable),
