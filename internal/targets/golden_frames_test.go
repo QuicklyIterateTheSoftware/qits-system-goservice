@@ -107,7 +107,6 @@ func TestTheAckIsTheGoldenFrame(t *testing.T) {
 				"probeImage: absent, golden null":          noImage,
 				"registryMirrors: {}, golden null":         "this service names an empty map while it knows no registry",
 				`slotImages.workspace: "", golden null`:    blank,
-				`slotImages.desk: "", golden null`:         blank,
 				`slotImages.release: "", golden absent`:    blank,
 				`nodeMirror: {"git":false}, golden absent`: "this service says the mirror is off, which an absent one means too",
 			},
@@ -144,7 +143,16 @@ func TestTheAckIsTheGoldenFrame(t *testing.T) {
 				slots = 4
 			}
 			s := r.connectWith(id, protocol.Hello{RunnerVersion: leasePin, CapabilityVersion: 1, Slots: int(slots), HeldLeases: c.held})
-			testkit.CheckFrame(t, goldenEncoded(t, s.last(protocol.TypeAck)), golden, c.differs)
+			ack := s.last(protocol.TypeAck)
+			// The runners before 2026.1224.115801 read slotImages.desk, so this service sends it until
+			// the DESK type is gone here too. The golden frames do not hold it any more (qits-4856).
+			images := ack["slotImages"].(map[string]any)
+			if desk, ok := images["desk"]; !ok || desk != images["workspace"] {
+				t.Errorf("slotImages.desk is %v, want the workspace's %v", desk, images["workspace"])
+			}
+			delete(images, "desk")
+			delete(golden["slotImages"].(map[string]any), "desk")
+			testkit.CheckFrame(t, goldenEncoded(t, ack), golden, c.differs)
 		})
 	}
 	for name := range cases {
@@ -331,6 +339,10 @@ func TestBothSidesKnowTheSameSlotTypesAndSpecValues(t *testing.T) {
 	slots := entries(func(l, _ map[string]any) []any { return []any{l["slotType"]} })
 	// An ADHOC lease runs on a person's machine: no estate ever names one (qits-4754).
 	slots = append(slots, string(targets.SlotAdhoc))
+	// The retired DESK type is still read from stored leases; the golden frames drop it (qits-4856).
+	if !slices.Contains(slots, string(targets.SlotDesk)) {
+		slots = append(slots, string(targets.SlotDesk))
+	}
 	slices.Sort(slots)
 	if got := testkit.StringConsts(t, ".", "Slot"); !slices.Equal(got, slots) {
 		t.Errorf("slot types here %v, of the golden frames and ADHOC %v", got, slots)
