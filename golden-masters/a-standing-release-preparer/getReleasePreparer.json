@@ -22,10 +22,10 @@
       "projectSlug": null,
       "workKey": null,
       "pinTargetId": "00000000-0000-4000-8000-000000000001",
-      "pinTargetName": null,
+      "pinTargetName": "lab",
       "avoidTargetName": null,
       "targetId": "00000000-0000-4000-8000-000000000001",
-      "targetName": null,
+      "targetName": "lab",
       "priority": 0,
       "state": "RUNNING",
       "spec": {
