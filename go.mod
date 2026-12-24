@@ -21,8 +21,8 @@ require (
 	qits.wohlben.eu/qits-idp-golden-masters v0.20261219.212634
 	qits.wohlben.eu/qits-integrations-golib v0.20261224.103006
 	qits.wohlben.eu/qits-onboarding-golden-masters v0.20261220.202033
-	qits.wohlben.eu/qits-projects-goservice-golden-masters v0.20261224.94202
-	qits.wohlben.eu/qits-system-golib v0.20261224.95914
+	qits.wohlben.eu/qits-projects-goservice-golden-masters v0.20261224.113325
+	qits.wohlben.eu/qits-system-golib v0.20261224.105556
 )
 
 require (
