@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 )
 
 const (
@@ -57,8 +59,6 @@ const (
 	RegisterPath    = "/system/api/targets/{id}/register"
 	ServiceName     = "qits-system-runner"
 	WorkLabelSuffix = "lease"
-
-	RolePreparer = "PREPARER"
 )
 
 // Envelope is a decoded raw frame with its type discriminator and original JSON map.
@@ -289,8 +289,8 @@ func DecodeNodeUsage(m map[string]any) NodeUsage {
 }
 
 type LoginState struct {
-	Claude    string
-	Kimi      string
+	Claude string
+	Kimi   string
 	// Agy is the Antigravity CLI's: UNKNOWN from a runner that predates it.
 	Agy       string
 	CheckedAt string
@@ -585,14 +585,6 @@ const (
 	DockerOpGCBuildCache = "GC_BUILD_CACHE"
 )
 
-// Host cleanup scopes (qits-4262): what a target's runner may clean on its node. OWN, the default,
-// removes only dangling images and build cache; NODE also removes unused unpinned images and
-// anonymous unused volumes. Every Estate carries the target's as hostCleanup.
-const (
-	HostCleanupOwn  = "OWN"
-	HostCleanupNode = "NODE"
-)
-
 // DockerRequest is one docker frame's arguments: the runner's Docker record less its requestId.
 type DockerRequest struct {
 	Op             string
@@ -673,8 +665,8 @@ func BuildEstate(leases []map[string]any, purges, warmImages, workVolumes []stri
 	if workVolumes == nil {
 		workVolumes = []string{}
 	}
-	if hostCleanup != HostCleanupNode {
-		hostCleanup = HostCleanupOwn
+	if hostCleanup != apigen.HostCleanupNode.String() {
+		hostCleanup = apigen.HostCleanupOwn.String()
 	}
 	return map[string]any{
 		"type":        TypeEstate,

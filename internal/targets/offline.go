@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
 
@@ -200,11 +201,11 @@ func (s *Service) endLostLease(ctx context.Context, id string, now time.Time, de
 	var before string
 	_ = s.withTx(ctx, func(q *store.Queries) error {
 		l, err := q.GetLeaseForUpdate(ctx, id)
-		if err != nil || l.State == string(LeaseEnded) {
+		if err != nil || l.State == apigen.ListLeasesStateEnded.String() {
 			return nil
 		}
 		before = l.State
-		l.State = string(LeaseEnded)
+		l.State = apigen.ListLeasesStateEnded.String()
 		l.EndedAt = &now
 		l.Detail = &detail
 		l.ReleaseMemoryRequested = nil

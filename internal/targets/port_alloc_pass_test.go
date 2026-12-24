@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
@@ -113,7 +114,7 @@ func TestAllocAGrowthIsGrantedWhenItFitsAndSaysWhyWhenItDoesNot(t *testing.T) {
 	}
 
 	// The capacity read counts a growth that fits the offer and leaves out one that never does.
-	c, err := f.svc.Capacity(f.ctx, targets.SlotRelease)
+	c, err := f.svc.Capacity(f.ctx, apigen.SlotTypeRelease.String())
 	if err != nil || c.SlotType.String() != "RELEASE" || len(c.Targets) != 2 {
 		t.Fatalf("capacity %+v %v", c, err)
 	}
@@ -181,7 +182,7 @@ func TestAllocALeaseWhoseVolumeIsPurgedOrLostWaitsAndSaysWhy(t *testing.T) {
 		t.Fatalf("lost %v", d)
 	}
 	// The capacity read leaves them out.
-	c, err := f.svc.Capacity(f.ctx, targets.SlotRelease)
+	c, err := f.svc.Capacity(f.ctx, apigen.SlotTypeRelease.String())
 	if err != nil || c.Queued != 2 || c.Grantable != 32000 {
 		t.Fatalf("capacity %+v %v", c, err)
 	}
@@ -260,7 +261,7 @@ func TestAllocTheCapacityReadOfASlotType(t *testing.T) {
 	f.allocExec(`update target set login_claude='PRESENT', max_workspace=2`)
 	f.allocLease(allocLeaseSpec{slot: "WORKSPACE", owner: "qits-workspaces", ownerRef: "running", state: "RUNNING", target: &f.lab, spec: `{"image":"x","limits":{"memory":"2g"}}`})
 	f.allocLease(allocLeaseSpec{slot: "WORKSPACE", owner: "qits-workspaces", ownerRef: "queued", state: "QUEUED", pin: &f.lab})
-	c, err := f.svc.Capacity(f.ctx, targets.SlotWorkspace)
+	c, err := f.svc.Capacity(f.ctx, apigen.SlotTypeWorkspace.String())
 	if err != nil {
 		t.Fatal(err)
 	}

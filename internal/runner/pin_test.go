@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 )
@@ -24,7 +25,7 @@ func TestPinForATargetWithoutItsOwnImageIsTheServicePin(t *testing.T) {
 	blank := "  "
 	for _, override := range []*string{nil, &blank} {
 		got := p.ForTarget(override)
-		want := Pin{Version: "2026.1222.33227", Image: "registry.qits.example.org/qits/qits-system-runner-go:2026.1222.33227", Source: PinSourceService}
+		want := Pin{Version: "2026.1222.33227", Image: "registry.qits.example.org/qits/qits-system-runner-go:2026.1222.33227", Source: apigen.TargetRunnerPinSourceService.String()}
 		if got != want {
 			t.Errorf("ForTarget(%v) = %+v, want %+v", override, got, want)
 		}
@@ -35,7 +36,7 @@ func TestPinForATargetWithItsOwnImageIsThatImage(t *testing.T) {
 	p := pinsFor(t)
 	own := "registry.qits.example.org/qits/qits-system-runner-go:2026.1223.1"
 	got := p.ForTarget(&own)
-	want := Pin{Version: "2026.1223.1", Image: own, Source: PinSourceTarget}
+	want := Pin{Version: "2026.1223.1", Image: own, Source: apigen.TargetRunnerPinSourceTarget.String()}
 	if got != want {
 		t.Fatalf("ForTarget = %+v, want %+v", got, want)
 	}
@@ -48,7 +49,7 @@ func TestPinOfAnImageThatNoLongerParsesFallsBackToTheServicePin(t *testing.T) {
 		// A target stored with the archived Java runner's image (qits-4294) takes the service pin.
 		"registry.qits.example.org/qits/qits-system-runner:2026.1223.1",
 	} {
-		if got := p.ForTarget(&stale); got.Source != PinSourceService || got.Version != "2026.1222.33227" {
+		if got := p.ForTarget(&stale); got.Source != apigen.TargetRunnerPinSourceService.String() || got.Version != "2026.1222.33227" {
 			t.Errorf("ForTarget(%s) = %+v, want the service pin", stale, got)
 		}
 	}
@@ -75,7 +76,7 @@ func TestParseImageTakesOnlyATagOfTheServicePinsRepository(t *testing.T) {
 	if tag, err := p.ParseImage(goRef); err != nil || tag != "2026.1224.1" {
 		t.Fatalf("ParseImage(go) = %q, %v", tag, err)
 	}
-	if got := p.ForTarget(&goRef); got != (Pin{Version: "2026.1224.1", Image: goRef, Source: PinSourceTarget}) {
+	if got := p.ForTarget(&goRef); got != (Pin{Version: "2026.1224.1", Image: goRef, Source: apigen.TargetRunnerPinSourceTarget.String()}) {
 		t.Fatalf("ForTarget(go) = %+v", got)
 	}
 	for _, bad := range []string{
@@ -164,7 +165,7 @@ func TestRegistryMarkServingTakesADrainingSessionBack(t *testing.T) {
 	if !r.MarkServing("c1") || !r.Connected("t1") {
 		t.Fatal("MarkServing did not take the session back")
 	}
-	if st, up, _ := r.ConnectionStateOf("t1"); st != ConnConnected || up != nil {
+	if st, up, _ := r.ConnectionStateOf("t1"); st != apigen.TargetConnectionStateConnected || up != nil {
 		t.Fatalf("state = %s %v", st, up)
 	}
 	if r.MarkServing("c1") || r.MarkServing("no-such") {

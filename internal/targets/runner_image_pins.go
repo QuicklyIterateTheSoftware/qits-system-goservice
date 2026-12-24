@@ -19,15 +19,6 @@ import (
 // (qits-5049). qits-maintenance reads the list too: it counts the versions as deployed ones of the
 // repository that publishes the image, for the pacts a provider is checked against.
 
-// Why a runner image tag is kept for a target.
-const (
-	// PinReasonPinned: it is the target's effective pin (its own runner image, else the service pin).
-	// So it is for the target's node mirror (its own mirror image, else the service pin).
-	PinReasonPinned = "PINNED"
-	// PinReasonRunning: it is the version the target's runner last reported.
-	PinReasonRunning = "RUNNING"
-)
-
 // The shapes of the API, as docs/openapi.yml has them.
 type (
 	RunnerImagePins      = apigen.RunnerImagePins
@@ -80,8 +71,8 @@ func BuildRunnerImagePins(pins, mirrorPins *runner.Pins, rows []store.Target, no
 		}
 		return e
 	}
-	keep := func(image, version, target, reason string) {
-		at(image, version).targets[RunnerImagePinTarget{Name: target, Reason: enum(apigen.ParseRunnerImagePinTargetReason, reason)}] = true
+	keep := func(image, version, target string, reason apigen.RunnerImagePinTargetReason) {
+		at(image, version).targets[RunnerImagePinTarget{Name: target, Reason: reason}] = true
 	}
 
 	for what, p := range map[string]*runner.Pins{"runner": pins, "node mirror": mirrorPins} {
@@ -100,7 +91,7 @@ func BuildRunnerImagePins(pins, mirrorPins *runner.Pins, rows []store.Target, no
 			if repo, tag, err := mirrorPins.Coordinates(mirror); err != nil {
 				log.Warn("a target's node mirror pin is not an image the registry gc can keep", "target", t.Name, "image", mirror, "error", err)
 			} else {
-				keep(repo, tag, t.Name, PinReasonPinned)
+				keep(repo, tag, t.Name, apigen.RunnerImagePinTargetReasonPinned)
 			}
 		}
 		pin := pins.ForTarget(t.RunnerImage)
@@ -111,7 +102,7 @@ func BuildRunnerImagePins(pins, mirrorPins *runner.Pins, rows []store.Target, no
 				log.Warn("a target's runner pin is not an image the registry gc can keep", "target", t.Name, "image", pin.Image, "error", err)
 			} else {
 				pinRepo = repo
-				keep(repo, tag, t.Name, PinReasonPinned)
+				keep(repo, tag, t.Name, apigen.RunnerImagePinTargetReasonPinned)
 			}
 		}
 		running := strings.TrimSpace(strOrEmpty(t.RunnerVersion))
@@ -119,11 +110,11 @@ func BuildRunnerImagePins(pins, mirrorPins *runner.Pins, rows []store.Target, no
 			continue
 		}
 		if pinRepo != "" && running == pin.Version {
-			keep(pinRepo, running, t.Name, PinReasonRunning)
+			keep(pinRepo, running, t.Name, apigen.RunnerImagePinTargetReasonRunning)
 			continue
 		}
 		for _, repo := range runner.KeptRepositories() {
-			keep(repo, running, t.Name, PinReasonRunning)
+			keep(repo, running, t.Name, apigen.RunnerImagePinTargetReasonRunning)
 		}
 	}
 

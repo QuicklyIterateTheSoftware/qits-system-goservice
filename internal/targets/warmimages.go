@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
 
@@ -17,7 +18,7 @@ import (
 func (s *Service) WarmSlotsOf(pkg string) []SlotType {
 	var slots []SlotType
 	for _, raw := range s.cfg.Targets.WarmImagePackages[pkg] {
-		if st, ok := ParseSlotType(raw); ok && st.OnTarget() {
+		if st, ok := ParseSlotType(raw); ok && OnTarget(st) {
 			slots = append(slots, st)
 		}
 	}
@@ -33,7 +34,7 @@ func warmsTarget(slotType string, total int, reservations map[SlotType]int, maxi
 		return false
 	}
 	return CanEverRun(total, reservations, maximums, st) ||
-		st == SlotWorkspace && CanEverRun(total, reservations, maximums, PoolDesk)
+		st == apigen.SlotTypeWorkspace.String() && CanEverRun(total, reservations, maximums, PoolDesk)
 }
 
 // SlotImageUnmapped answers the slot type whose live leases run pkg's image although no
@@ -43,11 +44,11 @@ func (s *Service) SlotImageUnmapped(ctx context.Context, pkg string) (SlotType, 
 	if len(s.WarmSlotsOf(pkg)) > 0 {
 		return "", false
 	}
-	img, err := s.q.NewestImageBySlotType(ctx, string(SlotWorkspace))
+	img, err := s.q.NewestImageBySlotType(ctx, apigen.SlotTypeWorkspace.String())
 	if err != nil || imageRepository(img, s.addresses.RegistryHost()) != pkg {
 		return "", false
 	}
-	return SlotWorkspace, true
+	return apigen.SlotTypeWorkspace.String(), true
 }
 
 // imageRepository strips the registry host and the tag or digest from an image reference.
@@ -98,7 +99,7 @@ func (s *Service) QueueWarmRelease(ctx context.Context, pkg, version string, cau
 	defer s.warmMu.Unlock()
 	kept := false
 	for _, st := range s.WarmSlotsOf(pkg) {
-		held, err := s.q.GetWarmImagePendingRelease(ctx, string(st))
+		held, err := s.q.GetWarmImagePendingRelease(ctx, st)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 		case err != nil:
@@ -107,7 +108,7 @@ func (s *Service) QueueWarmRelease(ctx context.Context, pkg, version string, cau
 			continue
 		}
 		if err := s.q.UpsertWarmImagePendingRelease(ctx, store.UpsertWarmImagePendingReleaseParams{
-			SlotType:    string(st),
+			SlotType:    st,
 			PackageName: pkg,
 			Version:     version,
 			QueuedAt:    time.Now().UTC(),
@@ -158,7 +159,7 @@ func (s *Service) FlushWarmReleases(ctx context.Context) (int, error) {
 func (s *Service) applyWarmImage(ctx context.Context, st SlotType, pkg, version string, causationID *string) (bool, error) {
 	s.warmMu.Lock()
 	defer s.warmMu.Unlock()
-	held, err := s.q.GetWarmImage(ctx, string(st))
+	held, err := s.q.GetWarmImage(ctx, st)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
@@ -167,7 +168,7 @@ func (s *Service) applyWarmImage(ctx context.Context, st SlotType, pkg, version 
 		return false, nil
 	}
 	if _, err := s.q.UpsertWarmImage(ctx, store.UpsertWarmImageParams{
-		SlotType:    string(st),
+		SlotType:    st,
 		PackageName: pkg,
 		Version:     version,
 		Image:       s.warmImageRef(pkg, version),

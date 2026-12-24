@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
@@ -343,7 +344,7 @@ func TestLeaseReplaceLeaseSpecRollsTheSpecAndKeepsItsRequires(t *testing.T) {
 	leaseWant(t, err, 409, syserr.LeaseEnding)
 
 	prep := r.lease("RELEASE", leaseRelease, "preparer-x", nil, nil, "QUEUED")
-	r.exec("update lease set role=$2 where id=$1", prep, protocol.RolePreparer)
+	r.exec("update lease set role=$2 where id=$1", prep, apigen.LeaseRolePreparer.String())
 	_, err = r.svc.ReplaceLeaseSpec(r.ctx, prep, leaseRelease, next)
 	leaseWant(t, err, 409, syserr.LeaseIsPreparer)
 }
@@ -598,7 +599,7 @@ func TestLeaseOnePreparerStandsOnEachTargetThatOffersReleaseMemory(t *testing.T)
 	}
 	pins := []string{}
 	for _, l := range v.Leases {
-		if l.Role == nil || l.Role.String() != protocol.RolePreparer || *l.ReleaseMemory != 0 || !strings.HasPrefix(l.OwnerRef, targets.PreparerOwnerRefPrefix) {
+		if l.Role == nil || l.Role.String() != apigen.LeaseRolePreparer.String() || *l.ReleaseMemory != 0 || !strings.HasPrefix(l.OwnerRef, targets.PreparerOwnerRefPrefix) {
 			t.Fatalf("preparer lease = %+v", l)
 		}
 		pins = append(pins, *l.PinTargetID)

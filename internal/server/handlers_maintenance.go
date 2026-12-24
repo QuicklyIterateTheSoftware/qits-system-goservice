@@ -28,9 +28,9 @@ func (s *Server) handleSetTargetMaintenance(ctx context.Context, call apigen.Set
 	}
 	id := call.ID()
 	if req.EndLeases != nil {
-		mode := targets.MaintenanceDrain
+		mode := apigen.TargetMaintenanceLeasesDrain.String()
 		if *req.EndLeases {
-			mode = targets.MaintenanceEnd
+			mode = apigen.TargetMaintenanceLeasesEnd.String()
 		}
 		if leases != nil && !strings.EqualFold(strings.TrimSpace(*leases), mode) {
 			return none, syserr.BadRequest("endLeases and leases say different things; give one of them")

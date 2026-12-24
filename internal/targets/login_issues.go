@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/peers"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
@@ -175,7 +176,7 @@ func cut(s string, limit int) string {
 func targetNeedsLogin(t store.Target) bool {
 	res := targetReservations(t)
 	maxm := targetMaximums(t)
-	for _, st := range []SlotType{SlotWorkspace, PoolDesk} {
+	for _, st := range []SlotType{apigen.SlotTypeWorkspace.String(), PoolDesk} {
 		if CanEverRun(int(t.SlotsTotal), res, maxm, st) {
 			return true
 		}

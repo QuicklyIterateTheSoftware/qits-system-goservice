@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 )
 
 // MaintenanceWindowsTest as a table (qits-3705): whether a target is in maintenance at a given
@@ -75,7 +76,7 @@ func TestMaintenanceAnAdHocWindowHoldsFromItsStartUntilItsEnd(t *testing.T) {
 		t.Error("not yet")
 	}
 	during := mwStatus(t, window, nil, "2026-12-17T10:00:00Z")
-	if !during.Active || during.Kind != MaintenanceAdHoc || during.Reason != "kernel upgrade" ||
+	if !during.Active || during.Kind != apigen.TargetMaintenanceKindAdHoc || during.Reason != "kernel upgrade" ||
 		during.StartedBy != "alice" || during.Leases != "DRAIN" || during.ScheduleID != "" {
 		t.Errorf("during = %+v", during)
 	}
@@ -108,7 +109,7 @@ func TestMaintenanceAScheduleIsReadInItsOwnZone(t *testing.T) {
 	newYork := mwSchedule(t, AllWeekdays(), "02:00", "04:00", mwZone(t, "America/New_York"), "")
 	both := []*RecurringWindow{tokyo, newYork}
 	inTokyo := mwStatus(t, nil, both, "2026-12-16T18:00:00Z")
-	if !inTokyo.Active || inTokyo.Kind != MaintenanceScheduled || inTokyo.ScheduleID != tokyo.ID || inTokyo.Reason != "backups" {
+	if !inTokyo.Active || inTokyo.Kind != apigen.TargetMaintenanceKindScheduled || inTokyo.ScheduleID != tokyo.ID || inTokyo.Reason != "backups" {
 		t.Errorf("inTokyo = %+v", inTokyo)
 	}
 	mwEqualTime(t, "startedAt", inTokyo.StartedAt, mwAt(t, "2026-12-16T17:00:00Z"))
@@ -191,12 +192,12 @@ func TestMaintenanceWindowsThatFollowOneAnotherReadAsOneMaintenance(t *testing.T
 	until := mwAt(t, "2026-12-18T04:00:00Z")
 	after := &AdHocWindow{StartsAt: mwAt(t, "2026-12-18T01:00:00Z"), Until: &until, Reason: "patch", Leases: "DRAIN", SetBy: "bob"}
 	atMidnight := mwStatus(t, after, nightly, "2026-12-18T00:00:00Z")
-	if atMidnight.Kind != MaintenanceScheduled {
+	if atMidnight.Kind != apigen.TargetMaintenanceKindScheduled {
 		t.Error("the ad hoc one has not started yet")
 	}
 	mwEqualTime(t, "chained into the ad hoc one", atMidnight.Until, until)
 	both := mwStatus(t, after, nightly, "2026-12-18T01:30:00Z")
-	if both.Kind != MaintenanceAdHoc || both.Reason != "patch" {
+	if both.Kind != apigen.TargetMaintenanceKindAdHoc || both.Reason != "patch" {
 		t.Errorf("the ad hoc one first: %+v", both)
 	}
 	mwEqualTime(t, "the earliest start", both.StartedAt, mwAt(t, "2026-12-17T22:00:00Z"))
@@ -224,11 +225,11 @@ func TestMaintenanceARefusalSaysUntilWhen(t *testing.T) {
 		status MaintenanceStatus
 		want   string
 	}{
-		{MaintenanceStatus{Active: true, Kind: MaintenanceAdHoc, StartedAt: &now, Until: &today, StartedBy: "a", Leases: "DRAIN"},
+		{MaintenanceStatus{Active: true, Kind: apigen.TargetMaintenanceKindAdHoc, StartedAt: &now, Until: &today, StartedBy: "a", Leases: "DRAIN"},
 			"target ws-proof is in maintenance until 18:00Z"},
-		{MaintenanceStatus{Active: true, Kind: MaintenanceScheduled, Reason: "kernel upgrade", StartedAt: &now, Until: &tomorrow, StartedBy: "a", Leases: "DRAIN"},
+		{MaintenanceStatus{Active: true, Kind: apigen.TargetMaintenanceKindScheduled, Reason: "kernel upgrade", StartedAt: &now, Until: &tomorrow, StartedBy: "a", Leases: "DRAIN"},
 			"target ws-proof is in maintenance until 2026-12-18 06:00Z (kernel upgrade)"},
-		{MaintenanceStatus{Active: true, Kind: MaintenanceAdHoc, StartedAt: &now, StartedBy: "a", Leases: "END"},
+		{MaintenanceStatus{Active: true, Kind: apigen.TargetMaintenanceKindAdHoc, StartedAt: &now, StartedBy: "a", Leases: "END"},
 			"target ws-proof is in maintenance until cleared"},
 		{MaintenanceStatus{}, ""},
 	}

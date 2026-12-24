@@ -15,6 +15,7 @@ import (
 
 	"qits.wohlben.eu/qits-integrations-golib/db"
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/runner"
@@ -329,7 +330,7 @@ func TestOfflineTargetGivesUpItsReleaseWork(t *testing.T) {
 		t.Fatalf("hold on lab = %+v, %v", held, err)
 	}
 	wk := "rel-rr-1"
-	preparerRole := protocol.RolePreparer
+	preparerRole := apigen.LeaseRolePreparer.String()
 	step := f.lease("RELEASE", admitRelease, "rel-rr-1-step", &wk, &f.lab, nil, "RUNNING")
 	queued := f.lease("RELEASE", admitRelease, "rel-rr-1-big", &wk, nil, nil, "QUEUED")
 	preparer := f.lease("RELEASE", "qits-preparer", "preparer", nil, &f.lab, &preparerRole, "RUNNING")

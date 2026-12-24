@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/runner"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
@@ -258,7 +259,7 @@ func (s *Service) InstallScriptFor(ctx context.Context, subject string) (string,
 		case err == nil:
 			// The target's full image: it may be a tag of the Go runner's repository, not the
 			// service pin's.
-			if pin := s.RunnerPin(t); pin.Source == runner.PinSourceTarget {
+			if pin := s.RunnerPin(t); pin.Source == apigen.TargetRunnerPinSourceTarget.String() {
 				return s.install.ScriptForImage(pin.Image)
 			}
 		case !errors.Is(err, pgx.ErrNoRows):

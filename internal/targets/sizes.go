@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
@@ -23,14 +24,8 @@ import (
 // The CI type is removed (qits-4010): qits-ci is retired.
 // The AGENT type is removed (qits-4213): qits-agents is retired.
 // The DESK type is removed (qits-4856): the desk runs in a reserved WORKSPACE lease.
-type SlotType string
-
-const (
-	SlotWorkspace  SlotType = "WORKSPACE"
-	SlotRelease    SlotType = "RELEASE"
-	SlotImageBuild SlotType = "IMAGE_BUILD"
-	SlotAdhoc      SlotType = "ADHOC"
-)
+// It is a text and not apigen.SlotType, because PoolDesk is one too.
+type SlotType = string
 
 // PoolDesk is what a reserved WORKSPACE lease counts as when leases are placed (SlotTypeCounted): the
 // slots a target keeps apart for the projects' own agents, its reservations.desk, maximums.desk and
@@ -41,40 +36,40 @@ const PoolDesk SlotType = "desk"
 // AllSlotTypes are what a target counts, in reservation priority order: the types it runs, and the
 // desk pool. ADHOC is not one.
 var AllSlotTypes = []SlotType{
-	SlotWorkspace,
+	apigen.SlotTypeWorkspace.String(),
 	PoolDesk,
-	SlotRelease,
-	SlotImageBuild,
+	apigen.SlotTypeRelease.String(),
+	apigen.SlotTypeImageBuild.String(),
 }
 
 func ParseSlotType(s string) (SlotType, bool) {
-	switch SlotType(strings.ToUpper(strings.TrimSpace(s))) {
-	case SlotWorkspace:
-		return SlotWorkspace, true
-	case SlotRelease:
-		return SlotRelease, true
-	case SlotImageBuild:
-		return SlotImageBuild, true
-	case SlotAdhoc:
-		return SlotAdhoc, true
+	switch strings.ToUpper(strings.TrimSpace(s)) {
+	case apigen.SlotTypeWorkspace.String():
+		return apigen.SlotTypeWorkspace.String(), true
+	case apigen.SlotTypeRelease.String():
+		return apigen.SlotTypeRelease.String(), true
+	case apigen.SlotTypeImageBuild.String():
+		return apigen.SlotTypeImageBuild.String(), true
+	case apigen.SlotTypeAdhoc.String():
+		return apigen.SlotTypeAdhoc.String(), true
 	default:
 		return "", false
 	}
 }
 
-func (s SlotType) UsesReleaseMemory() bool {
-	return s == SlotRelease || s == SlotImageBuild
+func UsesReleaseMemory(s SlotType) bool {
+	return s == apigen.SlotTypeRelease.String() || s == apigen.SlotTypeImageBuild.String()
 }
 
 // CountsSlots says whether a lease of this type takes one of a target's slots. Release work takes
 // release memory instead, and an ADHOC lease takes nothing of a target.
-func (s SlotType) CountsSlots() bool {
-	return s == SlotWorkspace || s == PoolDesk
+func CountsSlots(s SlotType) bool {
+	return s == apigen.SlotTypeWorkspace.String() || s == PoolDesk
 }
 
 // CountedAs is the slot type a lease of type s counts as when leases are placed: its own, and
 // PoolDesk for a reserved one.
-func (s SlotType) CountedAs(reserved bool) SlotType {
+func CountedAs(s SlotType, reserved bool) SlotType {
 	if reserved {
 		return PoolDesk
 	}
@@ -85,8 +80,8 @@ func (s SlotType) CountedAs(reserved bool) SlotType {
 func ParsePool(s string) (SlotType, bool) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "workspace":
-		return SlotWorkspace, true
-	case string(PoolDesk):
+		return apigen.SlotTypeWorkspace.String(), true
+	case PoolDesk:
 		return PoolDesk, true
 	}
 	return "", false
@@ -94,55 +89,43 @@ func ParsePool(s string) (SlotType, bool) {
 
 // parseCounted reads the slot type the aggregate queries over leases count a lease as.
 func parseCounted(s string) (SlotType, bool) {
-	if s == string(PoolDesk) {
+	if s == PoolDesk {
 		return PoolDesk, true
 	}
 	return ParseSlotType(s)
 }
 
 // OnTarget says whether a target runs leases of this type.
-func (s SlotType) OnTarget() bool { return s != SlotAdhoc }
+func OnTarget(s SlotType) bool { return s != apigen.SlotTypeAdhoc.String() }
 
-func (s SlotType) NeedsSignIn() bool {
-	return s == SlotWorkspace || s == PoolDesk
+func NeedsSignIn(s SlotType) bool {
+	return s == apigen.SlotTypeWorkspace.String() || s == PoolDesk
 }
 
-// LeaseState matches LeaseState.java.
-type LeaseState string
-
-const (
-	LeaseQueued  LeaseState = "QUEUED"
-	LeaseGranted LeaseState = "GRANTED"
-	LeaseRunning LeaseState = "RUNNING"
-	LeaseExited  LeaseState = "EXITED"
-	LeaseFailed  LeaseState = "FAILED"
-	LeaseEnding  LeaseState = "ENDING"
-	LeaseEnded   LeaseState = "ENDED"
-)
-
-func ParseLeaseState(s string) (LeaseState, bool) {
-	switch LeaseState(strings.ToUpper(strings.TrimSpace(s))) {
-	case LeaseQueued:
-		return LeaseQueued, true
-	case LeaseGranted:
-		return LeaseGranted, true
-	case LeaseRunning:
-		return LeaseRunning, true
-	case LeaseExited:
-		return LeaseExited, true
-	case LeaseFailed:
-		return LeaseFailed, true
-	case LeaseEnding:
-		return LeaseEnding, true
-	case LeaseEnded:
-		return LeaseEnded, true
+func ParseLeaseState(s string) (string, bool) {
+	switch strings.ToUpper(strings.TrimSpace(s)) {
+	case apigen.ListLeasesStateQueued.String():
+		return apigen.ListLeasesStateQueued.String(), true
+	case apigen.ListLeasesStateGranted.String():
+		return apigen.ListLeasesStateGranted.String(), true
+	case apigen.ListLeasesStateRunning.String():
+		return apigen.ListLeasesStateRunning.String(), true
+	case apigen.ListLeasesStateExited.String():
+		return apigen.ListLeasesStateExited.String(), true
+	case apigen.ListLeasesStateFailed.String():
+		return apigen.ListLeasesStateFailed.String(), true
+	case apigen.ListLeasesStateEnding.String():
+		return apigen.ListLeasesStateEnding.String(), true
+	case apigen.ListLeasesStateEnded.String():
+		return apigen.ListLeasesStateEnded.String(), true
 	default:
 		return "", false
 	}
 }
 
-func (s LeaseState) Occupying() bool {
-	return s == LeaseGranted || s == LeaseRunning || s == LeaseEnding
+// Occupying says whether a lease in this state holds its place on a target.
+func Occupying(s string) bool {
+	return s == apigen.ListLeasesStateGranted.String() || s == apigen.ListLeasesStateRunning.String() || s == apigen.ListLeasesStateEnding.String()
 }
 
 // --- DockerSizes (binary units, matching DockerSizes.java) ---
@@ -274,7 +257,7 @@ func ValidateSpec(spec map[string]any, slotType SlotType, allowedImagePrefixes [
 		}
 		if val, has := env["QITS_RELEASE_IMAGE_BUILDER"]; has && val != nil {
 			s, _ := val.(string)
-			if slotType != SlotRelease || s != "rootless-buildkit" {
+			if slotType != apigen.SlotTypeRelease.String() || s != "rootless-buildkit" {
 				return nil, nil, "", syserr.BadRequest("QITS_RELEASE_IMAGE_BUILDER is only allowed with value rootless-buildkit on a RELEASE lease")
 			}
 		}

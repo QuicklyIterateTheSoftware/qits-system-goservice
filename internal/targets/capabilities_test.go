@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
@@ -28,12 +29,12 @@ func TestPlaceSkipsTargetsLackingARequiredCapability(t *testing.T) {
 		releaseTarget("b", "workstation", map[string]bool{"kvm": true}),
 		releaseTarget("c", "qits-laptop", nil),
 	}
-	got := targets.Allocate(fleet, []targets.AllocRequest{{LeaseID: "l1", Type: targets.SlotRelease, Requires: []string{"kvm"}}}, nil)
+	got := targets.Allocate(fleet, []targets.AllocRequest{{LeaseID: "l1", Type: apigen.SlotTypeRelease.String(), Requires: []string{"kvm"}}}, nil)
 	if len(got) != 1 || got[0].TargetID != "b" {
 		t.Fatalf("decision = %+v, want workstation, the one with kvm", got)
 	}
 	// It does not take an incapable target even when it is asked to avoid the capable one.
-	got = targets.Allocate(fleet, []targets.AllocRequest{{LeaseID: "l1", Type: targets.SlotRelease, Requires: []string{"kvm"}, Avoiding: "b"}}, nil)
+	got = targets.Allocate(fleet, []targets.AllocRequest{{LeaseID: "l1", Type: apigen.SlotTypeRelease.String(), Requires: []string{"kvm"}, Avoiding: "b"}}, nil)
 	if len(got) != 1 || got[0].TargetID != "b" {
 		t.Fatalf("decision avoiding workstation = %+v, want workstation still", got)
 	}
@@ -47,19 +48,19 @@ func TestLeaseWaitsForACapableTarget(t *testing.T) {
 		releaseTarget("b", "workstation", nil),
 		disconnected,
 	}
-	got := targets.Allocate(fleet, []targets.AllocRequest{{LeaseID: "l1", Type: targets.SlotRelease, Requires: []string{"kvm"}}}, nil)
+	got := targets.Allocate(fleet, []targets.AllocRequest{{LeaseID: "l1", Type: apigen.SlotTypeRelease.String(), Requires: []string{"kvm"}}}, nil)
 	want := "waits for a target with kvm (connected: workstation=no, ws-proof=no)"
 	if len(got) != 1 || got[0].Granted() || got[0].Detail != want {
 		t.Fatalf("decision = %+v, want it to wait with %q", got, want)
 	}
 
-	pinned := targets.Allocate(fleet, []targets.AllocRequest{{LeaseID: "l1", Type: targets.SlotRelease, Requires: []string{"kvm"}, PinnedTo: "a"}}, nil)
+	pinned := targets.Allocate(fleet, []targets.AllocRequest{{LeaseID: "l1", Type: apigen.SlotTypeRelease.String(), Requires: []string{"kvm"}, PinnedTo: "a"}}, nil)
 	if want := "waits for a target with kvm (pinned to: ws-proof=no)"; pinned[0].Granted() || pinned[0].Detail != want {
 		t.Fatalf("pinned decision = %+v, want it to wait with %q", pinned, want)
 	}
 
 	// Without a requirement nothing changes.
-	plain := targets.Allocate(fleet, []targets.AllocRequest{{LeaseID: "l1", Type: targets.SlotRelease}}, nil)
+	plain := targets.Allocate(fleet, []targets.AllocRequest{{LeaseID: "l1", Type: apigen.SlotTypeRelease.String()}}, nil)
 	if !plain[0].Granted() {
 		t.Fatalf("a lease without requires waits: %+v", plain)
 	}
@@ -159,7 +160,7 @@ func TestLeaseRequiringKvmWaitsThenIsPlacedOnceACapableTargetConnects(t *testing
 	}
 	l, _ = a.svc.GetLease(a.ctx, v.ID)
 	want := "waits for a target with kvm (connected: qits-laptop=no, workstation=no, ws-proof=no)"
-	if l.State != string(targets.LeaseQueued) || l.Detail == nil || *l.Detail != want {
+	if l.State != apigen.ListLeasesStateQueued.String() || l.Detail == nil || *l.Detail != want {
 		t.Fatalf("lease = %s %v, want QUEUED with %q", l.State, l.Detail, want)
 	}
 
@@ -168,7 +169,7 @@ func TestLeaseRequiringKvmWaitsThenIsPlacedOnceACapableTargetConnects(t *testing
 		t.Fatalf("pass: %v", err)
 	}
 	l, _ = a.svc.GetLease(a.ctx, v.ID)
-	if l.State != string(targets.LeaseGranted) || l.TargetID == nil || *l.TargetID != a.station {
+	if l.State != apigen.ListLeasesStateGranted.String() || l.TargetID == nil || *l.TargetID != a.station {
 		t.Fatalf("lease = %s on %v, want GRANTED on workstation %s", l.State, l.TargetID, a.station)
 	}
 }
@@ -188,7 +189,7 @@ func TestLeaseWhoseVolumeSitsOnAnIncapableTargetWaits(t *testing.T) {
 	}
 	l, _ := a.svc.GetLease(a.ctx, v.ID)
 	want := "waits for a target with kvm (pinned to: ws-proof=no)"
-	if l.State != string(targets.LeaseQueued) || l.Detail == nil || *l.Detail != want {
+	if l.State != apigen.ListLeasesStateQueued.String() || l.Detail == nil || *l.Detail != want {
 		t.Fatalf("lease = %s %v, want QUEUED with %q", l.State, l.Detail, want)
 	}
 }

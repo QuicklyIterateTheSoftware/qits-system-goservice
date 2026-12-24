@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
@@ -301,7 +302,7 @@ func TestLeasePatchTargetRefusesWhatItCannotSet(t *testing.T) {
 		{"reservations above the total", targets.PatchTargetInput{Reservations: &targets.ReservationsInput{Workspace: leasePtr(3), Desk: leasePtr(3)}}, 409, syserr.ReservationsExceedTotal},
 		{"a maximum below its reservation", targets.PatchTargetInput{
 			Reservations: &targets.ReservationsInput{Workspace: leasePtr(2)},
-			Maximums:     map[targets.SlotType]*int{targets.SlotWorkspace: leasePtr(1)}, HasMaximums: true,
+			Maximums:     map[targets.SlotType]*int{apigen.SlotTypeWorkspace.String(): leasePtr(1)}, HasMaximums: true,
 		}, 409, syserr.MaximumBelowReservation},
 	}
 	for _, c := range cases {
@@ -423,7 +424,7 @@ func TestLeasePatchTargetSetsItsSettingsAndTellsItsRunner(t *testing.T) {
 	s.clear()
 	v, err := r.svc.PatchTarget(r.ctx, id, targets.PatchTargetInput{
 		Reservations: &targets.ReservationsInput{Workspace: leasePtr(1), Desk: leasePtr(1)},
-		Maximums:     map[targets.SlotType]*int{targets.SlotWorkspace: leasePtr(3), targets.PoolDesk: leasePtr(2)}, HasMaximums: true,
+		Maximums:     map[targets.SlotType]*int{apigen.SlotTypeWorkspace.String(): leasePtr(3), targets.PoolDesk: leasePtr(2)}, HasMaximums: true,
 		NodeMemoryReserveBytes: leasePtr(int64(1 << 30)), HasNodeMemoryReserve: true,
 		Slots: leasePtr(6), HasSlots: true,
 		HostCleanup: leasePtr(" node "),
@@ -431,21 +432,21 @@ func TestLeasePatchTargetSetsItsSettingsAndTellsItsRunner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("patch: %v", err)
 	}
-	if v.HostCleanup.String() != protocol.HostCleanupNode || v.SlotsTotal != 6 || v.Memory.NodeMemoryReserveBytes != 1<<30 {
+	if v.HostCleanup.String() != apigen.HostCleanupNode.String() || v.SlotsTotal != 6 || v.Memory.NodeMemoryReserveBytes != 1<<30 {
 		t.Fatalf("patched = %+v", v)
 	}
 	row := r.targetRow(id)
 	if row.ReservedWorkspace != 1 || row.ReservedDesk != 1 || row.MaxWorkspace == nil || *row.MaxWorkspace != 3 || row.MaxDesk == nil || *row.MaxDesk != 2 {
 		t.Fatalf("stored = %+v", row)
 	}
-	if s.last(protocol.TypeAck) == nil || s.last(protocol.TypeEstate)["hostCleanup"] != protocol.HostCleanupNode {
+	if s.last(protocol.TypeAck) == nil || s.last(protocol.TypeEstate)["hostCleanup"] != apigen.HostCleanupNode.String() {
 		t.Fatalf("the runner was not told: acks %d, estate %v", len(s.typed(protocol.TypeAck)), s.last(protocol.TypeEstate))
 	}
 
 	// Clearing the description and the maximums.
 	v, err = r.svc.PatchTarget(r.ctx, id, targets.PatchTargetInput{
 		Description: leasePtr("  "), HasDescription: true,
-		Maximums: map[targets.SlotType]*int{targets.SlotWorkspace: nil, targets.PoolDesk: nil}, HasMaximums: true,
+		Maximums: map[targets.SlotType]*int{apigen.SlotTypeWorkspace.String(): nil, targets.PoolDesk: nil}, HasMaximums: true,
 	})
 	if err != nil || v.Description != nil {
 		t.Fatalf("clear = %+v, %v", v.Description, err)

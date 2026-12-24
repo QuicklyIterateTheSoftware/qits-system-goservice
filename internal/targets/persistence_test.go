@@ -395,5 +395,5 @@ func TestLoginIssueSightingPersistsAcrossRestart(t *testing.T) {
 	}
 }
 
-func ptrInt32(v int32) *int32  { return &v }
+func ptrInt32(v int32) *int32 { return &v }
 func ptrStr(v string) *string { return &v }

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
@@ -30,14 +31,14 @@ var reProjectID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 // takesProject reports whether a lease of type st names a project: the type whose containers run
 // agents, and so have session files.
-func takesProject(st SlotType) bool { return st == SlotWorkspace }
+func takesProject(st SlotType) bool { return st == apigen.SlotTypeWorkspace.String() }
 
 // validateSpecProject refuses (400) a WORKSPACE spec without a project (PROJECT_REQUIRED), a
 // spec.project on a lease that has no session files, and one that is no project id. An ADHOC
 // lease's spec has its own closed list of keys (adhocSpec). It reads only specs that come in: a
 // stored lease without a project is never held to it.
 func validateSpecProject(spec map[string]any, st SlotType) error {
-	if !st.OnTarget() {
+	if !OnTarget(st) {
 		return nil
 	}
 	v := spec[SpecProject]
@@ -76,7 +77,7 @@ func ProjectOf(specBytes []byte) string {
 
 // needsProjectSessions reports whether l may run only on a runner that reports projectSessions.
 func needsProjectSessions(l store.Lease) bool {
-	return takesProject(SlotType(l.SlotType)) && ProjectOf(l.Spec) != ""
+	return takesProject(l.SlotType) && ProjectOf(l.Spec) != ""
 }
 
 // SupportsProjectSessions checks whether target capabilities report projectSessions=true.

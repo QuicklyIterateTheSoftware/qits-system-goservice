@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 )
 
 // roundTrip encodes a frame and decodes it back the way the socket reads it, so every builder is
@@ -393,7 +395,7 @@ func TestBuildExec(t *testing.T) {
 func TestBuildEstateSurvivesTheWire(t *testing.T) {
 	running := map[string]any{"leaseId": "l1", "desired": "RUNNING", "spec": map[string]any{"env": map[string]any{"QITS_RELEASE_STEP": "script"}}, "specHash": "hash-1"}
 	ended := map[string]any{"leaseId": "l2", "desired": "ENDED", "spec": nil, "specHash": nil, "workVolume": "rel-a-rr-1"}
-	env := roundTrip(t, BuildEstate([]map[string]any{running, ended}, []string{"p"}, []string{"w"}, []string{"v"}, HostCleanupNode))
+	env := roundTrip(t, BuildEstate([]map[string]any{running, ended}, []string{"p"}, []string{"w"}, []string{"v"}, apigen.HostCleanupNode.String()))
 	if env.Type != TypeEstate {
 		t.Fatalf("type = %s", env.Type)
 	}

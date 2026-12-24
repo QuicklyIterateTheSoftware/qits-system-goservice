@@ -210,7 +210,7 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 
 			target := byID[dec.TargetID]
 			_ = runs.recordPeak(ctx, q, l, s.requestOf(l, target.ID).PoolHold())
-			l.State = string(LeaseGranted)
+			l.State = apigen.ListLeasesStateGranted.String()
 			tid := target.ID
 			l.TargetID = &tid
 			l.GrantedAt = &now
@@ -258,7 +258,7 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 }
 
 func (s *Service) heldForIsolationInTx(ctx context.Context, q *store.Queries, l store.Lease, targetRows []store.Target, byID map[string]store.Target, volByKey map[string]store.WorkVolume) (bool, *store.Lease) {
-	if l.SlotType != string(SlotRelease) || MountPolicyOf(l.Spec) == "" {
+	if l.SlotType != apigen.SlotTypeRelease.String() || MountPolicyOf(l.Spec) == "" {
 		return false, nil
 	}
 	targetID := ""
@@ -385,7 +385,7 @@ func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView
 			})
 		}
 		out = CapacityView{
-			SlotType:  enum(apigen.ParseSlotType, string(slotType)),
+			SlotType:  enum(apigen.ParseSlotType, slotType),
 			Held:      int32(heldSum),
 			Queued:    int32(queuedCount),
 			Grantable: int32(grantableSum),
@@ -414,18 +414,18 @@ func (s *Service) estateFor(ctx context.Context, targetID string, projectSession
 	}
 	entries := make([]map[string]any, 0, len(leaseRows))
 	for _, l := range leaseRows {
-		if l.State == string(LeaseQueued) {
+		if l.State == apigen.ListLeasesStateQueued.String() {
 			continue
 		}
-		if l.State == string(LeaseGranted) && !projectSessions && needsProjectSessions(l) {
+		if l.State == apigen.ListLeasesStateGranted.String() && !projectSessions && needsProjectSessions(l) {
 			s.log.Warn("a granted lease with a project is kept from a runner without projectSessions", "leaseId", l.ID, "targetId", targetID)
 			continue
 		}
 		desired := "ENDED"
-		if l.State == string(LeaseGranted) || l.State == string(LeaseRunning) || l.State == string(LeaseExited) {
+		if l.State == apigen.ListLeasesStateGranted.String() || l.State == apigen.ListLeasesStateRunning.String() || l.State == apigen.ListLeasesStateExited.String() {
 			desired = "RUNNING"
 		}
-		if desired == "ENDED" && requireReadable(SlotType(l.SlotType), l.Spec, l.ImageBuild) != nil {
+		if desired == "ENDED" && requireReadable(l.SlotType, l.Spec, l.ImageBuild) != nil {
 			// qits-4809: stored before the doors refused it. A runner that refuses the whole estate
 			// for it reads the lease's end, which needs neither, and works again.
 			l.Spec, l.ImageBuild = nil, nil
@@ -505,7 +505,7 @@ func (s *Service) estateFor(ctx context.Context, targetID string, projectSession
 	}
 
 	var warmImages []string
-	hostCleanup := protocol.HostCleanupOwn
+	hostCleanup := apigen.HostCleanupOwn.String()
 	if t, err := s.q.GetTarget(ctx, targetID); err == nil {
 		hostCleanup = HostCleanupOf(t)
 		if wis, werr := s.q.ListWarmImages(ctx); werr == nil {
@@ -543,9 +543,9 @@ func (s *Service) slotsInTx(ctx context.Context, q *store.Queries, targetRows []
 		}
 		tid := *l.TargetID
 		st, _ := ParseSlotType(l.SlotType)
-		if st.UsesReleaseMemory() {
+		if UsesReleaseMemory(st) {
 			releaseUsed[tid] += s.poolHoldOf(l)
-			if st == SlotImageBuild && l.ReleaseMemory != nil && *l.ReleaseMemory > 0 {
+			if st == apigen.SlotTypeImageBuild.String() && l.ReleaseMemory != nil && *l.ReleaseMemory > 0 {
 				imageBuilding[tid] += int(*l.ReleaseMemory)
 			}
 		} else {
@@ -781,7 +781,7 @@ func (r *releaseRuns) recordPeak(ctx context.Context, q *store.Queries, l store.
 
 func runOf(l store.Lease) string {
 	st, _ := ParseSlotType(l.SlotType)
-	if !st.UsesReleaseMemory() || isPreparer(l) || l.WorkKey == nil || !strings.HasPrefix(*l.WorkKey, ReleaseWorkKeyPrefix) {
+	if !UsesReleaseMemory(st) || isPreparer(l) || l.WorkKey == nil || !strings.HasPrefix(*l.WorkKey, ReleaseWorkKeyPrefix) {
 		return ""
 	}
 	return l.OwnerApp + "/" + *l.WorkKey
@@ -814,7 +814,7 @@ func (s *Service) priorRunStartedAtInTx(ctx context.Context, q *store.Queries, o
 }
 
 func isPreparer(l store.Lease) bool {
-	return l.Role != nil && *l.Role == protocol.RolePreparer
+	return l.Role != nil && *l.Role == apigen.LeaseRolePreparer.String()
 }
 
 func volumeKeyOf(l store.Lease) string {
@@ -822,7 +822,7 @@ func volumeKeyOf(l store.Lease) string {
 		return ""
 	}
 	// qits-3952: an IMAGE_BUILD lease that names a repository builds from git, not a volume.
-	if l.SlotType == string(SlotImageBuild) && l.Repository != nil && *l.Repository != "" {
+	if l.SlotType == apigen.SlotTypeImageBuild.String() && l.Repository != nil && *l.Repository != "" {
 		return ""
 	}
 	return *l.WorkKey
@@ -846,7 +846,7 @@ func (s *Service) runsInTx(ctx context.Context, q *store.Queries, allVols []stor
 
 	for _, l := range liveLeases {
 		st, _ := ParseSlotType(l.SlotType)
-		if !st.UsesReleaseMemory() {
+		if !UsesReleaseMemory(st) {
 			continue
 		}
 		run := runOf(l)
@@ -857,14 +857,14 @@ func (s *Service) runsInTx(ctx context.Context, q *store.Queries, allVols []stor
 			priorities[run] = int(l.Priority)
 		}
 		ls, _ := ParseLeaseState(l.State)
-		if l.TargetID != nil && ls.Occupying() {
+		if l.TargetID != nil && Occupying(ls) {
 			if vol, ok := vols[run]; ok {
 				running[run] = true
 				if *l.TargetID == vol.TargetID {
 					held[run] += s.poolHoldOf(l)
 				}
 			}
-			if st == SlotImageBuild || l.ReleaseMemoryRequested != nil {
+			if st == apigen.SlotTypeImageBuild.String() || l.ReleaseMemoryRequested != nil {
 				proceeding[run] = true
 			}
 		}
@@ -914,7 +914,7 @@ func (s *Service) poolHoldAt(memoryMB int) int {
 }
 
 func (s *Service) memoryOf(l store.Lease) string {
-	if l.SlotType != string(SlotRelease) || l.ReleaseMemory == nil {
+	if l.SlotType != apigen.SlotTypeRelease.String() || l.ReleaseMemory == nil {
 		return ""
 	}
 	if *l.ReleaseMemory > 0 {
@@ -944,7 +944,7 @@ func (s *Service) limitBytesOf(l store.Lease) int64 {
 // grantHoldOf is the release memory l's grant holds of its target's pool.
 func (s *Service) grantHoldOf(l store.Lease) int {
 	st, _ := ParseSlotType(l.SlotType)
-	if !st.UsesReleaseMemory() {
+	if !UsesReleaseMemory(st) {
 		return 0
 	}
 	return PoolHold(int32OrZero(l.ReleaseMemory), s.limitBytesOf(l))
@@ -958,7 +958,7 @@ func (s *Service) grantHoldOf(l store.Lease) int {
 func (s *Service) poolHoldOf(l store.Lease) int {
 	hold := s.grantHoldOf(l)
 	st, _ := ParseSlotType(l.SlotType)
-	if !st.UsesReleaseMemory() || l.MemoryLimitBytes == nil {
+	if !UsesReleaseMemory(st) || l.MemoryLimitBytes == nil {
 		return hold
 	}
 	return maxInt(hold, PoolHold(0, *l.MemoryLimitBytes))
@@ -997,7 +997,7 @@ func (s *Service) growthOf(l store.Lease, wanted int, now time.Time) AllocReques
 	kept := s.poolHoldOf(l) - granted
 	return AllocRequest{
 		LeaseID:      l.ID,
-		Type:         SlotRelease,
+		Type:         apigen.SlotTypeRelease.String(),
 		Priority:     int(l.Priority),
 		RequestedAt:  at,
 		PinnedTo:     strOrEmpty(l.TargetID),
@@ -1036,7 +1036,7 @@ func (s *Service) provisionedVolumesInTx(ctx context.Context, q *store.Queries) 
 	if err != nil {
 		return nil, err
 	}
-	liveLeases, err := q.ListLeasesFiltered(ctx, store.ListLeasesFilteredParams{SlotType: ptrStr(string(SlotRelease))})
+	liveLeases, err := q.ListLeasesFiltered(ctx, store.ListLeasesFilteredParams{SlotType: ptrStr(apigen.SlotTypeRelease.String())})
 	if err != nil {
 		return nil, err
 	}
@@ -1044,7 +1044,7 @@ func (s *Service) provisionedVolumesInTx(ctx context.Context, q *store.Queries) 
 	for _, l := range liveLeases {
 		if l.WorkKey != nil && strings.HasPrefix(*l.WorkKey, ReleaseWorkKeyPrefix) {
 			ls, _ := ParseLeaseState(l.State)
-			if ls == LeaseQueued || ls.Occupying() {
+			if ls == apigen.ListLeasesStateQueued.String() || Occupying(ls) {
 				liveKeys[l.OwnerApp+"/"+*l.WorkKey] = true
 			}
 		}
@@ -1192,7 +1192,7 @@ func (s *Service) releaseMemoryView(ctx context.Context, t store.Target) *Target
 	used := 0
 	for _, l := range occ {
 		st, _ := ParseSlotType(l.SlotType)
-		if st.UsesReleaseMemory() {
+		if UsesReleaseMemory(st) {
 			used += s.poolHoldOf(l)
 		}
 	}
@@ -1218,7 +1218,7 @@ func (s *Service) queuedReleases(ctx context.Context) int {
 	rows, _ := s.q.ListQueuedLeases(ctx)
 	n := 0
 	for _, l := range rows {
-		if l.SlotType == string(SlotRelease) {
+		if l.SlotType == apigen.SlotTypeRelease.String() {
 			n++
 		}
 	}
@@ -1333,5 +1333,5 @@ func leaseToUpdateParams(l store.Lease) store.UpdateLeaseParams {
 // aggregate queries over leases count the same way.
 func SlotTypeCounted(l store.Lease) SlotType {
 	st, _ := ParseSlotType(l.SlotType)
-	return st.CountedAs(l.Reserved)
+	return CountedAs(st, l.Reserved)
 }

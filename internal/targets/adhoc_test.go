@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
@@ -124,16 +125,16 @@ func TestAdhocLeaseIsNoTargets(t *testing.T) {
 	if u.UnplacedQueued != 0 || u.Targets[0].Leases.Running != 0 || u.Targets[0].Leases.Queued != 0 {
 		t.Errorf("usage counts them: unplaced %d, leases %+v", u.UnplacedQueued, u.Targets[0].Leases)
 	}
-	for _, st := range []targets.SlotType{targets.SlotWorkspace, targets.SlotAdhoc} {
+	for _, st := range []targets.SlotType{apigen.SlotTypeWorkspace.String(), apigen.SlotTypeAdhoc.String()} {
 		c, err := r.svc.Capacity(r.ctx, st)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.Held != 0 || c.Queued != 0 || (st == targets.SlotAdhoc) != (c.Grantable == 0) {
+		if c.Held != 0 || c.Queued != 0 || (st == apigen.SlotTypeAdhoc.String()) != (c.Grantable == 0) {
 			t.Errorf("%s capacity = %+v", st, c)
 		}
 	}
-	if got := r.svc.WarmSlotsOf("qits/workspace"); len(got) != 1 || got[0] != targets.SlotWorkspace {
+	if got := r.svc.WarmSlotsOf("qits/workspace"); len(got) != 1 || got[0] != apigen.SlotTypeWorkspace.String() {
 		t.Errorf("warm slots = %v, want WORKSPACE alone", got)
 	}
 	// A WORKSPACE lease of the same work still gets a slot.
@@ -146,19 +147,19 @@ func TestAdhocLeaseIsNoTargets(t *testing.T) {
 
 func TestAdhocSlotTypeCountsNothing(t *testing.T) {
 	st, ok := targets.ParseSlotType(" adhoc ")
-	if !ok || st != targets.SlotAdhoc || st.CountsSlots() || st.UsesReleaseMemory() || st.NeedsSignIn() || st.OnTarget() {
+	if !ok || st != apigen.SlotTypeAdhoc.String() || targets.CountsSlots(st) || targets.UsesReleaseMemory(st) || targets.NeedsSignIn(st) || targets.OnTarget(st) {
 		t.Fatalf("ADHOC = %v %v", st, ok)
 	}
 	for _, s := range targets.AllSlotTypes {
-		if !s.OnTarget() || s.CountsSlots() == s.UsesReleaseMemory() {
-			t.Errorf("%s takes a slot %t and release memory %t", s, s.CountsSlots(), s.UsesReleaseMemory())
+		if !targets.OnTarget(s) || targets.CountsSlots(s) == targets.UsesReleaseMemory(s) {
+			t.Errorf("%s takes a slot %t and release memory %t", s, targets.CountsSlots(s), targets.UsesReleaseMemory(s))
 		}
 	}
-	used := map[targets.SlotType]int{targets.SlotAdhoc: 9, targets.SlotWorkspace: 1}
+	used := map[targets.SlotType]int{apigen.SlotTypeAdhoc.String(): 9, apigen.SlotTypeWorkspace.String(): 1}
 	if n := (targets.TargetSlots{Total: 4, Used: used}).UsedTotal(); n != 1 {
 		t.Errorf("used = %d, want 1", n)
 	}
-	if targets.CanEverRun(4, nil, nil, targets.SlotAdhoc) {
+	if targets.CanEverRun(4, nil, nil, apigen.SlotTypeAdhoc.String()) {
 		t.Error("a target can run an ADHOC lease")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
@@ -65,7 +66,7 @@ func TestAllocMaintenanceAnAdHocWindowIsSetAnnouncedAndCleared(t *testing.T) {
 	if err != nil {
 		t.Fatalf("set: %v", err)
 	}
-	if !v.Maintenance.Active || v.Maintenance.Kind.String() != "AD_HOC" || *v.Maintenance.Reason != "kernel update" || v.Maintenance.Leases.String() != targets.MaintenanceDrain {
+	if !v.Maintenance.Active || v.Maintenance.Kind.String() != "AD_HOC" || *v.Maintenance.Reason != "kernel update" || v.Maintenance.Leases.String() != apigen.TargetMaintenanceLeasesDrain.String() {
 		t.Fatalf("maintenance %+v", v.Maintenance)
 	}
 	if v.MaintenanceWindow == nil || !v.MaintenanceWindow.Active || *v.MaintenanceWindow.SetBy != allocOps.Actor {
@@ -85,7 +86,7 @@ func TestAllocMaintenanceAnAdHocWindowIsSetAnnouncedAndCleared(t *testing.T) {
 		t.Fatalf("moved %v", moved)
 	}
 	// A lease waits, and says why.
-	c, err := f.svc.Capacity(f.ctx, targets.SlotRelease)
+	c, err := f.svc.Capacity(f.ctx, apigen.SlotTypeRelease.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +131,7 @@ func TestAllocMaintenanceAWindowThatStartsLaterIsAnnouncedWhenItStartsAndCleared
 	if err != nil {
 		t.Fatalf("set: %v", err)
 	}
-	if v.Maintenance.Active || v.MaintenanceWindow == nil || v.MaintenanceWindow.Active || v.MaintenanceWindow.Leases.String() != targets.MaintenanceEnd {
+	if v.Maintenance.Active || v.MaintenanceWindow == nil || v.MaintenanceWindow.Active || v.MaintenanceWindow.Leases.String() != apigen.TargetMaintenanceLeasesEnd.String() {
 		t.Fatalf("a later window is set, not active: %+v %+v", v.Maintenance, v.MaintenanceWindow)
 	}
 	running := f.lease("WORKSPACE", "qits-workspaces", "qits", nil, &f.lab, nil, "RUNNING")

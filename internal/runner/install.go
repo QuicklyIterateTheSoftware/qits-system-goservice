@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
@@ -229,15 +230,6 @@ func (p *Pins) Validate() error {
 	return nil
 }
 
-// Where a target's effective runner pin comes from (qits-4294).
-const (
-	// PinSourceService is the service pin: SYSTEM_RUNNER in Dockerfile.pins, or
-	// QITS_SYSTEM_TARGETS_RUNNER_IMAGE for its name and QITS_SYSTEM_TARGETS_RUNNER_PIN for its version.
-	PinSourceService = "SERVICE"
-	// PinSourceTarget is the target's own runner image (target.runner_image).
-	PinSourceTarget = "TARGET"
-)
-
 // Pin is the runner version and image one target's runner is held to (qits-4294): the target's own
 // runner image when it has one, else the service pin. Every per-target read of the pin goes through
 // Pins.ForTarget: the Hello's Upgrade and drain decision, the Ack, the install script and the
@@ -267,10 +259,10 @@ func (p Pin) UpgradeFrom(runnerVersion string) string {
 func (p *Pins) ForTarget(override *string) Pin {
 	if override != nil && strings.TrimSpace(*override) != "" {
 		if ver, err := p.ParseImage(*override); err == nil {
-			return Pin{Version: ver, Image: strings.TrimSpace(*override), Source: PinSourceTarget}
+			return Pin{Version: ver, Image: strings.TrimSpace(*override), Source: apigen.TargetRunnerPinSourceTarget.String()}
 		}
 	}
-	return Pin{Version: p.version, Image: p.Image(), Source: PinSourceService}
+	return Pin{Version: p.version, Image: p.Image(), Source: apigen.TargetRunnerPinSourceService.String()}
 }
 
 // GoImageRepository is the Go runner's image repository, qits/qits-system-runner-go, and the only

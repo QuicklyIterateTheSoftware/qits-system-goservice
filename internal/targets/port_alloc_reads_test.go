@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
@@ -162,7 +163,7 @@ func TestAllocWhatTheAllocationAnswersWhenTheDatabaseFailsIt(t *testing.T) {
 		call func() error
 	}
 	pass := read{"Pass", func() error { _, err := f.svc.Pass(f.ctx); return err }}
-	capacity := read{"Capacity", func() error { _, err := f.svc.Capacity(f.ctx, targets.SlotRelease); return err }}
+	capacity := read{"Capacity", func() error { _, err := f.svc.Capacity(f.ctx, apigen.SlotTypeRelease.String()); return err }}
 	estate := read{"EstateOf", func() error { _, err := f.svc.EstateOf(f.ctx, f.lab); return err }}
 	takesIts := read{"TakesItsRequest", func() error { _, err := f.svc.AllocTakesItsRequest(f.ctx, admitRelease, wk); return err }}
 	takesAnother := read{"TakesAnotherRequest", func() error { _, err := f.svc.AllocTakesAnotherRequest(f.ctx, f.lab); return err }}

@@ -49,13 +49,13 @@ type (
 )
 
 func slotCountsOf(m map[SlotType]int) SlotCounts {
-	ws, dk := int32(m[SlotWorkspace]), int32(m[PoolDesk])
+	ws, dk := int32(m[apigen.SlotTypeWorkspace.String()]), int32(m[PoolDesk])
 	return SlotCounts{Workspace: &ws, Desk: &dk}
 }
 
 func slotCountsNullable(m map[SlotType]*int) SlotCounts {
 	return SlotCounts{
-		Workspace: int32Ptr(m[SlotWorkspace]),
+		Workspace: int32Ptr(m[apigen.SlotTypeWorkspace.String()]),
 		Desk:      int32Ptr(m[PoolDesk]),
 	}
 }
@@ -64,7 +64,7 @@ func slotCountsNullable(m map[SlotType]*int) SlotCounts {
 func MaintenanceToView(status MaintenanceStatus) TargetMaintenanceView {
 	return TargetMaintenanceView{
 		Active:     status.Active,
-		Kind:       enumPtr(apigen.ParseTargetMaintenanceKind, strOrNil(status.Kind)),
+		Kind:       enumOrNil(status.Kind),
 		Reason:     strOrNil(status.Reason),
 		StartedAt:  utcPtr(status.StartedAt),
 		Until:      utcPtr(status.Until),
@@ -126,6 +126,14 @@ func enumPtr[E any](parse func(string) (E, error), text *string) *E {
 		return nil
 	}
 	e := enum(parse, *text)
+	return &e
+}
+
+// enumOrNil is e, nil for no value.
+func enumOrNil[E interface{ IsZero() bool }](e E) *E {
+	if e.IsZero() {
+		return nil
+	}
 	return &e
 }
 
@@ -342,8 +350,8 @@ func capabilityText(caps []byte, key string) *string {
 
 func targetReservations(t store.Target) map[SlotType]int {
 	return map[SlotType]int{
-		SlotWorkspace: int(t.ReservedWorkspace),
-		PoolDesk:      int(t.ReservedDesk),
+		apigen.SlotTypeWorkspace.String(): int(t.ReservedWorkspace),
+		PoolDesk:                          int(t.ReservedDesk),
 	}
 }
 
@@ -351,7 +359,7 @@ func targetMaximums(t store.Target) map[SlotType]*int {
 	m := map[SlotType]*int{}
 	if t.MaxWorkspace != nil {
 		v := int(*t.MaxWorkspace)
-		m[SlotWorkspace] = &v
+		m[apigen.SlotTypeWorkspace.String()] = &v
 	}
 	if t.MaxDesk != nil {
 		v := int(*t.MaxDesk)
@@ -413,7 +421,7 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 	if sess := s.registry.AnyGreeted(t.ID); sess != nil {
 		ts := sess.ConnectedAt
 		connectedSince = &ts
-		if connState == runner.ConnUpgrading {
+		if connState == apigen.TargetConnectionStateUpgrading {
 			if sess.RunnerVersion != "" {
 				v := sess.RunnerVersion
 				upFrom = &v
@@ -432,7 +440,7 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 	}
 
 	var claudeCmd, kimiCmd, agyCmd *string
-	if t.LoginCheckedAt != nil && connState != runner.ConnDisconnected && s.registry.LoginSeen(t.ID) {
+	if t.LoginCheckedAt != nil && connState != apigen.TargetConnectionStateDisconnected && s.registry.LoginSeen(t.ID) {
 		vol := strOrEmpty(t.CredentialVolume)
 		if img := s.probeImage(); img != "" {
 			c := runner.LoginCommand(vol, img, "claude")
@@ -484,9 +492,9 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 		LoginCommand:      claudeCmd,
 		KimiLoginCommand:  kimiCmd,
 		AgyLoginCommand:   agyCmd,
-		Connected:         connState == runner.ConnConnected,
+		Connected:         connState == apigen.TargetConnectionStateConnected,
 		ConnectedSince:    connectedSince,
-		ConnectionState:   enum(apigen.ParseTargetConnectionState, string(connState)),
+		ConnectionState:   connState,
 		UpgradingFrom:     upFrom,
 		UpgradingTo:       upTo,
 		UpgradingSince:    upSince,

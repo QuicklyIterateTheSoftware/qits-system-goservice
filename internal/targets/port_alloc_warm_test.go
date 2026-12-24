@@ -3,6 +3,7 @@ package targets_test
 import (
 	"testing"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
 
@@ -35,13 +36,13 @@ func TestAllocAReleasedImageNoWarmSlotNamesIsFoundOnTheLeasesThatRunIt(t *testin
 	}
 	f.allocLease(allocLeaseSpec{slot: "WORKSPACE", owner: "qits-workspaces", ownerRef: "d", state: "QUEUED",
 		spec: `{"image":"registry.qits.wohlben.eu/qits/project-agent:2026.1220.154118"}`})
-	if st, ok := f.svc.SlotImageUnmapped(f.ctx, "qits/project-agent"); !ok || st != targets.SlotWorkspace {
+	if st, ok := f.svc.SlotImageUnmapped(f.ctx, "qits/project-agent"); !ok || st != apigen.SlotTypeWorkspace.String() {
 		t.Fatalf("the workspaces run it: %s %v", st, ok)
 	}
 	// A digest, and no registry host, still name the repository.
 	f.allocLease(allocLeaseSpec{slot: "WORKSPACE", owner: "qits-workspaces", ownerRef: "w", state: "QUEUED",
 		spec: `{"image":"qits/other@sha256:0123"}`})
-	if st, ok := f.svc.SlotImageUnmapped(f.ctx, "qits/other"); !ok || st != targets.SlotWorkspace {
+	if st, ok := f.svc.SlotImageUnmapped(f.ctx, "qits/other"); !ok || st != apigen.SlotTypeWorkspace.String() {
 		t.Fatalf("the workspaces run it: %s %v", st, ok)
 	}
 	if _, ok := f.svc.SlotImageUnmapped(f.ctx, "qits/nothing"); ok {

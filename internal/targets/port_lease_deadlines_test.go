@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 )
@@ -242,7 +243,7 @@ func TestLeaseATargetGonePastTheAbsentDeadlineHasItsReleaseWorkSettled(t *testin
 	ws := r.lease("WORKSPACE", "qits-workspaces", "ws-1", nil, &lab, "RUNNING")
 	exited := r.lease("RELEASE", leaseRelease, "rel-rr-1-done", &wk, &lab, "EXITED")
 	preparer := r.lease("RELEASE", leaseRelease, "preparer-lab", nil, &lab, "RUNNING")
-	r.exec("update lease set role=$2 where id=$1", preparer, protocol.RolePreparer)
+	r.exec("update lease set role=$2 where id=$1", preparer, apigen.LeaseRolePreparer.String())
 	ending := r.lease("WORKSPACE", "qits-workspaces", "ws-2", nil, &lab, "ENDING")
 	r.drop(lab)
 	since := *r.reg.AbsentSince(r.ctx, lab)

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 )
 
@@ -20,7 +21,7 @@ func TestMirrorPinIsTheTargetsOwnImageElseTheServicePin(t *testing.T) {
 	const registry = "registry.qits.example.org"
 	for _, service := range []string{JavaMirrorRepository, GoMirrorRepository} {
 		p := mirrorPinsFor(service, "2026.1224.1", registry)
-		want := Pin{Version: "2026.1224.1", Image: registry + "/" + service + ":2026.1224.1", Source: PinSourceService}
+		want := Pin{Version: "2026.1224.1", Image: registry + "/" + service + ":2026.1224.1", Source: apigen.TargetRunnerPinSourceService.String()}
 		blank, stale := " ", "registry.other.org/"+GoMirrorRepository+":1"
 		for _, none := range []*string{nil, &blank, &stale} {
 			if got := p.ForTarget(none); got != want {
@@ -29,7 +30,7 @@ func TestMirrorPinIsTheTargetsOwnImageElseTheServicePin(t *testing.T) {
 		}
 		for _, own := range []string{JavaMirrorRepository, GoMirrorRepository} {
 			ref := registry + "/" + own + ":2026.1225.2"
-			if got := p.ForTarget(&ref); got != (Pin{Version: "2026.1225.2", Image: ref, Source: PinSourceTarget}) {
+			if got := p.ForTarget(&ref); got != (Pin{Version: "2026.1225.2", Image: ref, Source: apigen.TargetRunnerPinSourceTarget.String()}) {
 				t.Errorf("ForTarget(%s) = %+v", ref, got)
 			}
 		}

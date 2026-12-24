@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/peers"
-	"qits.wohlben.eu/qits-system-goservice/internal/runner"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
 
@@ -84,7 +84,7 @@ func TestAllocANilOrUnwiredEventsPublishNothing(t *testing.T) {
 	nilEvents.SetOutbox(&allocOutbox{})
 	nilEvents.LeaseChanged(ctx, store.Lease{}, nil)
 	nilEvents.LoginChanged(ctx, store.Target{})
-	nilEvents.ConnectionChanged(ctx, "t", "n", true, runner.ConnConnected, nil, nil)
+	nilEvents.ConnectionChanged(ctx, "t", "n", true, apigen.TargetConnectionStateConnected, nil, nil)
 	nilEvents.TargetDeleted(ctx, "t", "n")
 	nilEvents.OomKilled(ctx, store.Target{}, 1, nil, nil)
 	nilEvents.ExecChanged(ctx, store.Lease{}, store.LeaseExec{})
@@ -125,8 +125,8 @@ func TestAllocEveryEventCarriesWhatItsJavaRecordCarried(t *testing.T) {
 		t.Fatalf("an unchecked login %v", logins[1])
 	}
 
-	e.ConnectionChanged(ctx, "t1", "lab", false, runner.ConnUpgrading, allocStrp("2026.2"), allocStrp("2026.1"))
-	if c := o.named("TargetConnectionChanged"); len(c) != 1 || c[0]["connectionState"] != string(runner.ConnUpgrading) || c[0]["upgradingTo"] != "2026.2" || c[0]["connected"] != false {
+	e.ConnectionChanged(ctx, "t1", "lab", false, apigen.TargetConnectionStateUpgrading, allocStrp("2026.2"), allocStrp("2026.1"))
+	if c := o.named("TargetConnectionChanged"); len(c) != 1 || c[0]["connectionState"] != apigen.TargetConnectionStateUpgrading.String() || c[0]["upgradingTo"] != "2026.2" || c[0]["connected"] != false {
 		t.Fatalf("connection %v", c)
 	}
 
@@ -166,7 +166,7 @@ func TestAllocEveryEventCarriesWhatItsJavaRecordCarried(t *testing.T) {
 	}
 
 	until := checked.Add(time.Hour)
-	e.MaintenanceStarted(ctx, "t1", "lab", MaintenanceStatus{Active: true, Kind: "AD_HOC", Reason: "kernel", StartedAt: &checked, Until: &until, StartedBy: "ops", Leases: MaintenanceDrain})
+	e.MaintenanceStarted(ctx, "t1", "lab", MaintenanceStatus{Active: true, Kind: apigen.TargetMaintenanceKindAdHoc, Reason: "kernel", StartedAt: &checked, Until: &until, StartedBy: "ops", Leases: apigen.TargetMaintenanceLeasesDrain.String()})
 	ms := o.named("TargetMaintenanceStarted")
 	if len(ms) != 1 || ms[0]["kind"] != "AD_HOC" || ms[0]["reason"] != "kernel" || ms[0]["until"] != "2026-12-17T09:00:00Z" || ms[0]["scheduleId"] != nil {
 		t.Fatalf("maintenance started %v", ms)
@@ -253,7 +253,7 @@ func TestAllocAFailedPublishOfEveryOtherEventIsLoggedNotRaised(t *testing.T) {
 	log, buf := allocLogged()
 	e := NewEvents(&allocOutbox{fail: errors.New("bus down")}, nil, log)
 	e.LoginChanged(ctx, store.Target{ID: "t"})
-	e.ConnectionChanged(ctx, "t", "n", true, runner.ConnConnected, nil, nil)
+	e.ConnectionChanged(ctx, "t", "n", true, apigen.TargetConnectionStateConnected, nil, nil)
 	e.TargetDeleted(ctx, "t", "n")
 	e.OomKilled(ctx, store.Target{ID: "t"}, 1, nil, []string{"l"})
 	e.ExecChanged(ctx, store.Lease{}, store.LeaseExec{ID: "x"})

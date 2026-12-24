@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 )
 
 // Pure slot allocator ported directly from SlotAllocator.java.
@@ -210,7 +212,7 @@ type TargetSlots struct {
 func (t TargetSlots) UsedTotal() int {
 	sum := 0
 	for k, v := range t.Used {
-		if k.CountsSlots() {
+		if CountsSlots(k) {
 			sum += v
 		}
 	}
@@ -250,7 +252,7 @@ func (t TargetSlots) PlusSlot(slotType SlotType, chargeBytes int64) TargetSlots 
 }
 
 func (t TargetSlots) PlusRequest(req AllocRequest) TargetSlots {
-	if !req.Type.UsesReleaseMemory() {
+	if !UsesReleaseMemory(req.Type) {
 		return t.PlusSlot(req.Type, req.ChargeBytes)
 	}
 	nextUsed := make(map[SlotType]int, len(t.Used)+1)
@@ -260,7 +262,7 @@ func (t TargetSlots) PlusRequest(req AllocRequest) TargetSlots {
 	nextUsed[req.Type]++
 	t.Used = nextUsed
 	bld := 0
-	if req.Type == SlotImageBuild {
+	if req.Type == apigen.SlotTypeImageBuild.String() {
 		bld = req.ReleaseUnits
 	}
 	t.Release = t.Release.Plus(req.Adds(), bld)
@@ -299,7 +301,7 @@ func (r AllocRequest) OrderedAt() time.Time {
 }
 
 func (r AllocRequest) PoolHold() int {
-	if !r.Type.UsesReleaseMemory() {
+	if !UsesReleaseMemory(r.Type) {
 		return 0
 	}
 	return PoolHold(r.ReleaseUnits, r.ChargeBytes)
@@ -419,7 +421,7 @@ func place(state map[string]TargetSlots, order []string, queue []AllocRequest, r
 }
 
 func viewFor(state map[string]TargetSlots, req AllocRequest, keeps map[string]map[string]int, starts map[string]map[string]RunKeep) map[string]TargetSlots {
-	if !req.Type.UsesReleaseMemory() || req.Run == "" || len(keeps) == 0 {
+	if !UsesReleaseMemory(req.Type) || req.Run == "" || len(keeps) == 0 {
 		return state
 	}
 	var view map[string]TargetSlots
@@ -482,7 +484,7 @@ func waitsOn(view map[string]TargetSlots, order []string, req AllocRequest) stri
 		}
 		return ""
 	}
-	if req.Run == "" || !req.Type.UsesReleaseMemory() {
+	if req.Run == "" || !UsesReleaseMemory(req.Type) {
 		return ""
 	}
 	var best *TargetSlots
@@ -503,7 +505,7 @@ func waitsOn(view map[string]TargetSlots, order []string, req AllocRequest) stri
 }
 
 func waitsForPool(t TargetSlots, req AllocRequest) bool {
-	if !req.Type.UsesReleaseMemory() || !t.Available() {
+	if !UsesReleaseMemory(req.Type) || !t.Available() {
 		return false
 	}
 	hold := req.PoolHold()
@@ -516,7 +518,7 @@ func Grantable(targets []TargetSlots, queue []AllocRequest, slotType SlotType, f
 	keeps := map[string]map[string]int{}
 	place(state, order, queue, runs, keeps)
 
-	if slotType.UsesReleaseMemory() {
+	if UsesReleaseMemory(slotType) {
 		for tid, on := range keeps {
 			kept := 0
 			for _, mb := range on {
@@ -537,7 +539,7 @@ func Grantable(targets []TargetSlots, queue []AllocRequest, slotType SlotType, f
 			free := 0
 			if stopped == "" {
 				free = t.Release.Open()
-				if slotType == SlotImageBuild && t.Release.BuilderKnown() && t.Release.Building > 0 {
+				if slotType == apigen.SlotTypeImageBuild.String() && t.Release.BuilderKnown() && t.Release.Building > 0 {
 					if bf := t.Release.BuilderFree(); bf < free {
 						free = bf
 					}
@@ -654,7 +656,7 @@ func decide(view map[string]TargetSlots, order []string, req AllocRequest) Alloc
 
 func choose(candidates []TargetSlots, req AllocRequest) AllocDecision {
 	var d AllocDecision
-	if req.Type.UsesReleaseMemory() {
+	if UsesReleaseMemory(req.Type) {
 		d = chooseRelease(candidates, req)
 	} else {
 		d = chooseSlot(candidates, req)
@@ -671,7 +673,7 @@ func choose(candidates []TargetSlots, req AllocRequest) AllocDecision {
 func alsoInMaintenance(d AllocDecision, candidates []TargetSlots, req AllocRequest) AllocDecision {
 	var held []string
 	for _, t := range candidates {
-		if t.InMaintenance() && (!req.Type.UsesReleaseMemory() || t.Release.Offered()) {
+		if t.InMaintenance() && (!UsesReleaseMemory(req.Type) || t.Release.Offered()) {
 			held = append(held, t.Maintenance)
 		}
 	}
@@ -694,7 +696,7 @@ func chooseSlot(candidates []TargetSlots, req AllocRequest) AllocDecision {
 			memoryShort = true
 			continue
 		}
-		if req.Type.NeedsSignIn() && !t.SignedIn {
+		if NeedsSignIn(req.Type) && !t.SignedIn {
 			if signedOut == nil || betterTarget(t, *signedOut) {
 				cp := t
 				signedOut = &cp
@@ -739,7 +741,7 @@ func chooseRelease(candidates []TargetSlots, req AllocRequest) AllocDecision {
 			poolShort = true
 			continue
 		}
-		if req.Type == SlotImageBuild && !t.Release.BuilderFits(req.ReleaseUnits) {
+		if req.Type == apigen.SlotTypeImageBuild.String() && !t.Release.BuilderFits(req.ReleaseUnits) {
 			bShort = true
 			continue
 		}
@@ -875,7 +877,7 @@ func requestRefusal(t TargetSlots, req AllocRequest) string {
 		// qits-3705: a growth is a running lease's, which a draining window lets finish.
 		t = t.WithMaintenance("")
 	}
-	if req.Type.UsesReleaseMemory() {
+	if UsesReleaseMemory(req.Type) {
 		return releaseRefusal(t, req.Type, req.ReleaseUnits, req.ChargeBytes)
 	}
 	return slotRefusal(t, req.Type, req.ChargeBytes)
@@ -910,7 +912,7 @@ func releaseRefusal(t TargetSlots, slotType SlotType, units int, chargeBytes int
 		return fmt.Sprintf("target %s has %d of %d MB of release memory free, but %d MB of it go first to what was asked before; this waits for %d",
 			t.Name, t.Release.Free(), t.Release.Total, t.Release.Reserved, hold)
 	}
-	if slotType == SlotImageBuild && !t.Release.BuilderFits(units) {
+	if slotType == apigen.SlotTypeImageBuild.String() && !t.Release.BuilderFits(units) {
 		return builderShort(t, units)
 	}
 	return ""
@@ -925,7 +927,7 @@ func cpuRefusal(t TargetSlots, slotType SlotType, hold int) string {
 		return ""
 	case t.Release.CPU.Busy():
 		return cpuBusyDetail(t)
-	case slotType == SlotImageBuild && t.Release.CPU.Loaded():
+	case slotType == apigen.SlotTypeImageBuild.String() && t.Release.CPU.Loaded():
 		return underLoadDetail(t)
 	}
 	return ""
@@ -952,7 +954,7 @@ func builderShort(t TargetSlots, units int) string {
 }
 
 func slotRefusal(t TargetSlots, slotType SlotType, chargeBytes int64) string {
-	if slotType.UsesReleaseMemory() {
+	if UsesReleaseMemory(slotType) {
 		return releaseRefusal(t, slotType, 0, chargeBytes)
 	}
 	if t.InMaintenance() {
@@ -974,7 +976,7 @@ func slotRefusal(t TargetSlots, slotType SlotType, chargeBytes int64) string {
 	if !MemoryFits(t, slotType, chargeBytes) {
 		return fmt.Sprintf("target %s has no memory for %s", t.Name, sizedLease(slotType, chargeBytes))
 	}
-	if slotType.NeedsSignIn() && !t.SignedIn {
+	if NeedsSignIn(slotType) && !t.SignedIn {
 		return NotSignedInDetail(t.Name)
 	}
 	return ""
@@ -996,12 +998,12 @@ func SlotsFit(t TargetSlots, slotType SlotType) bool {
 }
 
 func FitsRaw(total int, reservations map[SlotType]int, maximums map[SlotType]*int, used map[SlotType]int, slotType SlotType) bool {
-	if !slotType.CountsSlots() || atMaximum(maximums, used, slotType) {
+	if !CountsSlots(slotType) || atMaximum(maximums, used, slotType) {
 		return false
 	}
 	usedTotal := 0
 	for _, u := range AllSlotTypes {
-		if u.CountsSlots() {
+		if CountsSlots(u) {
 			usedTotal += used[u]
 		}
 	}
@@ -1013,7 +1015,7 @@ func FitsRaw(total int, reservations map[SlotType]int, maximums map[SlotType]*in
 	}
 	reserved := 0
 	for _, u := range AllSlotTypes {
-		if u != slotType && u.CountsSlots() {
+		if u != slotType && CountsSlots(u) {
 			reserved += maxInt(0, reservations[u]-used[u])
 		}
 	}
@@ -1027,7 +1029,7 @@ func CanEverRun(total int, reservations map[SlotType]int, maximums map[SlotType]
 func ReservationsExceedTotal(total int, reservations map[SlotType]int) bool {
 	sum := 0
 	for _, u := range AllSlotTypes {
-		if u.CountsSlots() {
+		if CountsSlots(u) {
 			sum += reservations[u]
 		}
 	}
@@ -1049,7 +1051,7 @@ func MemoryFits(t TargetSlots, slotType SlotType, chargeBytes int64) bool {
 	needed := t.Memory.CommittedBytes + maxInt64(0, chargeBytes)
 	honoured := HonouredReservations(t)
 	for _, u := range AllSlotTypes {
-		if u != slotType && u.CountsSlots() {
+		if u != slotType && CountsSlots(u) {
 			unused := maxInt(0, honoured[u]-t.Used[u])
 			needed += int64(unused) * t.Memory.LastCharge[u]
 		}
@@ -1065,7 +1067,7 @@ func HonouredReservations(t TargetSlots) map[SlotType]int {
 		avail = maxInt64(0, *t.Memory.CapacityBytes)
 	}
 	for _, u := range AllSlotTypes {
-		if !u.CountsSlots() {
+		if !CountsSlots(u) {
 			continue
 		}
 		res := t.Reservations[u]
@@ -1096,7 +1098,7 @@ func SettingsRefusal(t TargetSlots) string {
 	}
 	capBytes := *t.Memory.CapacityBytes
 	for _, st := range AllSlotTypes {
-		if !st.CountsSlots() {
+		if !CountsSlots(st) {
 			continue
 		}
 		m := t.Maximums[st]
@@ -1119,7 +1121,7 @@ func SettingsRefusal(t TargetSlots) string {
 	var counted []SlotType
 	shortfall := false
 	for _, u := range AllSlotTypes {
-		if !u.CountsSlots() {
+		if !CountsSlots(u) {
 			continue
 		}
 		if t.Reservations[u] > 0 && t.Memory.LastCharge[u] > 0 {
@@ -1160,7 +1162,7 @@ func SlotsByMemory(capacityBytes *int64, maximums map[SlotType]*int, prices map[
 	}
 	var most *int
 	for _, st := range AllSlotTypes {
-		if !st.CountsSlots() {
+		if !CountsSlots(st) {
 			continue
 		}
 		if maximums != nil && maximums[st] != nil && *maximums[st] <= 0 {

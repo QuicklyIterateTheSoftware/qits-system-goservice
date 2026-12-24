@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/peers"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
@@ -356,7 +357,7 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 
 	// 4. Trigger allocation pass if any slot was freed, or a shrink was applied (qits-4348)
 	for _, l := range changed {
-		freed = freed || !LeaseState(l.State).Occupying()
+		freed = freed || !Occupying(l.State)
 	}
 	if freed {
 		s.RequestPass()
@@ -452,7 +453,7 @@ func (s *Service) applyNodeFacts(ctx context.Context, targetID string, node *pro
 				for _, l := range leases {
 					// Only the leases occupying the target may have been hit (GRANTED, RUNNING,
 					// ENDING), as Java's TargetOomKilled names them; an EXITED or FAILED one is not.
-					if l.ProjectID != nil && LeaseState(l.State).Occupying() && !seen[*l.ProjectID] {
+					if l.ProjectID != nil && Occupying(l.State) && !seen[*l.ProjectID] {
 						seen[*l.ProjectID] = true
 						projectIDs = append(projectIDs, *l.ProjectID)
 					}
@@ -636,38 +637,38 @@ func pullDetail(d *string) bool { return d != nil && strings.HasPrefix(*d, "pull
 
 func transitionLease(l *store.Lease, rep *protocol.LeaseReport, now time.Time) bool {
 	if rep == nil {
-		if l.State == string(LeaseEnding) {
-			l.State = string(LeaseEnded)
+		if l.State == apigen.ListLeasesStateEnding.String() {
+			l.State = apigen.ListLeasesStateEnded.String()
 			l.EndedAt = &now
 			return true
 		}
 		return false
 	}
 	said := strings.ToUpper(strings.TrimSpace(rep.State))
-	switch LeaseState(l.State) {
-	case LeaseEnding:
+	switch l.State {
+	case apigen.ListLeasesStateEnding.String():
 		if said == "ENDED" {
-			l.State = string(LeaseEnded)
+			l.State = apigen.ListLeasesStateEnded.String()
 			l.EndedAt = &now
 			return true
 		}
 		return false
-	case LeaseGranted, LeaseRunning:
+	case apigen.ListLeasesStateGranted.String(), apigen.ListLeasesStateRunning.String():
 		switch said {
 		case "RUNNING":
-			if l.State == string(LeaseRunning) {
+			if l.State == apigen.ListLeasesStateRunning.String() {
 				if !pullDetail(l.Detail) {
 					return false
 				}
 				l.Detail = nil
 				return true
 			}
-			l.State = string(LeaseRunning)
+			l.State = apigen.ListLeasesStateRunning.String()
 			l.StartedAt = &now
 			l.Detail = nil
 			return true
 		case "STARTING":
-			if l.State != string(LeaseGranted) {
+			if l.State != apigen.ListLeasesStateGranted.String() {
 				// qits-4735: a RUNNING lease whose container is made again stays RUNNING, and says
 				// that its image is pulled. Another reason it has, a growth that waits, stays.
 				if !pullDetail(rep.Detail) || l.Detail != nil && !pullDetail(l.Detail) || strOrEmpty(l.Detail) == *rep.Detail {
@@ -688,7 +689,7 @@ func transitionLease(l *store.Lease, rep *protocol.LeaseReport, now time.Time) b
 			l.Detail = det
 			return true
 		case "EXITED":
-			l.State = string(LeaseExited)
+			l.State = apigen.ListLeasesStateExited.String()
 			l.ExitCode = intPtrToInt32Ptr(rep.ExitCode)
 			l.Detail = rep.Detail
 			if rep.Digest != nil && strings.TrimSpace(*rep.Digest) != "" {
@@ -697,7 +698,7 @@ func transitionLease(l *store.Lease, rep *protocol.LeaseReport, now time.Time) b
 			l.EndedAt = &now
 			return true
 		case "FAILED":
-			l.State = string(LeaseFailed)
+			l.State = apigen.ListLeasesStateFailed.String()
 			l.ExitCode = intPtrToInt32Ptr(rep.ExitCode)
 			if rep.Detail != nil {
 				l.Detail = rep.Detail
@@ -708,7 +709,7 @@ func transitionLease(l *store.Lease, rep *protocol.LeaseReport, now time.Time) b
 			l.EndedAt = &now
 			return true
 		case "ENDED":
-			l.State = string(LeaseExited)
+			l.State = apigen.ListLeasesStateExited.String()
 			l.ExitCode = intPtrToInt32Ptr(rep.ExitCode)
 			if rep.Detail != nil {
 				l.Detail = rep.Detail
@@ -818,7 +819,7 @@ func (s *Service) EndingDeadlineTick(ctx context.Context, now time.Time) {
 			}
 			if now.Sub(since) >= s.cfg.Targets.EndingDeadline {
 				det := fmt.Sprintf("ending deadline (%s) expired without runner confirmation", s.cfg.Targets.EndingDeadline)
-				if ended, _, eerr := s.endOneLease(ctx, l.ID, true, &det); eerr == nil && ended.State == string(LeaseEnded) {
+				if ended, _, eerr := s.endOneLease(ctx, l.ID, true, &det); eerr == nil && ended.State == apigen.ListLeasesStateEnded.String() {
 					s.log.Warn("forced ENDING lease past deadline", "leaseId", l.ID)
 				}
 			} else if l.EndingNudgedAt == nil && now.Sub(since) >= s.cfg.Targets.EndingNudgeAfter {
@@ -878,7 +879,7 @@ func (s *Service) markEndingNudged(ctx context.Context, id string, now time.Time
 	marked := false
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		l, err := q.GetLeaseForUpdate(ctx, id)
-		if err != nil || l.State != string(LeaseEnding) || l.EndingNudgedAt != nil {
+		if err != nil || l.State != apigen.ListLeasesStateEnding.String() || l.EndingNudgedAt != nil {
 			return err
 		}
 		l.EndingNudgedAt = &now
@@ -896,7 +897,7 @@ func (s *Service) requeueGranted(ctx context.Context, granted store.Lease, detai
 	oldTarget := strOrEmpty(granted.TargetID)
 	_ = s.withTx(ctx, func(q *store.Queries) error {
 		l, err := q.GetLeaseForUpdate(ctx, granted.ID)
-		if err != nil || l.State != string(LeaseGranted) || l.WorkKey != nil {
+		if err != nil || l.State != apigen.ListLeasesStateGranted.String() || l.WorkKey != nil {
 			return nil
 		}
 		queueAgain(&l, detail)
@@ -915,7 +916,7 @@ func (s *Service) requeueGranted(ctx context.Context, granted store.Lease, detai
 }
 
 func queueAgain(l *store.Lease, detail string) {
-	l.State = string(LeaseQueued)
+	l.State = apigen.ListLeasesStateQueued.String()
 	l.TargetID = nil
 	// qits-4348: the limit was that target's container's.
 	l.MemoryLimitBytes, l.MemoryLimitGeneration = nil, nil
@@ -932,14 +933,14 @@ func (s *Service) settleUnstarted(ctx context.Context, granted store.Lease, now 
 	var began bool
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		l, err := q.GetLeaseForUpdate(ctx, granted.ID)
-		if err != nil || l.State != string(LeaseGranted) || l.Detail != nil || strOrEmpty(l.TargetID) != *granted.TargetID {
+		if err != nil || l.State != apigen.ListLeasesStateGranted.String() || l.Detail != nil || strOrEmpty(l.TargetID) != *granted.TargetID {
 			return err
 		}
 		if l.WorkKey == nil {
 			l.AvoidTargetID = l.TargetID
 			queueAgain(&l, detail)
 		} else {
-			l.State = string(LeaseFailed)
+			l.State = apigen.ListLeasesStateFailed.String()
 			l.EndedAt = &now
 			l.Detail = &detail
 		}
@@ -976,19 +977,19 @@ func (s *Service) abandonLease(ctx context.Context, targetLease store.Lease, now
 		if err != nil || strOrEmpty(l.TargetID) != strOrEmpty(targetLease.TargetID) {
 			return nil
 		}
-		switch LeaseState(l.State) {
-		case LeaseRunning:
-			if (l.SlotType != string(SlotRelease) && l.SlotType != string(SlotImageBuild)) || isPreparer(l) {
+		switch l.State {
+		case apigen.ListLeasesStateRunning.String():
+			if (l.SlotType != apigen.SlotTypeRelease.String() && l.SlotType != apigen.SlotTypeImageBuild.String()) || isPreparer(l) {
 				return nil
 			}
-			l.State = string(LeaseFailed)
-		case LeaseGranted:
+			l.State = apigen.ListLeasesStateFailed.String()
+		case apigen.ListLeasesStateGranted.String():
 			if l.WorkKey == nil {
 				return nil
 			}
-			l.State = string(LeaseFailed)
-		case LeaseEnding:
-			l.State = string(LeaseEnded)
+			l.State = apigen.ListLeasesStateFailed.String()
+		case apigen.ListLeasesStateEnding.String():
+			l.State = apigen.ListLeasesStateEnded.String()
 		default:
 			return nil
 		}

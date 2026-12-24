@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
 
@@ -28,16 +29,6 @@ import (
 // MaintenanceStatus.StartedAt the earliest start among the windows active now.
 
 const (
-	// MaintenanceDrain: running leases finish; nothing new is granted. The default, and every
-	// scheduled window's.
-	MaintenanceDrain = "DRAIN"
-	// MaintenanceEnd: running leases are ended when the window starts; nothing new is granted. Ad hoc
-	// only.
-	MaintenanceEnd = "END"
-
-	// MaintenanceAdHoc and MaintenanceScheduled say which kind of window holds the target.
-	MaintenanceAdHoc     = "AD_HOC"
-	MaintenanceScheduled = "SCHEDULED"
 
 	// maintenanceChainLimit is the most windows a chain is followed through before its end is called
 	// where it got to.
@@ -69,7 +60,7 @@ func AdHocOf(t store.Target) *AdHocWindow {
 	if t.MaintenanceStartsAt == nil {
 		return nil
 	}
-	leases := MaintenanceDrain
+	leases := apigen.TargetMaintenanceLeasesDrain.String()
 	if t.MaintenanceLeases != nil {
 		leases = *t.MaintenanceLeases
 	}
@@ -292,12 +283,12 @@ func (r RecurringWindow) on(year int, month time.Month, day int) MaintenanceWind
 	}
 	to := r.localAt(year, month, endDay, r.End)
 	return MaintenanceWindow{
-		Kind:       MaintenanceScheduled,
+		Kind:       apigen.TargetMaintenanceKindScheduled,
 		From:       from.UTC(),
 		Until:      ptrTime(to.UTC()),
 		Reason:     r.Reason,
 		By:         r.CreatedBy,
-		Leases:     MaintenanceDrain,
+		Leases:     apigen.TargetMaintenanceLeasesDrain.String(),
 		ScheduleID: r.ID,
 	}
 }
@@ -339,7 +330,7 @@ func (r RecurringWindow) NextStartAfter(at time.Time) *time.Time {
 
 // MaintenanceWindow is one concrete window: an ad hoc one, or one occurrence of a recurring one.
 type MaintenanceWindow struct {
-	Kind       string
+	Kind       apigen.TargetMaintenanceKind
 	From       time.Time
 	Until      *time.Time
 	Reason     string
@@ -358,7 +349,7 @@ func (w MaintenanceWindow) activeAt(at time.Time) bool {
 // and when it ends (Until, nil: until cleared by hand).
 type MaintenanceStatus struct {
 	Active     bool
-	Kind       string
+	Kind       apigen.TargetMaintenanceKind
 	Reason     string
 	StartedAt  *time.Time
 	Until      *time.Time
@@ -372,7 +363,7 @@ func activeMaintenanceWindows(adHoc *AdHocWindow, recurring []*RecurringWindow, 
 	var active []MaintenanceWindow
 	if adHoc != nil && adHoc.ActiveAt(at) {
 		active = append(active, MaintenanceWindow{
-			Kind:   MaintenanceAdHoc,
+			Kind:   apigen.TargetMaintenanceKindAdHoc,
 			From:   adHoc.StartsAt,
 			Until:  adHoc.Until,
 			Reason: adHoc.Reason,

@@ -26,7 +26,7 @@ func (s *Server) handleListLeases(ctx context.Context, call apigen.ListLeasesCal
 		if !ok {
 			return none, syserr.BadRequest("unknown lease state: " + v)
 		}
-		str := string(st)
+		str := st
 		filter.State = &str
 	}
 	if v := strings.TrimSpace(given(call.SlotType())); v != "" {
@@ -34,7 +34,7 @@ func (s *Server) handleListLeases(ctx context.Context, call apigen.ListLeasesCal
 		if !ok {
 			return none, syserr.BadRequest("unknown slotType: " + v)
 		}
-		str := string(st)
+		str := st
 		filter.SlotType = &str
 	}
 	target := call.TargetID()
@@ -523,7 +523,7 @@ func (s *Server) handleLeaseLogPage(ctx context.Context, call apigen.LeaseLogPag
 		return none, err
 	}
 	st, _ := targets.ParseSlotType(l.SlotType)
-	if !st.UsesReleaseMemory() {
+	if !targets.UsesReleaseMemory(st) {
 		return none, syserr.Conflict(syserr.NotAReleaseLease, "Lease "+leaseID+" is "+l.SlotType+"; only a RELEASE or IMAGE_BUILD lease has a step log page")
 	}
 	afterStr := strings.TrimSpace(call.After())
@@ -561,7 +561,7 @@ func (s *Server) handleLeaseLogPage(ctx context.Context, call apigen.LeaseLogPag
 
 	if l.TargetID == nil {
 		code := "STEP_LOG_GONE"
-		if l.State == string(targets.LeaseQueued) || l.State == string(targets.LeaseGranted) {
+		if l.State == apigen.ListLeasesStateQueued.String() || l.State == apigen.ListLeasesStateGranted.String() {
 			code = "STEP_NOT_STARTED"
 		}
 		return none, syserr.New(http.StatusNotFound, code, "Lease "+leaseID+" is on no target ("+l.State+")")
@@ -573,7 +573,7 @@ func (s *Server) handleLeaseLogPage(ctx context.Context, call apigen.LeaseLogPag
 	}
 	if container == "" {
 		code := "STEP_LOG_GONE"
-		if l.State == string(targets.LeaseQueued) || l.State == string(targets.LeaseGranted) {
+		if l.State == apigen.ListLeasesStateQueued.String() || l.State == apigen.ListLeasesStateGranted.String() {
 			code = "STEP_NOT_STARTED"
 		}
 		return none, syserr.New(http.StatusNotFound, code, noLeaseContainer(leaseID))

@@ -3,6 +3,7 @@ package targets_test
 import (
 	"testing"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
 
@@ -36,7 +37,7 @@ func TestSlotAllocatorReservationsAndMaximums(t *testing.T) {
 		Total:        4,
 		Connected:    true,
 		SignedIn:     true,
-		Reservations: map[targets.SlotType]int{targets.PoolDesk: 2, targets.SlotWorkspace: 1},
+		Reservations: map[targets.SlotType]int{targets.PoolDesk: 2, apigen.SlotTypeWorkspace.String(): 1},
 		Maximums:     map[targets.SlotType]*int{targets.PoolDesk: &maxDesk},
 		Used:         map[targets.SlotType]int{targets.PoolDesk: 1},
 	}
@@ -53,7 +54,7 @@ func TestSlotAllocatorReservationsAndMaximums(t *testing.T) {
 	// A WORKSPACE lease fits when signed in and fails when not signed in.
 	res := targets.Allocate(
 		[]targets.TargetSlots{t1},
-		[]targets.AllocRequest{{LeaseID: "l1", Type: targets.SlotWorkspace}},
+		[]targets.AllocRequest{{LeaseID: "l1", Type: apigen.SlotTypeWorkspace.String()}},
 		nil,
 	)
 	if len(res) != 1 || !res[0].Granted() || res[0].TargetID != "t1" {
@@ -62,7 +63,7 @@ func TestSlotAllocatorReservationsAndMaximums(t *testing.T) {
 	t1.SignedIn = false
 	res2 := targets.Allocate(
 		[]targets.TargetSlots{t1},
-		[]targets.AllocRequest{{LeaseID: "l2", Type: targets.SlotWorkspace}},
+		[]targets.AllocRequest{{LeaseID: "l2", Type: apigen.SlotTypeWorkspace.String()}},
 		nil,
 	)
 	if len(res2) != 1 || res2[0].Granted() {
@@ -82,12 +83,12 @@ func TestSlotAllocatorMemoryHonoursReservations(t *testing.T) {
 		Total:        6,
 		Connected:    true,
 		SignedIn:     true,
-		Reservations: map[targets.SlotType]int{targets.PoolDesk: 1, targets.SlotWorkspace: 1},
+		Reservations: map[targets.SlotType]int{targets.PoolDesk: 1, apigen.SlotTypeWorkspace.String(): 1},
 		Used:         map[targets.SlotType]int{targets.PoolDesk: 1},
 		Memory: targets.MemoryState{
 			CapacityBytes:  capBytes,
 			CommittedBytes: 6 * gib,
-			LastCharge:     map[targets.SlotType]int64{targets.PoolDesk: 6 * gib, targets.SlotWorkspace: 4 * gib},
+			LastCharge:     map[targets.SlotType]int64{targets.PoolDesk: 6 * gib, apigen.SlotTypeWorkspace.String(): 4 * gib},
 		},
 	}
 	if !targets.MemoryFits(t1, targets.PoolDesk, 20*gib) {
@@ -101,7 +102,7 @@ func TestSlotAllocatorMemoryHonoursReservations(t *testing.T) {
 func TestSlotsByMemoryChargesNoBuilder(t *testing.T) {
 	gib := int64(1024 * 1024 * 1024)
 	capBytes := int64(29.2 * float64(gib))
-	got := targets.SlotsByMemory(&capBytes, nil, map[targets.SlotType]int64{targets.SlotWorkspace: 6 * gib})
+	got := targets.SlotsByMemory(&capBytes, nil, map[targets.SlotType]int64{apigen.SlotTypeWorkspace.String(): 6 * gib})
 	if got == nil || *got != 4 {
 		t.Fatalf("SlotsByMemory = %v, want 4", got)
 	}

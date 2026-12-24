@@ -222,8 +222,8 @@ func (s *Server) handleTargetsCapacity(ctx context.Context, call apigen.GetTarge
 	if !ok {
 		return none, syserr.BadRequest("unknown slotType: " + rawType)
 	}
-	if !st.OnTarget() {
-		return none, syserr.BadRequest("an " + string(st) + " lease runs on its holder's machine; no target has capacity for it")
+	if !targets.OnTarget(st) {
+		return none, syserr.BadRequest("an " + st + " lease runs on its holder's machine; no target has capacity for it")
 	}
 	capView, err := s.deps.Targets.Capacity(ctx, st)
 	if err != nil {

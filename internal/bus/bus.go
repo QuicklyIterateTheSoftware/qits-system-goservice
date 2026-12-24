@@ -93,7 +93,7 @@ func handleSoftwareRelease(ctx context.Context, d Deps, f eventstream.Frame) err
 	if len(d.Targets.WarmSlotsOf(pkg)) == 0 {
 		if st, suspect := d.Targets.SlotImageUnmapped(ctx, pkg); suspect {
 			warn(d, "SoftwareRelease of an image the slot's leases run names no warm slot, so it is not warmed",
-				"event", f.ID, "packageName", pkg, "version", ver, "repoName", p.RepoName, "slotType", string(st))
+				"event", f.ID, "packageName", pkg, "version", ver, "repoName", p.RepoName, "slotType", st)
 		}
 		return nil
 	}

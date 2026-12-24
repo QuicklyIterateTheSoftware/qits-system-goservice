@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
@@ -350,7 +351,7 @@ func TestLeaseAProbeWithNoAnswerKeepsTheLastAnsweredLoginForAWhile(t *testing.T)
 	t0 := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
 	at := func(d time.Duration) string { return t0.Add(d).Format(time.RFC3339Nano) }
 	grantable := func() int {
-		c, err := r.svc.Capacity(r.ctx, targets.SlotWorkspace)
+		c, err := r.svc.Capacity(r.ctx, apigen.SlotTypeWorkspace.String())
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -3,12 +3,15 @@ package targets_test
 import (
 	"encoding/json"
 	"maps"
+	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
@@ -325,9 +328,18 @@ func TestBothSidesKnowTheSameSlotTypesAndSpecValues(t *testing.T) {
 
 	slots := entries(func(l, _ map[string]any) []any { return []any{l["slotType"]} })
 	// An ADHOC lease runs on a person's machine: no estate ever names one (qits-4754).
-	slots = append(slots, string(targets.SlotAdhoc))
+	slots = append(slots, apigen.SlotTypeAdhoc.String())
 	slices.Sort(slots)
-	if got := testkit.StringConsts(t, ".", "Slot"); !slices.Equal(got, slots) {
+	generated, err := os.ReadFile("../apigen/openapi.gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range regexp.MustCompile(`= SlotType\{"([^"]+)"\}`).FindAllStringSubmatch(string(generated), -1) {
+		got = append(got, m[1])
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, slots) {
 		t.Errorf("slot types here %v, of the golden frames and ADHOC %v", got, slots)
 	}
 

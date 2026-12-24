@@ -11,6 +11,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 )
 
@@ -44,18 +45,18 @@ func TestADiskBoundNodeTakesReleaseMemoryButNoImageBuildAndNoNewRequest(t *testi
 	busy := allocNode(allocA, "ws-proof", 20000, 512, cpuWithUse(12, 23.7, 99))
 	older := allocNode(allocA, "ws-proof", 20000, 512, CPUState{Cores: 12, Load: 23.7})
 
-	if why := releaseRefusal(disk, SlotRelease, 320, 0); why != "" {
+	if why := releaseRefusal(disk, apigen.SlotTypeRelease.String(), 320, 0); why != "" {
 		t.Errorf("a growth on idle CPUs: %q", why)
 	}
 	const underLoad = "target ws-proof is under load, most likely waiting for its disk (load 23.7 on 12 cores, 17% CPU in use); this waits in the queue until the load is lower"
-	if why := releaseRefusal(disk, SlotImageBuild, 4000, 0); why != underLoad {
+	if why := releaseRefusal(disk, apigen.SlotTypeImageBuild.String(), 4000, 0); why != underLoad {
 		t.Errorf("an image build: %q", why)
 	}
 	if d := Allocate([]TargetSlots{disk}, []AllocRequest{allocImage(4000)}, nil)[0]; d.Granted() || d.Detail != underLoad {
 		t.Errorf("an unpinned image build: %+v", d)
 	}
 	const cpusBusy = "target ws-proof's CPUs are busy (99% in use); this waits for one to be free"
-	for _, st := range []SlotType{SlotRelease, SlotImageBuild} {
+	for _, st := range []SlotType{apigen.SlotTypeRelease.String(), apigen.SlotTypeImageBuild.String()} {
 		if why := releaseRefusal(busy, st, 320, 0); why != cpusBusy {
 			t.Errorf("%s on busy CPUs: %q", st, why)
 		}

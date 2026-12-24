@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
 
@@ -15,11 +16,11 @@ import (
 const allocSixG = 6 * allocGiB
 
 func allocCounts(ws, desk int) map[SlotType]int {
-	return map[SlotType]int{SlotWorkspace: ws, PoolDesk: desk}
+	return map[SlotType]int{apigen.SlotTypeWorkspace.String(): ws, PoolDesk: desk}
 }
 
 func allocMax(ws, desk *int) map[SlotType]*int {
-	return map[SlotType]*int{SlotWorkspace: ws, PoolDesk: desk}
+	return map[SlotType]*int{apigen.SlotTypeWorkspace.String(): ws, PoolDesk: desk}
 }
 
 func allocSlotTarget(id, name string, total int, reservations, used map[SlotType]int, signedIn bool) TargetSlots {
@@ -68,10 +69,10 @@ func TestAllocTheReservedSlotsStayFreeForTheirTypes(t *testing.T) {
 		t.Fatal("a 4th desk fits: 3 + 1 + 2 = 6")
 	}
 	worked.Used = allocCounts(0, 4)
-	if !SlotsFit(worked, SlotWorkspace) {
+	if !SlotsFit(worked, apigen.SlotTypeWorkspace.String()) {
 		t.Fatal("a workspace fits its reservation")
 	}
-	ds := Allocate([]TargetSlots{worked}, []AllocRequest{allocReq(SlotWorkspace, 0, 0), allocReq(SlotWorkspace, 0, 1), allocReq(PoolDesk, 0, 2)}, nil)
+	ds := Allocate([]TargetSlots{worked}, []AllocRequest{allocReq(apigen.SlotTypeWorkspace.String(), 0, 0), allocReq(apigen.SlotTypeWorkspace.String(), 0, 1), allocReq(PoolDesk, 0, 2)}, nil)
 	if got := allocGrantedList(ds); !allocEqualBools(got, []bool{true, true, false}) {
 		t.Fatalf("granted %v", got)
 	}
@@ -96,7 +97,7 @@ func TestAllocReservationsAboveTheTotalAreIgnored(t *testing.T) {
 	one := 1
 	shrunk = allocSlotTarget(allocA, "alpha", 4, allocCounts(3, 2), allocCounts(0, 1), true)
 	shrunk.Maximums = allocMax(nil, &one)
-	if SlotsFit(shrunk, PoolDesk) || !SlotsFit(shrunk, SlotWorkspace) {
+	if SlotsFit(shrunk, PoolDesk) || !SlotsFit(shrunk, apigen.SlotTypeWorkspace.String()) {
 		t.Fatal("the maximum holds without reservations")
 	}
 }
@@ -141,7 +142,7 @@ func TestAllocTheQueueIsPriorityThenAgeAndPlacementTheMostFreeSlotsThenTheName(t
 func TestAllocPinsAndAvoidance(t *testing.T) {
 	full := allocSlotTarget(allocA, "alpha", 1, nil, allocCounts(0, 1), true)
 	idle := allocSlotTarget(allocB, "beta", 4, nil, nil, true)
-	pinned := AllocRequest{LeaseID: ids.New().String(), Type: SlotWorkspace, RequestedAt: allocT0, PinnedTo: allocA}
+	pinned := AllocRequest{LeaseID: ids.New().String(), Type: apigen.SlotTypeWorkspace.String(), RequestedAt: allocT0, PinnedTo: allocA}
 	if d := Allocate([]TargetSlots{full, idle}, []AllocRequest{pinned}, nil)[0]; d.Granted() || d.Detail != "target alpha has no free WORKSPACE slot" {
 		t.Fatalf("pinned on its target only: %+v", d)
 	}
@@ -174,7 +175,7 @@ func TestAllocPinsAndAvoidance(t *testing.T) {
 
 func TestAllocTheSignInGate(t *testing.T) {
 	signedOut := allocSlotTarget(allocA, "alpha", 4, nil, nil, false)
-	for _, st := range []SlotType{SlotWorkspace, PoolDesk} {
+	for _, st := range []SlotType{apigen.SlotTypeWorkspace.String(), PoolDesk} {
 		d := Allocate([]TargetSlots{signedOut}, []AllocRequest{allocReq(st, 0, 0)}, nil)[0]
 		if d.Granted() || d.Detail != "target alpha is not signed in: qits targets sign-in --target alpha" {
 			t.Fatalf("%s: %+v", st, d)
@@ -182,7 +183,7 @@ func TestAllocTheSignInGate(t *testing.T) {
 	}
 	// Prefers a signed-in target.
 	signedIn := allocSlotTarget(allocB, "beta", 2, nil, nil, true)
-	if got := Allocate([]TargetSlots{allocSlotTarget(allocA, "alpha", 8, nil, nil, false), signedIn}, []AllocRequest{allocReq(SlotWorkspace, 0, 0)}, nil)[0].TargetID; got != allocB {
+	if got := Allocate([]TargetSlots{allocSlotTarget(allocA, "alpha", 8, nil, nil, false), signedIn}, []AllocRequest{allocReq(apigen.SlotTypeWorkspace.String(), 0, 0)}, nil)[0].TargetID; got != allocB {
 		t.Fatalf("signed in first: %s", got)
 	}
 	// Of two signed-out targets, the better one is named.
@@ -221,7 +222,7 @@ func TestAllocQuarantineAndDisconnection(t *testing.T) {
 	// A blocked lease does not hold back the ones behind it.
 	signedOut := allocSlotTarget(allocA, "alpha", 4, nil, nil, false)
 	signedOut.Release = ReleasePoolOf(ptrInt(8000), 0)
-	ws := allocReq(SlotWorkspace, 9, 0)
+	ws := allocReq(apigen.SlotTypeWorkspace.String(), 9, 0)
 	rel := allocBuild(100)
 	ds := Allocate([]TargetSlots{signedOut}, []AllocRequest{ws, rel}, nil)
 	if ds[0].Granted() || !ds[1].Granted() {
@@ -258,7 +259,7 @@ func TestAllocMaximums(t *testing.T) {
 	if got := allocGrantedList(Allocate([]TargetSlots{proof(1)}, queue(3), nil)); !allocEqualBools(got, []bool{true, false, false}) {
 		t.Fatalf("the maximum counts grants within the pass: %v", got)
 	}
-	if !SlotsFit(proof(2), SlotWorkspace) {
+	if !SlotsFit(proof(2), apigen.SlotTypeWorkspace.String()) {
 		t.Fatal("a type at its maximum holds back no other")
 	}
 	pinned := AllocRequest{LeaseID: ids.New().String(), Type: PoolDesk, RequestedAt: allocT0, PinnedTo: allocA}
@@ -272,7 +273,7 @@ func TestAllocMaximums(t *testing.T) {
 		t.Fatalf("a maximum above the total is no ceiling: %d", n)
 	}
 	zero := 0
-	if CanEverRun(4, nil, allocMax(nil, &zero), PoolDesk) || !CanEverRun(4, nil, allocMax(nil, &zero), SlotWorkspace) {
+	if CanEverRun(4, nil, allocMax(nil, &zero), PoolDesk) || !CanEverRun(4, nil, allocMax(nil, &zero), apigen.SlotTypeWorkspace.String()) {
 		t.Fatal("a type with maximum zero can never run")
 	}
 	if CanEverRun(0, nil, nil, PoolDesk) {
@@ -283,7 +284,7 @@ func TestAllocMaximums(t *testing.T) {
 // --- memory (qits-2362) ---
 
 func allocLastAt(charge int64) map[SlotType]int64 {
-	return map[SlotType]int64{SlotWorkspace: charge, PoolDesk: charge}
+	return map[SlotType]int64{apigen.SlotTypeWorkspace.String(): charge, PoolDesk: charge}
 }
 
 func allocMemTarget(reservations, used map[SlotType]int, capacity *int64, committed int64, last map[SlotType]int64) TargetSlots {
@@ -311,13 +312,13 @@ func TestAllocMemoryIsOneMoreConjunct(t *testing.T) {
 
 	// The reproduction: desk 2 and workspace 4 at 6g on 14 GiB. The slots alone would take a fifth.
 	tt := allocMemTarget(allocCounts(1, 2), allocCounts(4, 2), capacity, 6*allocSixG, allocLastAt(allocSixG))
-	if !SlotsFit(tt, SlotWorkspace) || MemoryFits(tt, SlotWorkspace, allocSixG) {
+	if !SlotsFit(tt, apigen.SlotTypeWorkspace.String()) || MemoryFits(tt, apigen.SlotTypeWorkspace.String(), allocSixG) {
 		t.Fatal("slots fit, memory does not")
 	}
-	if d := Allocate([]TargetSlots{tt}, []AllocRequest{allocCharged(SlotWorkspace, 0, allocSixG)}, nil)[0]; d.Granted() || d.Detail != "no target has memory for a 6g WORKSPACE lease" {
+	if d := Allocate([]TargetSlots{tt}, []AllocRequest{allocCharged(apigen.SlotTypeWorkspace.String(), 0, allocSixG)}, nil)[0]; d.Granted() || d.Detail != "no target has memory for a 6g WORKSPACE lease" {
 		t.Fatalf("decision %+v", d)
 	}
-	pinned := allocCharged(SlotWorkspace, 0, allocSixG)
+	pinned := allocCharged(apigen.SlotTypeWorkspace.String(), 0, allocSixG)
 	pinned.PinnedTo = allocA
 	if d := Allocate([]TargetSlots{tt}, []AllocRequest{pinned}, nil)[0]; d.Detail != "target ws-proof has no memory for a 6g WORKSPACE lease" {
 		t.Fatalf("pinned: %q", d.Detail)
@@ -325,20 +326,20 @@ func TestAllocMemoryIsOneMoreConjunct(t *testing.T) {
 
 	// Room: desk 2 running (12 GiB) on 32 GiB, the workspace reservation priced at 6g: 12 + 6 + 6.
 	roomy := allocMemTarget(allocCounts(1, 2), allocCounts(0, 2), allocBytes(32*allocGiB), 2*allocSixG, allocLastAt(allocSixG))
-	if !MemoryFits(roomy, SlotWorkspace, allocSixG) || !MemoryFits(roomy, PoolDesk, allocSixG) {
+	if !MemoryFits(roomy, apigen.SlotTypeWorkspace.String(), allocSixG) || !MemoryFits(roomy, PoolDesk, allocSixG) {
 		t.Fatal("room for both")
 	}
 
 	// The other type's unused reservation holds its memory: 20 GiB, desk 2 reserved.
 	oneWs := allocMemTarget(allocCounts(1, 2), allocCounts(1, 0), allocBytes(20*allocGiB), allocSixG, allocLastAt(allocSixG))
-	if !SlotsFit(oneWs, SlotWorkspace) || MemoryFits(oneWs, SlotWorkspace, allocSixG) {
+	if !SlotsFit(oneWs, apigen.SlotTypeWorkspace.String()) || MemoryFits(oneWs, apigen.SlotTypeWorkspace.String(), allocSixG) {
 		t.Fatal("a second workspace leaves 2 × 6g for the desks: 6 + 12 + 6 > 20")
 	}
 	if !MemoryFits(oneWs, PoolDesk, allocSixG) {
 		t.Fatal("a desk, whose own reservation is not held against it, fits")
 	}
-	neverDesk := allocMemTarget(allocCounts(1, 2), allocCounts(1, 0), allocBytes(20*allocGiB), allocSixG, map[SlotType]int64{SlotWorkspace: allocSixG})
-	if !MemoryFits(neverDesk, SlotWorkspace, allocSixG) {
+	neverDesk := allocMemTarget(allocCounts(1, 2), allocCounts(1, 0), allocBytes(20*allocGiB), allocSixG, map[SlotType]int64{apigen.SlotTypeWorkspace.String(): allocSixG})
+	if !MemoryFits(neverDesk, apigen.SlotTypeWorkspace.String(), allocSixG) {
 		t.Fatal("a type never granted is priced at nothing")
 	}
 
@@ -351,16 +352,16 @@ func TestAllocMemoryIsOneMoreConjunct(t *testing.T) {
 
 	// No capacity reported is the slot rule alone.
 	unknown := allocMemTarget(allocCounts(1, 2), allocCounts(4, 2), nil, 6*allocSixG, allocLastAt(allocSixG))
-	if !MemoryFits(unknown, SlotWorkspace, allocSixG) {
+	if !MemoryFits(unknown, apigen.SlotTypeWorkspace.String(), allocSixG) {
 		t.Fatal("unknown memory fits")
 	}
-	if got := allocGrantedList(Allocate([]TargetSlots{unknown}, []AllocRequest{allocCharged(SlotWorkspace, 0, allocSixG), allocCharged(SlotWorkspace, 1, allocSixG)}, nil)); !allocEqualBools(got, []bool{true, true}) {
+	if got := allocGrantedList(Allocate([]TargetSlots{unknown}, []AllocRequest{allocCharged(apigen.SlotTypeWorkspace.String(), 0, allocSixG), allocCharged(apigen.SlotTypeWorkspace.String(), 1, allocSixG)}, nil)); !allocEqualBools(got, []bool{true, true}) {
 		t.Fatalf("granted %v", got)
 	}
 
 	// A lease without a limit is charged nothing.
 	full := allocMemTarget(allocCounts(1, 2), allocCounts(0, 2), allocBytes(2*allocSixG), 2*allocSixG, allocLastAt(allocSixG))
-	if !MemoryFits(full, SlotWorkspace, 0) || MemoryFits(full, SlotWorkspace, 1) {
+	if !MemoryFits(full, apigen.SlotTypeWorkspace.String(), 0) || MemoryFits(full, apigen.SlotTypeWorkspace.String(), 1) {
 		t.Fatal("full to the byte")
 	}
 
@@ -372,7 +373,7 @@ func TestAllocMemoryIsOneMoreConjunct(t *testing.T) {
 	}
 	// A grant's charge prices its type's reservation for the rest of the pass.
 	wsTwo := allocMemTarget(allocCounts(2, 0), nil, allocBytes(14*allocGiB), 0, nil)
-	if got := allocGrantedList(Allocate([]TargetSlots{wsTwo}, []AllocRequest{allocCharged(SlotWorkspace, 0, allocSixG), allocCharged(PoolDesk, 1, allocSixG)}, nil)); !allocEqualBools(got, []bool{true, false}) {
+	if got := allocGrantedList(Allocate([]TargetSlots{wsTwo}, []AllocRequest{allocCharged(apigen.SlotTypeWorkspace.String(), 0, allocSixG), allocCharged(PoolDesk, 1, allocSixG)}, nil)); !allocEqualBools(got, []bool{true, false}) {
 		t.Fatalf("granted %v", got)
 	}
 	// A target short of memory leaves the lease to one that has it.
@@ -394,19 +395,19 @@ func TestAllocReservationsTheMemoryCannotMeetAreHonouredInOrder(t *testing.T) {
 	// so it is honoured 1 (8 GiB left), and desk ⌊8/6⌋ = 1.
 	empty := allocMemTarget(allocCounts(1, 2), nil, allocBytes(14*allocGiB), 0, allocLastAt(allocSixG))
 	h := HonouredReservations(empty)
-	if h[SlotWorkspace] != 1 || h[PoolDesk] != 1 {
+	if h[apigen.SlotTypeWorkspace.String()] != 1 || h[PoolDesk] != 1 {
 		t.Fatalf("honoured %v", h)
 	}
 	// 32 GiB honours them all.
-	if h := HonouredReservations(allocMemTarget(allocCounts(1, 2), nil, allocBytes(32*allocGiB), 0, allocLastAt(allocSixG))); h[SlotWorkspace] != 1 || h[PoolDesk] != 2 {
+	if h := HonouredReservations(allocMemTarget(allocCounts(1, 2), nil, allocBytes(32*allocGiB), 0, allocLastAt(allocSixG))); h[apigen.SlotTypeWorkspace.String()] != 1 || h[PoolDesk] != 2 {
 		t.Fatalf("honoured %v", h)
 	}
 	// Ignored reservations honour nothing; unknown memory honours them as asked.
 	shrunk := allocMemTarget(allocCounts(5, 5), nil, allocBytes(14*allocGiB), 0, allocLastAt(allocSixG))
-	if h := HonouredReservations(shrunk); h[SlotWorkspace] != 0 || h[PoolDesk] != 0 {
+	if h := HonouredReservations(shrunk); h[apigen.SlotTypeWorkspace.String()] != 0 || h[PoolDesk] != 0 {
 		t.Fatalf("honoured %v", h)
 	}
-	if h := HonouredReservations(allocMemTarget(allocCounts(1, 2), nil, nil, 0, allocLastAt(allocSixG))); h[SlotWorkspace] != 1 || h[PoolDesk] != 2 {
+	if h := HonouredReservations(allocMemTarget(allocCounts(1, 2), nil, nil, 0, allocLastAt(allocSixG))); h[apigen.SlotTypeWorkspace.String()] != 1 || h[PoolDesk] != 2 {
 		t.Fatalf("honoured %v", h)
 	}
 	// One desk running: the workspace's honoured reservation is held first, so a second desk finds
@@ -415,7 +416,7 @@ func TestAllocReservationsTheMemoryCannotMeetAreHonouredInOrder(t *testing.T) {
 	if MemoryFits(oneDesk, PoolDesk, allocSixG) {
 		t.Fatal("a second desk does not fit")
 	}
-	if !MemoryFits(oneDesk, SlotWorkspace, allocSixG) {
+	if !MemoryFits(oneDesk, apigen.SlotTypeWorkspace.String(), allocSixG) {
 		t.Fatal("a workspace fits")
 	}
 }
@@ -448,7 +449,7 @@ func TestAllocWhatTheTargetsCouldStillGrantOfASlotType(t *testing.T) {
 	workstation := allocSlotTarget(station, "workstation", 6, allocCounts(0, 6), nil, true)
 	workstation.Connected = false
 
-	all := Grantable([]TargetSlots{localhost, proof(allocCounts(3, 2), &three), workstation}, nil, SlotWorkspace, allocSixG, nil)
+	all := Grantable([]TargetSlots{localhost, proof(allocCounts(3, 2), &three), workstation}, nil, apigen.SlotTypeWorkspace.String(), allocSixG, nil)
 	sum := 0
 	for _, g := range all {
 		sum += g.Grantable
@@ -465,34 +466,34 @@ func TestAllocWhatTheTargetsCouldStillGrantOfASlotType(t *testing.T) {
 	}
 
 	// Without a maximum ws-proof is still held by its memory: 40 GiB, 5 × 6g + a 6th = 36 ≤ 40, a 7th not.
-	g := Grantable([]TargetSlots{proof(allocCounts(3, 2), nil)}, nil, SlotWorkspace, allocSixG, nil)[0]
+	g := Grantable([]TargetSlots{proof(allocCounts(3, 2), nil)}, nil, apigen.SlotTypeWorkspace.String(), allocSixG, nil)[0]
 	if g.Grantable != 1 || g.Detail == nil || *g.Detail != "target ws-proof has no memory for a 6g WORKSPACE lease" {
 		t.Fatalf("held by memory: %+v %v", g, *g.Detail)
 	}
-	g = Grantable([]TargetSlots{proof(nil, &three)}, nil, SlotWorkspace, allocSixG, nil)[0]
+	g = Grantable([]TargetSlots{proof(nil, &three)}, nil, apigen.SlotTypeWorkspace.String(), allocSixG, nil)[0]
 	if g.Grantable != 3 || g.Held != 0 || *g.Detail != "target ws-proof runs its maximum of 3 WORKSPACE lease(s)" {
 		t.Fatalf("an empty ws-proof: %+v", g)
 	}
 	// A lease already queued takes its place first; held is what it holds now.
-	before := Grantable([]TargetSlots{proof(allocCounts(1, 0), &three)}, nil, SlotWorkspace, allocSixG, nil)[0]
-	queued := allocCharged(SlotWorkspace, 0, allocSixG)
-	after := Grantable([]TargetSlots{proof(allocCounts(1, 0), &three)}, []AllocRequest{queued}, SlotWorkspace, allocSixG, nil)[0]
+	before := Grantable([]TargetSlots{proof(allocCounts(1, 0), &three)}, nil, apigen.SlotTypeWorkspace.String(), allocSixG, nil)[0]
+	queued := allocCharged(apigen.SlotTypeWorkspace.String(), 0, allocSixG)
+	after := Grantable([]TargetSlots{proof(allocCounts(1, 0), &three)}, []AllocRequest{queued}, apigen.SlotTypeWorkspace.String(), allocSixG, nil)[0]
 	if before.Grantable != 2 || after.Grantable != 1 || after.Held != 1 {
 		t.Fatalf("before %+v after %+v", before, after)
 	}
 	// A signed-out target grants no workspace and says why.
-	out := Grantable([]TargetSlots{allocSlotTarget(local, "localhost", 4, nil, nil, false)}, nil, SlotWorkspace, allocSixG, nil)[0]
+	out := Grantable([]TargetSlots{allocSlotTarget(local, "localhost", 4, nil, nil, false)}, nil, apigen.SlotTypeWorkspace.String(), allocSixG, nil)[0]
 	if out.Grantable != 0 || *out.Detail != NotSignedInDetail("localhost") {
 		t.Fatalf("signed out %+v", out)
 	}
 	// A type never run there is priced like the others; never granted anywhere, at nothing.
 	fresh := allocSlotTarget(local, "fresh", 4, nil, nil, true)
 	fresh.Memory.CapacityBytes = Capacity(2*allocGiB, allocBytes(16*allocGiB))
-	g = Grantable([]TargetSlots{fresh}, nil, SlotWorkspace, allocSixG, nil)[0]
+	g = Grantable([]TargetSlots{fresh}, nil, apigen.SlotTypeWorkspace.String(), allocSixG, nil)[0]
 	if g.Grantable != 2 || *g.Detail != "target fresh has no memory for a 6g WORKSPACE lease" {
 		t.Fatalf("priced at 6g: %+v", g)
 	}
-	g = Grantable([]TargetSlots{fresh}, nil, SlotWorkspace, -1, nil)[0]
+	g = Grantable([]TargetSlots{fresh}, nil, apigen.SlotTypeWorkspace.String(), -1, nil)[0]
 	if g.Grantable != 4 || *g.Detail != "target fresh has no free WORKSPACE slot" {
 		t.Fatalf("priced at nothing: %+v", g)
 	}
@@ -533,7 +534,7 @@ func TestAllocSettingsTheMemoryCannotHoldAreRefused(t *testing.T) {
 		{"an unknown capacity", refusal(8, allocCounts(0, 6), allocMax(&six, &six), nil, allocLastAt(allocSixG)), ""},
 		{"two types at one price", refusal(8, allocCounts(3, 3), nil, allocBytes(30*allocGiB), allocLastAt(allocSixG)),
 			"target workstation can honour at most 3 WORKSPACE and 2 desk reserved lease(s) of 6 GiB (30 GiB), not 3 WORKSPACE and 3 desk"},
-		{"different charges per type", refusal(8, allocCounts(3, 1), nil, allocBytes(20*allocGiB), map[SlotType]int64{SlotWorkspace: allocSixG, PoolDesk: 4 * allocGiB}),
+		{"different charges per type", refusal(8, allocCounts(3, 1), nil, allocBytes(20*allocGiB), map[SlotType]int64{apigen.SlotTypeWorkspace.String(): allocSixG, PoolDesk: 4 * allocGiB}),
 			"target workstation can honour at most 3 WORKSPACE of 6 GiB and 0 desk of 4 GiB reserved lease(s) (20 GiB), not 3 WORKSPACE and 1 desk"},
 		{"a workspace maximum of three", refusal(8, nil, allocMax(&three, nil), allocBytes(14*allocGiB), allocLastAt(allocSixG)),
 			"target workstation holds at most 2 WORKSPACE lease(s) of 6 GiB (14 GiB), not 3"},
@@ -552,7 +553,7 @@ func TestAllocSettingsTheMemoryCannotHoldAreRefused(t *testing.T) {
 
 func TestAllocSlotsByMemory(t *testing.T) {
 	workstation := Capacity(2*allocGiB, nil, allocBytes(allocGiBs(31.2)))
-	six := map[SlotType]int64{SlotWorkspace: allocSixG, PoolDesk: allocSixG}
+	six := map[SlotType]int64{apigen.SlotTypeWorkspace.String(): allocSixG, PoolDesk: allocSixG}
 	if got := SlotsByMemory(workstation, nil, six); got == nil || *got != 4 {
 		t.Fatalf("29.2 / 6 = 4: %v", got)
 	}
@@ -566,7 +567,7 @@ func TestAllocSlotsByMemory(t *testing.T) {
 	if SlotsByMemory(workstation, nil, map[SlotType]int64{}) != nil || SlotsByMemory(workstation, nil, map[SlotType]int64{PoolDesk: 0}) != nil {
 		t.Fatal("no price derives nothing")
 	}
-	prices := map[SlotType]int64{SlotWorkspace: allocSixG, PoolDesk: 4 * allocGiB}
+	prices := map[SlotType]int64{apigen.SlotTypeWorkspace.String(): allocSixG, PoolDesk: 4 * allocGiB}
 	zero := 0
 	if got := SlotsByMemory(workstation, nil, prices); *got != 7 {
 		t.Fatalf("4g desks fit seven: %d", *got)
@@ -607,13 +608,13 @@ func TestAllocSlotsByMemory(t *testing.T) {
 
 func TestAllocMemoryStateAndTargetSlotsArePersistentValues(t *testing.T) {
 	m := MemoryState{LastCharge: map[SlotType]int64{PoolDesk: 1}}
-	next := m.Plus(SlotWorkspace, -5)
-	if next.CommittedBytes != 0 || next.LastCharge[SlotWorkspace] != 0 || len(m.LastCharge) != 1 {
+	next := m.Plus(apigen.SlotTypeWorkspace.String(), -5)
+	if next.CommittedBytes != 0 || next.LastCharge[apigen.SlotTypeWorkspace.String()] != 0 || len(m.LastCharge) != 1 {
 		t.Fatalf("Plus copies and clamps: %+v / %+v", m, next)
 	}
 	tt := allocSlotTarget(allocA, "alpha", 4, nil, map[SlotType]int{PoolDesk: 1}, true)
 	after := tt.PlusRequest(allocImage(500))
-	if tt.Used[SlotImageBuild] != 0 || after.Used[SlotImageBuild] != 1 || after.Release.Building != 500 || after.Release.Used != 500 {
+	if tt.Used[apigen.SlotTypeImageBuild.String()] != 0 || after.Used[apigen.SlotTypeImageBuild.String()] != 1 || after.Release.Building != 500 || after.Release.Used != 500 {
 		t.Fatalf("PlusRequest of an image build: %+v", after)
 	}
 	if after.UsedTotal() != 1 {

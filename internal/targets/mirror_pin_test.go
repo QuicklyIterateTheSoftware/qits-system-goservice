@@ -65,7 +65,7 @@ func TestMirrorPinAChangeReachesAConnectedRunnerAtOnce(t *testing.T) {
 			t.Fatalf("set: %v", err)
 		}
 		if v.NodeMirrorImage == nil || *v.NodeMirrorImage != goMirror ||
-			mirrorPinOf(v) != (runner.Pin{Version: "2026.1224.7", Image: goMirror, Source: runner.PinSourceTarget}) ||
+			mirrorPinOf(v) != (runner.Pin{Version: "2026.1224.7", Image: goMirror, Source: apigen.TargetRunnerPinSourceTarget.String()}) ||
 			v.ConnectionState != apigen.TargetConnectionStateConnected || v.RunnerImage != nil {
 			t.Fatalf("view after the set = %v %+v %v", v.NodeMirrorImage, v.NodeMirrorPin, v.ConnectionState)
 		}
@@ -82,7 +82,7 @@ func TestMirrorPinAChangeReachesAConnectedRunnerAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("clear: %v", err)
 	}
-	if v.NodeMirrorImage != nil || mirrorPinOf(v) != (runner.Pin{Version: "1.2.3", Image: svcMirror, Source: runner.PinSourceService}) {
+	if v.NodeMirrorImage != nil || mirrorPinOf(v) != (runner.Pin{Version: "1.2.3", Image: svcMirror, Source: apigen.TargetRunnerPinSourceService.String()}) {
 		t.Fatalf("view after the clear = %v %+v", v.NodeMirrorImage, v.NodeMirrorPin)
 	}
 	onlyTheImage("the clear", svcMirror)

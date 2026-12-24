@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
@@ -409,7 +410,7 @@ func (s *Service) SweepMaintenance(ctx context.Context, targetID string, now tim
 		found = true
 		name = row.Name
 		adHoc := AdHocOf(row)
-		if adHoc != nil && adHoc.ActiveAt(now) && adHoc.Leases == MaintenanceEnd && row.MaintenanceLeasesEndedAt == nil {
+		if adHoc != nil && adHoc.ActiveAt(now) && adHoc.Leases == apigen.TargetMaintenanceLeasesEnd.String() && row.MaintenanceLeasesEndedAt == nil {
 			if err := q.UpdateTargetMaintenanceLeasesEndedAt(ctx, store.UpdateTargetMaintenanceLeasesEndedAtParams{
 				ID: targetID, MaintenanceLeasesEndedAt: &now,
 			}); err != nil {
@@ -522,10 +523,10 @@ func maintenanceReason(given *string) (string, error) {
 
 func maintenanceLeasesMode(given *string) (string, error) {
 	if given == nil || strings.TrimSpace(*given) == "" {
-		return MaintenanceDrain, nil
+		return apigen.TargetMaintenanceLeasesDrain.String(), nil
 	}
 	mode := strings.ToUpper(strings.TrimSpace(*given))
-	if mode != MaintenanceDrain && mode != MaintenanceEnd {
+	if mode != apigen.TargetMaintenanceLeasesDrain.String() && mode != apigen.TargetMaintenanceLeasesEnd.String() {
 		return "", syserr.BadRequest("A maintenance window's leases is DRAIN (running leases finish, the default) or END" +
 			" (they are ended when it starts); not " + *given)
 	}

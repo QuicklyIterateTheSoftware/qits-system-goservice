@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
 
@@ -36,7 +37,7 @@ func maLease(slotType SlotType, pinnedTo string) AllocRequest {
 }
 
 func maRelease(pinnedTo string, chargeBytes int64, units int) AllocRequest {
-	return AllocRequest{LeaseID: ids.New().String(), Type: SlotRelease, RequestedAt: maT0, PinnedTo: pinnedTo,
+	return AllocRequest{LeaseID: ids.New().String(), Type: apigen.SlotTypeRelease.String(), RequestedAt: maT0, PinnedTo: pinnedTo,
 		ChargeBytes: chargeBytes, ReleaseUnits: units}
 }
 
@@ -60,12 +61,12 @@ func TestMaintenanceATargetInMaintenanceIsNotAvailable(t *testing.T) {
 }
 
 func TestMaintenanceItGrantsNoLeaseOfAnyType(t *testing.T) {
-	for _, slotType := range []SlotType{SlotWorkspace, PoolDesk} {
+	for _, slotType := range []SlotType{apigen.SlotTypeWorkspace.String(), PoolDesk} {
 		d := maAllocate([]TargetSlots{maProofInMaintenance()}, maLease(slotType, ""))
 		if d.Granted() {
 			t.Errorf("%s granted", slotType)
 		}
-		if want := "no target has a free " + string(slotType) + " slot; " + maInMaintenance; d.Detail != want {
+		if want := "no target has a free " + slotType + " slot; " + maInMaintenance; d.Detail != want {
 			t.Errorf("%s detail = %q, want %q", slotType, d.Detail, want)
 		}
 	}
@@ -79,7 +80,7 @@ func TestMaintenanceItGrantsNoLeaseOfAnyType(t *testing.T) {
 }
 
 func TestMaintenanceALeasePinnedToItWaitsAndSaysWhy(t *testing.T) {
-	ws := maAllocate([]TargetSlots{maProofInMaintenance()}, maLease(SlotWorkspace, maProof))
+	ws := maAllocate([]TargetSlots{maProofInMaintenance()}, maLease(apigen.SlotTypeWorkspace.String(), maProof))
 	if ws.Granted() || ws.Detail != maInMaintenance {
 		t.Errorf("workspace = %+v", ws)
 	}
@@ -90,7 +91,7 @@ func TestMaintenanceALeasePinnedToItWaitsAndSaysWhy(t *testing.T) {
 }
 
 func TestMaintenanceAnUnpinnedLeaseGoesToAnotherTarget(t *testing.T) {
-	d := maAllocate([]TargetSlots{maProofInMaintenance(), maTarget(maLab, "lab")}, maLease(SlotWorkspace, ""))
+	d := maAllocate([]TargetSlots{maProofInMaintenance(), maTarget(maLab, "lab")}, maLease(apigen.SlotTypeWorkspace.String(), ""))
 	if d.TargetID != maLab {
 		t.Errorf("decision = %+v, want lab", d)
 	}
@@ -111,14 +112,14 @@ func TestMaintenanceARunningReleaseLeasesGrowthIsStillPlaced(t *testing.T) {
 }
 
 func TestMaintenanceTheCapacityReadCountsNothingThereAndSaysWhy(t *testing.T) {
-	workspaces := Grantable([]TargetSlots{maProofInMaintenance(), maTarget(maLab, "lab")}, nil, SlotWorkspace, 0, nil)
+	workspaces := Grantable([]TargetSlots{maProofInMaintenance(), maTarget(maLab, "lab")}, nil, apigen.SlotTypeWorkspace.String(), 0, nil)
 	if workspaces[0].Grantable != 0 || workspaces[0].Detail == nil || *workspaces[0].Detail != maInMaintenance {
 		t.Errorf("proof = %+v", workspaces[0])
 	}
 	if workspaces[1].Grantable != 4 {
 		t.Errorf("lab = %+v", workspaces[1])
 	}
-	release := Grantable([]TargetSlots{maProofInMaintenance()}, nil, SlotRelease, 0, nil)
+	release := Grantable([]TargetSlots{maProofInMaintenance()}, nil, apigen.SlotTypeRelease.String(), 0, nil)
 	if release[0].Grantable != 0 || release[0].Detail == nil || *release[0].Detail != maInMaintenance {
 		t.Errorf("release = %+v", release[0])
 	}
@@ -131,7 +132,7 @@ func TestMaintenanceIsTheFirstReasonGiven(t *testing.T) {
 	if got := slotRefusal(away, PoolDesk, 0); got != maInMaintenance {
 		t.Errorf("slotRefusal = %q", got)
 	}
-	if got := releaseRefusal(away, SlotRelease, 100, 100*maMB); got != maInMaintenance {
+	if got := releaseRefusal(away, apigen.SlotTypeRelease.String(), 100, 100*maMB); got != maInMaintenance {
 		t.Errorf("releaseRefusal = %q", got)
 	}
 }

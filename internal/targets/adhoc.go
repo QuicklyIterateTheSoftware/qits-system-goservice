@@ -50,7 +50,7 @@ type (
 	ClaimedLeaseView = apigen.ClaimedLease
 )
 
-func isAdhoc(l store.Lease) bool { return l.SlotType == string(SlotAdhoc) }
+func isAdhoc(l store.Lease) bool { return l.SlotType == apigen.SlotTypeAdhoc.String() }
 
 // refuseAdhoc refuses what needs a target's runner; so names what does not happen.
 func refuseAdhoc(l store.Lease, so string) error {
@@ -73,7 +73,7 @@ func validName(s string) bool {
 // validateAdhoc checks what a create may name for an ADHOC lease, and that no other type names a
 // holder. CreateLease refuses releaseMemory, repository and imageBuild itself.
 func validateAdhoc(st SlotType, in CreateLeaseInput) error {
-	if st != SlotAdhoc {
+	if st != apigen.SlotTypeAdhoc.String() {
 		if in.Holder != nil {
 			return syserr.BadRequest("Only an ADHOC lease names a holder")
 		}
@@ -106,7 +106,7 @@ func adhocForHolder(ctx context.Context, q *store.Queries, id, holder string) (s
 	if holder == "" || strOrEmpty(l.Holder) != holder {
 		return l, syserr.Forbidden(syserr.NotYourLease, fmt.Sprintf("Lease %s is another person's; only its holder claims it and reports on it", id))
 	}
-	if l.State == string(LeaseEnded) {
+	if l.State == apigen.ListLeasesStateEnded.String() {
 		why := ""
 		if d := strOrEmpty(l.Detail); d != "" {
 			why = ": " + d
@@ -140,9 +140,9 @@ func (s *Service) ClaimLease(ctx context.Context, id, holder string, in ClaimInp
 		if l.Claimant != nil && *l.Claimant != in.Claimant {
 			return claimedElsewhere(l)
 		}
-		switch LeaseState(l.State) {
-		case LeaseQueued, LeaseGranted, LeaseRunning:
-		case LeaseEnding:
+		switch l.State {
+		case apigen.ListLeasesStateQueued.String(), apigen.ListLeasesStateGranted.String(), apigen.ListLeasesStateRunning.String():
+		case apigen.ListLeasesStateEnding.String():
 			return syserr.Conflict(syserr.LeaseEnding, fmt.Sprintf("Lease %s is ENDING; stop its container and report ENDED", id))
 		default:
 			return syserr.Conflict(syserr.LeaseNotRunning, fmt.Sprintf("Lease %s is %s; it is not started again", id, l.State))
@@ -150,7 +150,7 @@ func (s *Service) ClaimLease(ctx context.Context, id, holder string, in ClaimInp
 		if spec, err = readAdhocSpec(l.Spec); err != nil {
 			return fmt.Errorf("the spec of lease %s: %w", id, err)
 		}
-		changed = l.State == string(LeaseQueued) || strOrEmpty(l.Host) != in.Host
+		changed = l.State == apigen.ListLeasesStateQueued.String() || strOrEmpty(l.Host) != in.Host
 		claimed, err = q.ClaimAdhocLease(ctx, store.ClaimAdhocLeaseParams{
 			ID: id, Claimant: in.Claimant, Host: in.Host, At: time.Now().UTC(),
 		})
@@ -175,9 +175,9 @@ func (s *Service) ReportLease(ctx context.Context, id, holder string, in ReportI
 	if !validName(in.Claimant) {
 		return LeaseView{}, syserr.BadRequest("A report needs the claimant of the claim")
 	}
-	said := LeaseState(strings.ToUpper(strings.TrimSpace(in.State)))
+	said := strings.ToUpper(strings.TrimSpace(in.State))
 	switch said {
-	case LeaseRunning, LeaseExited, LeaseFailed, LeaseEnded:
+	case apigen.ListLeasesStateRunning.String(), apigen.ListLeasesStateExited.String(), apigen.ListLeasesStateFailed.String(), apigen.ListLeasesStateEnded.String():
 	default:
 		return LeaseView{}, syserr.BadRequest("A report's state is RUNNING, EXITED, FAILED or ENDED")
 	}
@@ -203,9 +203,9 @@ func (s *Service) ReportLease(ctx context.Context, id, holder string, in ReportI
 		if err := q.TouchAdhocLease(ctx, store.TouchAdhocLeaseParams{ID: id, At: now}); err != nil {
 			return err
 		}
-		if l.State == string(LeaseEnding) && said != LeaseRunning {
+		if l.State == apigen.ListLeasesStateEnding.String() && said != apigen.ListLeasesStateRunning.String() {
 			// The container is gone, whatever its last word: the end the owner asked for is done.
-			rep.State = string(LeaseEnded)
+			rep.State = apigen.ListLeasesStateEnded.String()
 		}
 		changed = transitionLease(&l, rep, now)
 		reported, err = q.UpdateLease(ctx, leaseToUpdateParams(l))
@@ -222,16 +222,16 @@ func (s *Service) ReportLease(ctx context.Context, id, holder string, in ReportI
 
 // adhocDetail is the detail of a report: what the CLI said, cut to adhocDetailMax characters, or
 // a text for a state that needs one.
-func adhocDetail(said LeaseState, given *string) *string {
+func adhocDetail(said string, given *string) *string {
 	d := strings.TrimSpace(strings.ReplaceAll(strOrEmpty(given), "\x00", ""))
 	if r := []rune(d); len(r) > adhocDetailMax {
 		d = string(r[:adhocDetailMax])
 	}
 	if d == "" {
 		switch said {
-		case LeaseFailed:
+		case apigen.ListLeasesStateFailed.String():
 			d = "its holder's machine could not start it"
-		case LeaseEnded:
+		case apigen.ListLeasesStateEnded.String():
 			d = "its holder's machine removed its container"
 		default:
 			return nil
@@ -261,14 +261,14 @@ func (s *Service) endUnreportedAdhoc(ctx context.Context, now time.Time) {
 				return err
 			}
 			// A report may have come in since the list was read.
-			if !LeaseState(l.State).Occupying() || l.LastReportAt == nil || l.LastReportAt.After(since) {
+			if !Occupying(l.State) || l.LastReportAt == nil || l.LastReportAt.After(since) {
 				return nil
 			}
 			detail := fmt.Sprintf("no report from %s for %s", strOrEmpty(l.Host), s.cfg.Targets.AdhocReportGrace)
-			if l.State == string(LeaseEnding) && strOrEmpty(l.Detail) != "" {
+			if l.State == apigen.ListLeasesStateEnding.String() && strOrEmpty(l.Detail) != "" {
 				detail = *l.Detail + "; " + detail
 			}
-			l.State = string(LeaseEnded)
+			l.State = apigen.ListLeasesStateEnded.String()
 			l.EndedAt = &now
 			l.Detail = &detail
 			upd, err := q.UpdateLease(ctx, leaseToUpdateParams(l))

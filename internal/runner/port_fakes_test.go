@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 )
 
 // portSender is an in-memory Sender: it records what it was sent and how it was closed, and may
@@ -135,7 +137,7 @@ func (d *portDroppedStore) get(id string) (time.Time, bool) {
 type portAnnouncement struct {
 	target      string
 	connected   bool
-	state       ConnectionState
+	state       apigen.TargetConnectionState
 	upgradingTo string
 	version     string
 }
@@ -145,7 +147,7 @@ type portListener struct {
 	got []portAnnouncement
 }
 
-func (l *portListener) fn(targetID string, connected bool, state ConnectionState, upgradingTo, runnerVersion *string) {
+func (l *portListener) fn(targetID string, connected bool, state apigen.TargetConnectionState, upgradingTo, runnerVersion *string) {
 	a := portAnnouncement{target: targetID, connected: connected, state: state}
 	if upgradingTo != nil {
 		a.upgradingTo = *upgradingTo

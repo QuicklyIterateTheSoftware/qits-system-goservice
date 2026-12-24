@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 )
 
@@ -23,7 +24,7 @@ func TestRegistryGreetingConnectsAndAnnouncesOnce(t *testing.T) {
 	if r.Connected("t1") {
 		t.Fatal("an ungreeted connection is serving")
 	}
-	if st, _, _ := r.ConnectionStateOf("t1"); st != ConnDisconnected {
+	if st, _, _ := r.ConnectionStateOf("t1"); st != apigen.TargetConnectionStateDisconnected {
 		t.Fatalf("state before hello = %s", st)
 	}
 
@@ -33,7 +34,7 @@ func TestRegistryGreetingConnectsAndAnnouncesOnce(t *testing.T) {
 		t.Fatalf("greeted = %+v, retired = %v", got, retired)
 	}
 	st, up, ver := r.ConnectionStateOf("t1")
-	if st != ConnConnected || up != nil || ver == nil || *ver != "2026.1" {
+	if st != apigen.TargetConnectionStateConnected || up != nil || ver == nil || *ver != "2026.1" {
 		t.Fatalf("state = %s %v %v", st, up, ver)
 	}
 	if _, still := store.get("t1"); still || len(store.cleared) != 1 {
@@ -45,7 +46,7 @@ func TestRegistryGreetingConnectsAndAnnouncesOnce(t *testing.T) {
 	// Touching an existing connection changes no state and announces nothing.
 	r.Touch("c1")
 	r.Touch("no-such")
-	want := []portAnnouncement{{target: "t1", connected: true, state: ConnConnected, version: "2026.1"}}
+	want := []portAnnouncement{{target: "t1", connected: true, state: apigen.TargetConnectionStateConnected, version: "2026.1"}}
 	if !reflect.DeepEqual(l.all(), want) {
 		t.Fatalf("announcements = %+v, want %+v", l.all(), want)
 	}
@@ -98,7 +99,7 @@ func TestRegistryDrainingGreetingIsUpgrading(t *testing.T) {
 	r.Register("t1", "c", newPortSender("c1"))
 	r.MarkGreeted(ctx, "c1", "2020.1", nil, "2026.2")
 	st, up, ver := r.ConnectionStateOf("t1")
-	if st != ConnUpgrading || up == nil || *up != "2026.2" || ver == nil || *ver != "2020.1" {
+	if st != apigen.TargetConnectionStateUpgrading || up == nil || *up != "2026.2" || ver == nil || *ver != "2020.1" {
 		t.Fatalf("state = %s %v %v", st, up, ver)
 	}
 	if r.Connected("t1") || r.Serving("t1") != nil {
@@ -113,7 +114,7 @@ func TestRegistryDrainingGreetingIsUpgrading(t *testing.T) {
 	if ids := r.ConnectedTargetIDs(); len(ids) != 0 {
 		t.Fatalf("connected = %v", ids)
 	}
-	if got := l.all(); len(got) != 1 || got[0].state != ConnUpgrading || got[0].connected || got[0].upgradingTo != "2026.2" {
+	if got := l.all(); len(got) != 1 || got[0].state != apigen.TargetConnectionStateUpgrading || got[0].connected || got[0].upgradingTo != "2026.2" {
 		t.Fatalf("announcements = %+v", got)
 	}
 }
@@ -129,8 +130,8 @@ func TestRegistryMarkDrainingMovesAServingRunnerToUpgrading(t *testing.T) {
 	r.MarkDraining("c1", "2026.2")
 	got := l.all()
 	want := []portAnnouncement{
-		{target: "t1", connected: true, state: ConnConnected, version: "2026.1"},
-		{target: "t1", connected: false, state: ConnUpgrading, upgradingTo: "2026.2", version: "2026.1"},
+		{target: "t1", connected: true, state: apigen.TargetConnectionStateConnected, version: "2026.1"},
+		{target: "t1", connected: false, state: apigen.TargetConnectionStateUpgrading, upgradingTo: "2026.2", version: "2026.1"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("announcements = %+v\nwant %+v", got, want)
@@ -174,11 +175,11 @@ func TestRegistryUnregisterRecordsTheDrop(t *testing.T) {
 	if !r.Present(ctx, "t1", at.Add(30*time.Second)) || r.Present(ctx, "t1", at.Add(2*time.Minute)) {
 		t.Fatal("presence does not follow the reconnect grace")
 	}
-	if st, _, _ := r.ConnectionStateOf("t1"); st != ConnDisconnected {
+	if st, _, _ := r.ConnectionStateOf("t1"); st != apigen.TargetConnectionStateDisconnected {
 		t.Fatalf("state = %s", st)
 	}
 	got := l.all()
-	if last := got[len(got)-1]; last.state != ConnDisconnected || last.connected || last.version != "2026.1" {
+	if last := got[len(got)-1]; last.state != apigen.TargetConnectionStateDisconnected || last.connected || last.version != "2026.1" {
 		t.Fatalf("last announcement = %+v", last)
 	}
 	// A greeting clears the drop again.

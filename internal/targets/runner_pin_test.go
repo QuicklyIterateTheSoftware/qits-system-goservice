@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/runner"
@@ -33,14 +34,14 @@ func helloAt(version string) protocol.Hello {
 func TestRunnerPinIsTheTargetsOwnImageElseTheServicePin(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
 	lab := r.target("lab", 0)
-	if got := r.svc.RunnerPin(r.targetRow(lab)); got != (runner.Pin{Version: leasePin, Image: svcImage, Source: runner.PinSourceService}) {
+	if got := r.svc.RunnerPin(r.targetRow(lab)); got != (runner.Pin{Version: leasePin, Image: svcImage, Source: apigen.TargetRunnerPinSourceService.String()}) {
 		t.Fatalf("pin without an image of its own = %+v", got)
 	}
 	v, err := r.svc.SetRunnerImage(r.ctx, lab, ownImage, pinOp)
 	if err != nil {
 		t.Fatalf("set: %v", err)
 	}
-	want := runner.Pin{Version: ownPin, Image: ownImage, Source: runner.PinSourceTarget}
+	want := runner.Pin{Version: ownPin, Image: ownImage, Source: apigen.TargetRunnerPinSourceTarget.String()}
 	if got := r.svc.RunnerPin(r.targetRow(lab)); got != want {
 		t.Fatalf("pin with its own image = %+v", got)
 	}
@@ -49,7 +50,7 @@ func TestRunnerPinIsTheTargetsOwnImageElseTheServicePin(t *testing.T) {
 	}
 	// Another target keeps the service pin.
 	other := r.target("other", 0)
-	if got := r.svc.RunnerPin(r.targetRow(other)); got.Source != runner.PinSourceService || got.Version != leasePin {
+	if got := r.svc.RunnerPin(r.targetRow(other)); got.Source != apigen.TargetRunnerPinSourceService.String() || got.Version != leasePin {
 		t.Fatalf("another target's pin = %+v", got)
 	}
 }
@@ -131,7 +132,7 @@ func TestRunnerPinAChangeReachesAConnectedRunnerAtOnce(t *testing.T) {
 	if ack := s.last(protocol.TypeAck); ack == nil || ack["slots"] != 4 {
 		t.Fatalf("the serving Ack = %v", ack)
 	}
-	if v.RunnerImage != nil || v.RunnerPin.Source.String() != runner.PinSourceService || v.ConnectionState.String() != "CONNECTED" {
+	if v.RunnerImage != nil || v.RunnerPin.Source.String() != apigen.TargetRunnerPinSourceService.String() || v.ConnectionState.String() != "CONNECTED" {
 		t.Fatalf("after the clear it reads %v %+v %s", v.RunnerImage, v.RunnerPin, v.ConnectionState)
 	}
 	if r.auditOutcomes(targets.AuditRunnerImageSet, "SET") != 1 || r.auditOutcomes(targets.AuditRunnerImageClear, "CLEARED") != 1 {
@@ -235,7 +236,7 @@ func TestRunnerPinAGoImageUpgradesAndInstalls(t *testing.T) {
 	if err != nil {
 		t.Fatalf("set: %v", err)
 	}
-	if want := (runner.Pin{Version: goPin, Image: goImage, Source: runner.PinSourceTarget}); pinOf(v) != want {
+	if want := (runner.Pin{Version: goPin, Image: goImage, Source: apigen.TargetRunnerPinSourceTarget.String()}); pinOf(v) != want {
 		t.Fatalf("pin = %+v", v.RunnerPin)
 	}
 	s := r.connectWith(lab, helloAt(leasePin))
@@ -277,7 +278,7 @@ func TestRunnerPinTheServicePinNamesTheImageToo(t *testing.T) {
 			if err != nil {
 				t.Fatalf("view: %v", err)
 			}
-			if want := (runner.Pin{Version: c.pin, Image: c.image, Source: runner.PinSourceService}); pinOf(v) != want {
+			if want := (runner.Pin{Version: c.pin, Image: c.image, Source: apigen.TargetRunnerPinSourceService.String()}); pinOf(v) != want {
 				t.Fatalf("pin = %+v, want %+v", v.RunnerPin, want)
 			}
 			for _, subject := range []string{"reg-lab", "an-operator"} {

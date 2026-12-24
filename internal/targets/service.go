@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/peers"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
@@ -184,7 +185,7 @@ func NewService(
 		usageNames:     map[string]string{},
 	}
 	// Wire connection state changes to publish TargetConnectionChanged.
-	registry.SetConnectionListener(func(targetID string, connected bool, state runner.ConnectionState, upgradingTo, runnerVersion *string) {
+	registry.SetConnectionListener(func(targetID string, connected bool, state apigen.TargetConnectionState, upgradingTo, runnerVersion *string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		t, err := s.q.GetTarget(ctx, targetID)
@@ -692,7 +693,7 @@ func (s *Service) PatchTarget(ctx context.Context, id string, in PatchTargetInpu
 			}
 		}
 		if in.HasMaximums {
-			if v, ok := in.Maximums[SlotWorkspace]; ok {
+			if v, ok := in.Maximums[apigen.SlotTypeWorkspace.String()]; ok {
 				t.MaxWorkspace = intPtrToInt32Ptr(v)
 			}
 			if v, ok := in.Maximums[PoolDesk]; ok {
@@ -1488,8 +1489,8 @@ func (s *Service) TargetsUsage(ctx context.Context) (TargetsUsageView, error) {
 		out = append(out, TargetUsageView{
 			ID:              t.ID,
 			Name:            t.Name,
-			Online:          state == runner.ConnConnected || state == runner.ConnUpgrading,
-			ConnectionState: string(state),
+			Online:          state == apigen.TargetConnectionStateConnected || state == apigen.TargetConnectionStateUpgrading,
+			ConnectionState: state.String(),
 			Quarantined:     targetQuarantined(t),
 			Cpu:             cpu,
 			Memory:          mem,
@@ -1573,7 +1574,7 @@ func requireMaximumsCoverReservations(t store.Target) error {
 	res := targetReservations(t)
 	maxm := targetMaximums(t)
 	for _, st := range AllSlotTypes {
-		if !st.CountsSlots() {
+		if !CountsSlots(st) {
 			continue
 		}
 		if c := maxm[st]; c != nil && *c < res[st] {
@@ -1633,19 +1634,19 @@ func targetToUpdateParams(t store.Target) store.UpdateTargetParams {
 
 // HostCleanupOf is the target's host cleanup scope (qits-4262): NODE when it says so, else OWN.
 func HostCleanupOf(t store.Target) string {
-	if t.HostCleanup == protocol.HostCleanupNode {
-		return protocol.HostCleanupNode
+	if t.HostCleanup == apigen.HostCleanupNode.String() {
+		return apigen.HostCleanupNode.String()
 	}
-	return protocol.HostCleanupOwn
+	return apigen.HostCleanupOwn.String()
 }
 
 // ParseHostCleanup reads a host cleanup scope as an operator writes it: OWN or NODE, in any case.
 func ParseHostCleanup(raw string) (string, bool) {
 	switch strings.ToUpper(strings.TrimSpace(raw)) {
-	case protocol.HostCleanupOwn:
-		return protocol.HostCleanupOwn, true
-	case protocol.HostCleanupNode:
-		return protocol.HostCleanupNode, true
+	case apigen.HostCleanupOwn.String():
+		return apigen.HostCleanupOwn.String(), true
+	case apigen.HostCleanupNode.String():
+		return apigen.HostCleanupNode.String(), true
 	default:
 		return "", false
 	}
@@ -1693,10 +1694,10 @@ func (s *Service) capacityBeforeReleaseOf(t store.Target, globalReserve int64) *
 func (s *Service) probeImage() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if wi, err := s.q.GetWarmImage(ctx, string(SlotWorkspace)); err == nil && wi.Image != "" {
+	if wi, err := s.q.GetWarmImage(ctx, apigen.SlotTypeWorkspace.String()); err == nil && wi.Image != "" {
 		return wi.Image
 	}
-	if img, err := s.q.NewestImageBySlotType(ctx, string(SlotWorkspace)); err == nil && img != "" {
+	if img, err := s.q.NewestImageBySlotType(ctx, apigen.SlotTypeWorkspace.String()); err == nil && img != "" {
 		return img
 	}
 	return s.cfg.Targets.ProbeImageFallback

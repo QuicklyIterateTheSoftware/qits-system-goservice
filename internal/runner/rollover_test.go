@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 )
 
 // qits-4786: a runner that pulls before it drains carries its pending rollover on its session while
@@ -23,14 +25,14 @@ func TestRegistryPendingRollover(t *testing.T) {
 	if p, d, _, _ := r.Rollover("c1"); p != "2026.2" || d {
 		t.Fatalf("pending = %q draining %v", p, d)
 	}
-	if st, _, _ := r.ConnectionStateOf("t1"); st != ConnConnected {
+	if st, _, _ := r.ConnectionStateOf("t1"); st != apigen.TargetConnectionStateConnected {
 		t.Fatalf("a pending rollover reads %s, want CONNECTED", st)
 	}
 	r.MarkDraining("c1", "2026.2")
 	if p, d, _, _ := r.Rollover("c1"); p != "2026.2" || !d {
 		t.Fatalf("draining = %q %v", p, d)
 	}
-	if st, up, _ := r.ConnectionStateOf("t1"); st != ConnUpgrading || *up != "2026.2" {
+	if st, up, _ := r.ConnectionStateOf("t1"); st != apigen.TargetConnectionStateUpgrading || *up != "2026.2" {
 		t.Fatalf("draining reads %s", st)
 	}
 	if !r.MarkServing("c1") {

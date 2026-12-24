@@ -9,8 +9,8 @@ import (
 
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/peers"
-	"qits.wohlben.eu/qits-system-goservice/internal/runner"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
 
@@ -87,8 +87,8 @@ func (e *Events) leaseViewChanged(ev targetLeaseChangedEvent) bool {
 	if prev, ok := e.leaseSent[ev.LeaseID]; ok && prev == key {
 		return false
 	}
-	switch LeaseState(ev.State) {
-	case LeaseExited, LeaseFailed, LeaseEnded:
+	switch ev.State {
+	case apigen.ListLeasesStateExited.String(), apigen.ListLeasesStateFailed.String(), apigen.ListLeasesStateEnded.String():
 		delete(e.leaseSent, ev.LeaseID)
 	default:
 		e.leaseSent[ev.LeaseID] = key
@@ -104,18 +104,18 @@ func (e *Events) SetOutbox(outbox Outbox) {
 }
 
 type targetLeaseChangedEvent struct {
-	EventID    string    `json:"eventId"`
-	LeaseID    string    `json:"leaseId"`
-	OwnerApp   string    `json:"ownerApp"`
-	OwnerRef   string    `json:"ownerRef"`
-	SlotType   string    `json:"slotType"`
-	TargetID   *string   `json:"targetId"`
-	State      string    `json:"state"`
-	ExitCode   *int32    `json:"exitCode"`
-	Detail     *string   `json:"detail"`
-	OomKills   *int64    `json:"oomKills"`
-	OomScope   *string   `json:"oomScope"`
-	OccurredAt time.Time `json:"occurredAt"`
+	EventID          string    `json:"eventId"`
+	LeaseID          string    `json:"leaseId"`
+	OwnerApp         string    `json:"ownerApp"`
+	OwnerRef         string    `json:"ownerRef"`
+	SlotType         string    `json:"slotType"`
+	TargetID         *string   `json:"targetId"`
+	State            string    `json:"state"`
+	ExitCode         *int32    `json:"exitCode"`
+	Detail           *string   `json:"detail"`
+	OomKills         *int64    `json:"oomKills"`
+	OomScope         *string   `json:"oomScope"`
+	OccurredAt       time.Time `json:"occurredAt"`
 	ProjectID        *string   `json:"projectId,omitempty"`
 	TargetName       *string   `json:"targetName,omitempty"`
 	OomKilled        *bool     `json:"oomKilled,omitempty"`
@@ -220,18 +220,18 @@ func (e *Events) LeaseChanged(ctx context.Context, lease store.Lease, targetName
 		}
 	}
 	ev := targetLeaseChangedEvent{
-		EventID:    ids.New().String(),
-		LeaseID:    lease.ID,
-		OwnerApp:   lease.OwnerApp,
-		OwnerRef:   lease.OwnerRef,
-		SlotType:   lease.SlotType,
-		TargetID:   lease.TargetID,
-		State:      lease.State,
-		ExitCode:   lease.ExitCode,
-		Detail:     lease.Detail,
-		OomKills:   lease.OomKills,
-		OomScope:   OomScope(lease),
-		OccurredAt: time.Now().UTC(),
+		EventID:          ids.New().String(),
+		LeaseID:          lease.ID,
+		OwnerApp:         lease.OwnerApp,
+		OwnerRef:         lease.OwnerRef,
+		SlotType:         lease.SlotType,
+		TargetID:         lease.TargetID,
+		State:            lease.State,
+		ExitCode:         lease.ExitCode,
+		Detail:           lease.Detail,
+		OomKills:         lease.OomKills,
+		OomScope:         OomScope(lease),
+		OccurredAt:       time.Now().UTC(),
 		ProjectID:        projectSlug,
 		TargetName:       targetName,
 		OomKilled:        lease.OomKilled,
@@ -284,7 +284,7 @@ func (e *Events) LoginChanged(ctx context.Context, target store.Target) {
 	}
 }
 
-func (e *Events) ConnectionChanged(ctx context.Context, targetID, targetName string, connected bool, state runner.ConnectionState, upgradingTo, runnerVersion *string) {
+func (e *Events) ConnectionChanged(ctx context.Context, targetID, targetName string, connected bool, state apigen.TargetConnectionState, upgradingTo, runnerVersion *string) {
 	if e == nil || e.outbox == nil {
 		return
 	}
@@ -293,7 +293,7 @@ func (e *Events) ConnectionChanged(ctx context.Context, targetID, targetName str
 		TargetID:        targetID,
 		TargetName:      targetName,
 		Connected:       connected,
-		ConnectionState: string(state),
+		ConnectionState: state.String(),
 		UpgradingTo:     upgradingTo,
 		RunnerVersion:   runnerVersion,
 		OccurredAt:      time.Now().UTC(),
@@ -470,7 +470,7 @@ func (e *Events) MaintenanceStarted(ctx context.Context, targetID, targetName st
 		EventID:    ids.New().String(),
 		TargetID:   targetID,
 		TargetName: targetName,
-		Kind:       strOrNil(status.Kind),
+		Kind:       strOrNil(status.Kind.String()),
 		Reason:     strOrNil(status.Reason),
 		StartedAt:  utcPtr(status.StartedAt),
 		Until:      utcPtr(status.Until),

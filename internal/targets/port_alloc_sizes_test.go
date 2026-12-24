@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
@@ -23,20 +24,20 @@ func TestAllocSlotTypesAndLeaseStatesParseAsJava(t *testing.T) {
 			t.Errorf("ParseSlotType(%q) accepted", s)
 		}
 	}
-	occupying := map[LeaseState]bool{LeaseGranted: true, LeaseRunning: true, LeaseEnding: true}
+	occupying := map[string]bool{apigen.ListLeasesStateGranted.String(): true, apigen.ListLeasesStateRunning.String(): true, apigen.ListLeasesStateEnding.String(): true}
 	for _, s := range []string{"queued", "GRANTED", "running", "EXITED", "failed", "ENDING", "ended"} {
 		st, ok := ParseLeaseState(s)
 		if !ok {
 			t.Fatalf("ParseLeaseState(%q) refused", s)
 		}
-		if st.Occupying() != occupying[st] {
-			t.Errorf("%s occupying = %v", st, st.Occupying())
+		if Occupying(st) != occupying[st] {
+			t.Errorf("%s occupying = %v", st, Occupying(st))
 		}
 	}
 	if _, ok := ParseLeaseState("LOST"); ok {
 		t.Error("an unknown state is refused")
 	}
-	if !SlotWorkspace.NeedsSignIn() || !PoolDesk.NeedsSignIn() || SlotRelease.NeedsSignIn() || SlotImageBuild.NeedsSignIn() {
+	if !NeedsSignIn(apigen.SlotTypeWorkspace.String()) || !NeedsSignIn(PoolDesk) || NeedsSignIn(apigen.SlotTypeRelease.String()) || NeedsSignIn(apigen.SlotTypeImageBuild.String()) {
 		t.Error("only workspace and desk need a sign-in")
 	}
 }
@@ -108,32 +109,32 @@ func TestAllocASpecIsCheckedBeforeItIsHashed(t *testing.T) {
 		`{"image":"registry.example:5000/qits/project-agent:1","project":"p-1"}`,
 	}
 	for _, text := range ok {
-		if _, _, _, err := ValidateSpec(allocSpec(t, text), SlotWorkspace, images); err != nil {
+		if _, _, _, err := ValidateSpec(allocSpec(t, text), apigen.SlotTypeWorkspace.String(), images); err != nil {
 			t.Errorf("%s: %v", text, err)
 		}
 	}
-	_, _, _, err := ValidateSpec(nil, SlotWorkspace, images)
+	_, _, _, err := ValidateSpec(nil, apigen.SlotTypeWorkspace.String(), images)
 	allocWantBadRequest(t, err, "A lease needs a spec object")
-	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"  "}`), SlotWorkspace, images)
+	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"  "}`), apigen.SlotTypeWorkspace.String(), images)
 	allocWantBadRequest(t, err, "spec.image is required")
-	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"docker.io/library/alpine:3"}`), SlotWorkspace, images)
+	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"docker.io/library/alpine:3"}`), apigen.SlotTypeWorkspace.String(), images)
 	allocWantBadRequest(t, err, "not an allowed slot image")
-	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","limits":{"memory":"lots"}}`), SlotWorkspace, nil)
+	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","limits":{"memory":"lots"}}`), apigen.SlotTypeWorkspace.String(), nil)
 	allocWantBadRequest(t, err, "spec.limits.memory is not a valid docker size: lots")
-	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"QITS_RELEASE_IMAGE_BUILDER":"docker"}}`), SlotRelease, nil)
+	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"QITS_RELEASE_IMAGE_BUILDER":"docker"}}`), apigen.SlotTypeRelease.String(), nil)
 	allocWantBadRequest(t, err, "QITS_RELEASE_IMAGE_BUILDER")
-	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"QITS_RELEASE_IMAGE_BUILDER":"rootless-buildkit"}}`), SlotWorkspace, nil)
+	_, _, _, err = ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"QITS_RELEASE_IMAGE_BUILDER":"rootless-buildkit"}}`), apigen.SlotTypeWorkspace.String(), nil)
 	allocWantBadRequest(t, err, "QITS_RELEASE_IMAGE_BUILDER")
-	if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"QITS_RELEASE_IMAGE_BUILDER":"rootless-buildkit"}}`), SlotRelease, nil); err != nil {
+	if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"QITS_RELEASE_IMAGE_BUILDER":"rootless-buildkit"}}`), apigen.SlotTypeRelease.String(), nil); err != nil {
 		t.Fatalf("the rootless builder on a RELEASE lease: %v", err)
 	}
-	_, _, _, err = ValidateSpec(map[string]any{"image": "qits/workspace:1", "project": "p-1", "x": func() {}}, SlotWorkspace, nil)
+	_, _, _, err = ValidateSpec(map[string]any{"image": "qits/workspace:1", "project": "p-1", "x": func() {}}, apigen.SlotTypeWorkspace.String(), nil)
 	allocWantBadRequest(t, err, "could not be encoded")
 }
 
 func TestAllocTheHashIsTheCanonicalForm(t *testing.T) {
 	hash := func(text string) string {
-		_, _, h, err := ValidateSpec(allocSpec(t, text), SlotRelease, nil)
+		_, _, h, err := ValidateSpec(allocSpec(t, text), apigen.SlotTypeRelease.String(), nil)
 		if err != nil {
 			t.Fatalf("%s: %v", text, err)
 		}
@@ -158,25 +159,25 @@ func TestAllocAReleaseRequestLeaseTakesAMountPolicy(t *testing.T) {
 		}
 		return s + "}"
 	}
-	_, canon, withPolicy, err := ValidateSpec(allocSpec(t, release(`"GIT_READ_ONLY"`)), SlotRelease, nil)
+	_, canon, withPolicy, err := ValidateSpec(allocSpec(t, release(`"GIT_READ_ONLY"`)), apigen.SlotTypeRelease.String(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if MountPolicyOf(canon) != "GIT_READ_ONLY" {
 		t.Fatalf("mount policy of %s", canon)
 	}
-	_, canonWithout, without, _ := ValidateSpec(allocSpec(t, release("")), SlotRelease, nil)
+	_, canonWithout, without, _ := ValidateSpec(allocSpec(t, release("")), apigen.SlotTypeRelease.String(), nil)
 	if withPolicy == without || MountPolicyOf(canonWithout) != "" {
 		t.Fatal("a policy is part of the hash")
 	}
-	if _, _, _, err := ValidateSpec(allocSpec(t, release("null")), SlotRelease, nil); err != nil {
+	if _, _, _, err := ValidateSpec(allocSpec(t, release("null")), apigen.SlotTypeRelease.String(), nil); err != nil {
 		t.Fatalf("an explicit null is no policy: %v", err)
 	}
-	if err := requireReadable(SlotRelease, canon, nil); err != nil {
+	if err := requireReadable(apigen.SlotTypeRelease.String(), canon, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{`"STANDARD"`, `"ISOLATED"`, `"git_read_only"`, `"RW"`, `""`, `true`, `{}`} {
-		allocWantBadRequest(t, requireReadable(SlotRelease, []byte(release(bad)), nil), "unknown spec.mountPolicy")
+		allocWantBadRequest(t, requireReadable(apigen.SlotTypeRelease.String(), []byte(release(bad)), nil), "unknown spec.mountPolicy")
 	}
 	if MountPolicyOf(nil) != "" || MountPolicyOf([]byte("[")) != "" {
 		t.Fatal("no spec, no policy")
@@ -274,25 +275,25 @@ func TestAllocTheSmallHelpers(t *testing.T) {
 // granted a slot, so the door refuses it.
 func TestAllocASpecMayNotSetWhatTheSlotPolicyOwnsNorRunAsRoot(t *testing.T) {
 	for _, key := range []string{"HOME", "CLAUDE_CONFIG_DIR", "BUILDKIT_HOST"} {
-		_, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"`+key+`":"/x"}}`), SlotWorkspace, nil)
+		_, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"`+key+`":"/x"}}`), apigen.SlotTypeWorkspace.String(), nil)
 		se, ok := err.(*syserr.Error)
 		if !ok || se.Status != http.StatusBadRequest || se.Code != "ENV_KEY_NOT_ALLOWED" || se.Message != "spec.env."+key+" is set by the slot's policy, not by a lease" {
 			t.Errorf("%s: %v", key, err)
 		}
 	}
 	// Keys the policy does not own, even close ones, are the lease's.
-	if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"HOME_DIR":"/x","home":"/y","QITS_TOKEN":"t"},"project":"p-1"}`), SlotWorkspace, nil); err != nil {
+	if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","env":{"HOME_DIR":"/x","home":"/y","QITS_TOKEN":"t"},"project":"p-1"}`), apigen.SlotTypeWorkspace.String(), nil); err != nil {
 		t.Errorf("other keys: %v", err)
 	}
 	for _, user := range []string{`"0"`, `"0:0"`, `"000"`, `"0:1000"`, `"root"`, `"root:wheel"`, `" ROOT "`, `"Root:0"`, `0`} {
-		_, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","user":`+user+`,"project":"p-1"}`), SlotWorkspace, nil)
+		_, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","user":`+user+`,"project":"p-1"}`), apigen.SlotTypeWorkspace.String(), nil)
 		se, ok := err.(*syserr.Error)
 		if !ok || se.Status != http.StatusBadRequest || !strings.HasPrefix(se.Message, "A slot never runs as root (spec.user ") {
 			t.Errorf("user %s: %v", user, err)
 		}
 	}
 	for _, user := range []string{`"1000"`, `"1000:0"`, `"10"`, `"rooty"`, `1000`, `""`, `null`} {
-		if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","user":`+user+`,"project":"p-1"}`), SlotWorkspace, nil); err != nil {
+		if _, _, _, err := ValidateSpec(allocSpec(t, `{"image":"qits/workspace:1","user":`+user+`,"project":"p-1"}`), apigen.SlotTypeWorkspace.String(), nil); err != nil {
 			t.Errorf("user %s: %v", user, err)
 		}
 	}

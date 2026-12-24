@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 )
 
 // Ported from the Java ReleaseAllocatorTest (qits-3371 and after): the RELEASE rule hands out
@@ -40,24 +41,24 @@ func allocRelTarget(id, name string, slots, pool, poolUsed int) TargetSlots {
 }
 
 func allocBuild(mb int) AllocRequest {
-	return AllocRequest{LeaseID: ids.New().String(), Type: SlotRelease, RequestedAt: allocNext(), ChargeBytes: int64(mb) * allocMB, ReleaseUnits: mb}
+	return AllocRequest{LeaseID: ids.New().String(), Type: apigen.SlotTypeRelease.String(), RequestedAt: allocNext(), ChargeBytes: int64(mb) * allocMB, ReleaseUnits: mb}
 }
 
 func allocCheckout(chargeBytes int64) AllocRequest {
-	return AllocRequest{LeaseID: ids.New().String(), Type: SlotRelease, RequestedAt: allocNext(), ChargeBytes: chargeBytes}
+	return AllocRequest{LeaseID: ids.New().String(), Type: apigen.SlotTypeRelease.String(), RequestedAt: allocNext(), ChargeBytes: chargeBytes}
 }
 
 func allocImage(mb int) AllocRequest {
-	return AllocRequest{LeaseID: ids.New().String(), Type: SlotImageBuild, RequestedAt: allocNext(), ChargeBytes: allocMB, ReleaseUnits: mb}
+	return AllocRequest{LeaseID: ids.New().String(), Type: apigen.SlotTypeImageBuild.String(), RequestedAt: allocNext(), ChargeBytes: allocMB, ReleaseUnits: mb}
 }
 
 func allocPreparer(target string) AllocRequest {
-	return AllocRequest{LeaseID: ids.New().String(), Type: SlotRelease, Priority: 10, RequestedAt: allocT0, PinnedTo: target, ChargeBytes: 6144 * allocMB}
+	return AllocRequest{LeaseID: ids.New().String(), Type: apigen.SlotTypeRelease.String(), Priority: 10, RequestedAt: allocT0, PinnedTo: target, ChargeBytes: 6144 * allocMB}
 }
 
 // allocGrowth is a growth of a lease placed on target: it holds held and asks to hold wanted.
 func allocGrowth(lease, target string, held, wanted int, asked time.Time) AllocRequest {
-	return AllocRequest{LeaseID: lease, Type: SlotRelease, RequestedAt: asked, PinnedTo: target, ReleaseUnits: maxInt(0, wanted-held)}
+	return AllocRequest{LeaseID: lease, Type: apigen.SlotTypeRelease.String(), RequestedAt: asked, PinnedTo: target, ReleaseUnits: maxInt(0, wanted-held)}
 }
 
 func allocForRun(r AllocRequest, run string, started time.Time, priority int) AllocRequest {
@@ -135,14 +136,14 @@ func TestAllocAnyNumberOfLeasesFitWhileTheirMemoryFits(t *testing.T) {
 
 func TestAllocReleaseLeasesTakeNoSlotAndTheSlotRuleNeverGrantsOne(t *testing.T) {
 	busy := allocRelTarget(allocA, "alpha", 2, 8000, 5000)
-	busy.Used = map[SlotType]int{SlotRelease: 5}
+	busy.Used = map[SlotType]int{apigen.SlotTypeRelease.String(): 5}
 	if busy.UsedTotal() != 0 || busy.Free() != 2 {
 		t.Fatalf("used %d free %d", busy.UsedTotal(), busy.Free())
 	}
-	if SlotsFit(busy, SlotRelease) || SlotsFit(busy, SlotImageBuild) {
+	if SlotsFit(busy, apigen.SlotTypeRelease.String()) || SlotsFit(busy, apigen.SlotTypeImageBuild.String()) {
 		t.Fatal("the slot rule grants no release lease")
 	}
-	if CanEverRun(4, nil, nil, SlotRelease) {
+	if CanEverRun(4, nil, nil, apigen.SlotTypeRelease.String()) {
 		t.Fatal("RELEASE never runs by slots")
 	}
 	if !CanEverRun(4, nil, nil, PoolDesk) {
@@ -189,7 +190,7 @@ func TestAllocAReleaseLeaseGoesWhereTheMostReleaseMemoryIsFree(t *testing.T) {
 func TestAllocAPinnedReleaseLeaseWaitsOnItsVolumesTargetOnly(t *testing.T) {
 	alpha := allocRelTarget(allocA, "alpha", 4, 8000, 6000)
 	beta := allocRelTarget(allocB, "beta", 4, 8000, 0)
-	pinned := AllocRequest{LeaseID: ids.New().String(), Type: SlotRelease, RequestedAt: allocT0, PinnedTo: allocA, ChargeBytes: 4000 * allocMB, ReleaseUnits: 4000}
+	pinned := AllocRequest{LeaseID: ids.New().String(), Type: apigen.SlotTypeRelease.String(), RequestedAt: allocT0, PinnedTo: allocA, ChargeBytes: 4000 * allocMB, ReleaseUnits: 4000}
 	d := Allocate([]TargetSlots{alpha, beta}, []AllocRequest{pinned}, nil)[0]
 	if d.Granted() || d.Detail != "target alpha has 2000 of 8000 MB of release memory free, not 4000" {
 		t.Fatalf("decision %+v", d)
@@ -366,21 +367,21 @@ func TestAllocAZeroMegabyteLeaseNeverTakesMemoryOutsideThePool(t *testing.T) {
 	if why := requestRefusal(next, allocCheckout(allocGiB)); why != "target workstation has 448 of 24000 MB of release memory free, not 1024" {
 		t.Fatalf("refusal %q", why)
 	}
-	if !MemoryFits(next, SlotWorkspace, 6*allocGiB) {
+	if !MemoryFits(next, apigen.SlotTypeWorkspace.String(), 6*allocGiB) {
 		t.Fatal("a WORKSPACE lease still has the whole of the memory beside the pool")
 	}
 }
 
 func TestAllocTheCapacityReadCountsReleaseInMegabytes(t *testing.T) {
 	alpha := allocRelTarget(allocA, "alpha", 4, 8000, 0)
-	g := Grantable([]TargetSlots{alpha}, []AllocRequest{allocCheckout(allocGiB), allocCheckout(allocGiB)}, SlotRelease, 0, nil)
+	g := Grantable([]TargetSlots{alpha}, []AllocRequest{allocCheckout(allocGiB), allocCheckout(allocGiB)}, apigen.SlotTypeRelease.String(), 0, nil)
 	if g[0].Grantable != 8000-2048 {
 		t.Fatalf("two queued containers hold 2048: %+v", g[0])
 	}
 
 	alpha = allocRelTarget(allocA, "alpha", 4, 8000, 4000)
 	beta := allocRelTarget(allocB, "beta", 4, 0, 0)
-	g = Grantable([]TargetSlots{alpha, beta}, []AllocRequest{allocBuild(1000)}, SlotRelease, 0, nil)
+	g = Grantable([]TargetSlots{alpha, beta}, []AllocRequest{allocBuild(1000)}, apigen.SlotTypeRelease.String(), 0, nil)
 	if g[0].Held != 4000 || g[0].Grantable != 3000 || g[0].Detail != nil {
 		t.Fatalf("alpha %+v", g[0])
 	}
@@ -391,11 +392,11 @@ func TestAllocTheCapacityReadCountsReleaseInMegabytes(t *testing.T) {
 
 func TestAllocTheSlotsTotalByMemoryIsNeverPricedByARelease(t *testing.T) {
 	c14 := 14 * allocGiB
-	prices := map[SlotType]int64{SlotRelease: 100 * allocMB}
+	prices := map[SlotType]int64{apigen.SlotTypeRelease.String(): 100 * allocMB}
 	if got := SlotsByMemory(&c14, nil, prices); got != nil {
 		t.Fatalf("priced by a release: %d", *got)
 	}
-	prices[SlotWorkspace] = 6 * allocGiB
+	prices[apigen.SlotTypeWorkspace.String()] = 6 * allocGiB
 	if got := SlotsByMemory(&c14, nil, prices); got == nil || *got != 2 {
 		t.Fatalf("SlotsByMemory = %v, want 2", got)
 	}
@@ -437,11 +438,11 @@ func TestAllocTheBuilderHoldsOnlyImageBuilds(t *testing.T) {
 	if why := requestRefusal(allocWithBuilder(allocA, "alpha", 24000, 1000, 1000), allocImage(10000)); !strings.Contains(why, "builder has 7192 of 8192 MB free") {
 		t.Fatalf("refusal %q", why)
 	}
-	g := Grantable([]TargetSlots{allocWithBuilder(allocA, "alpha", 24000, 4000, 4000)}, nil, SlotImageBuild, 0, nil)
+	g := Grantable([]TargetSlots{allocWithBuilder(allocA, "alpha", 24000, 4000, 4000)}, nil, apigen.SlotTypeImageBuild.String(), 0, nil)
 	if g[0].Grantable != 4192 {
 		t.Fatalf("bound by the builder: %+v", g[0])
 	}
-	g = Grantable([]TargetSlots{allocWithBuilder(allocA, "alpha", 24000, 8192, 8192)}, nil, SlotImageBuild, 0, nil)
+	g = Grantable([]TargetSlots{allocWithBuilder(allocA, "alpha", 24000, 8192, 8192)}, nil, apigen.SlotTypeImageBuild.String(), 0, nil)
 	if g[0].Grantable != 0 || g[0].Detail == nil || *g[0].Detail != "target alpha's builder has 0 of 8192 MB free for image builds, not 1" {
 		t.Fatalf("a full builder grants none and says why: %+v", g[0])
 	}
@@ -512,7 +513,7 @@ func TestAllocABigAskIsNeverPassedByASmallOneOnItsTarget(t *testing.T) {
 }
 
 func TestAllocAnAskThatNeverFitsHoldsNothingBack(t *testing.T) {
-	huge := AllocRequest{LeaseID: ids.New().String(), Type: SlotRelease, RequestedAt: allocT0, PinnedTo: allocLap, ChargeBytes: 14000 * allocMB, ReleaseUnits: 14000}
+	huge := AllocRequest{LeaseID: ids.New().String(), Type: apigen.SlotTypeRelease.String(), RequestedAt: allocT0, PinnedTo: allocLap, ChargeBytes: 14000 * allocMB, ReleaseUnits: 14000}
 	step := allocGrowth(ids.New().String(), allocLap, allocIdle, 6000, allocT0.Add(time.Second))
 	prep := allocGrowth(ids.New().String(), allocLap, allocIdle, 1000, allocT0.Add(2*time.Second))
 	ds := Allocate([]TargetSlots{allocRelTarget(allocLap, "qits-laptop", 0, 13000, 2*allocIdle)}, []AllocRequest{huge, step, prep}, nil)
@@ -533,7 +534,7 @@ func TestAllocAnAskThatNeverFitsHoldsNothingBack(t *testing.T) {
 
 func TestAllocAWaitingImageBuildOfAnOlderRunTakesTheNextFreeMemoryOnAnyTarget(t *testing.T) {
 	mk := func(mb int, asked, started int, run string) AllocRequest {
-		r := AllocRequest{LeaseID: ids.New().String(), Type: SlotImageBuild, RequestedAt: allocT0.Add(time.Duration(asked) * time.Second), ChargeBytes: int64(mb) * allocMB, ReleaseUnits: mb}
+		r := AllocRequest{LeaseID: ids.New().String(), Type: apigen.SlotTypeImageBuild.String(), RequestedAt: allocT0.Add(time.Duration(asked) * time.Second), ChargeBytes: int64(mb) * allocMB, ReleaseUnits: mb}
 		return allocForRun(r, run, allocT0.Add(time.Duration(started)*time.Second), 0)
 	}
 	two := mk(6000, 10, 2, "rr-2")
@@ -592,16 +593,16 @@ func TestAllocWhatRunsKeepNeverExceedsWhatATargetOffers(t *testing.T) {
 	for i, mb := range []int{5120, 5120, 4372, 4372, 3808} {
 		keeps = append(keeps, RunKeep{TargetID: allocA, Run: fmt.Sprintf("qits-release/rel-rr-%d", i), StartedAt: allocT0.Add(time.Duration(i) * time.Second), KeepMB: mb})
 	}
-	room := Grantable([]TargetSlots{laptop, proof}, nil, SlotRelease, 0, keeps)
+	room := Grantable([]TargetSlots{laptop, proof}, nil, apigen.SlotTypeRelease.String(), 0, keeps)
 	if room[0].Grantable != 0 || room[1].Grantable != 20000-448 {
 		t.Fatalf("the laptop's runs keep it: %+v", room)
 	}
-	free := Grantable([]TargetSlots{laptop, proof}, nil, SlotRelease, 0, nil)
+	free := Grantable([]TargetSlots{laptop, proof}, nil, apigen.SlotTypeRelease.String(), 0, nil)
 	if free[0].Grantable != 13000-1512 {
 		t.Fatalf("without keeps: %+v", free)
 	}
 	waits := allocForRun(allocGrowth(ids.New().String(), allocA, 128, 5248, allocT0.Add(time.Minute)), "qits-release/rel-rr-9", allocT0.Add(time.Minute), 0)
-	behind := Grantable([]TargetSlots{laptop, proof}, []AllocRequest{waits}, SlotRelease, 0, keeps)
+	behind := Grantable([]TargetSlots{laptop, proof}, []AllocRequest{waits}, apigen.SlotTypeRelease.String(), 0, keeps)
 	if behind[0].Grantable != 0 {
 		t.Fatalf("a waiting growth is held back: %+v", behind[0])
 	}
@@ -642,7 +643,7 @@ func TestAllocCPUsAndLearnedPeaksBoundWhatANodeTakes(t *testing.T) {
 	if !strings.Contains(requestRefusal(busy, allocBuild(1536)), "CPUs are busy") || allocBuilds(busy, 20, 1536) != 0 {
 		t.Fatal("a busy node takes nothing that adds memory")
 	}
-	if why := releaseRefusal(busy, SlotRelease, 0, 0); why != "" {
+	if why := releaseRefusal(busy, apigen.SlotTypeRelease.String(), 0, 0); why != "" {
 		t.Fatalf("an idle container still goes there: %q", why)
 	}
 	// Unknown CPUs never hold work back.

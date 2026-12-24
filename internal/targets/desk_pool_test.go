@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
@@ -93,7 +94,7 @@ func TestTheDeskPoolGrantsWhatTheDeskTypeDid(t *testing.T) {
 	for _, c := range []int64{0, 6, 11, 12, 20} {
 		memories = append(memories, &c)
 	}
-	oldType := map[targets.SlotType]string{targets.SlotWorkspace: oldWorkspace, targets.PoolDesk: oldDesk}
+	oldType := map[targets.SlotType]string{apigen.SlotTypeWorkspace.String(): oldWorkspace, targets.PoolDesk: oldDesk}
 	cases, granted := 0, 0
 	for total := range 5 {
 		for resW := range 4 {
@@ -113,11 +114,11 @@ func TestTheDeskPoolGrantsWhatTheDeskTypeDid(t *testing.T) {
 											max: map[string]*int{oldWorkspace: maxW, oldDesk: maxD}, capacity: capacity, committed: committed,
 											price: map[string]int64{oldWorkspace: 6, oldDesk: priceD}}
 										now := targets.TargetSlots{ID: "t", Name: "t", Total: total, Connected: true, SignedIn: true,
-											Reservations: map[targets.SlotType]int{targets.SlotWorkspace: resW, targets.PoolDesk: resD},
-											Maximums:     map[targets.SlotType]*int{targets.SlotWorkspace: maxW, targets.PoolDesk: maxD},
-											Used:         map[targets.SlotType]int{targets.SlotWorkspace: usedW, targets.PoolDesk: usedD},
+											Reservations: map[targets.SlotType]int{apigen.SlotTypeWorkspace.String(): resW, targets.PoolDesk: resD},
+											Maximums:     map[targets.SlotType]*int{apigen.SlotTypeWorkspace.String(): maxW, targets.PoolDesk: maxD},
+											Used:         map[targets.SlotType]int{apigen.SlotTypeWorkspace.String(): usedW, targets.PoolDesk: usedD},
 											Memory: targets.MemoryState{CapacityBytes: capacity, CommittedBytes: committed,
-												LastCharge: map[targets.SlotType]int64{targets.SlotWorkspace: 6, targets.PoolDesk: priceD}}}
+												LastCharge: map[targets.SlotType]int64{apigen.SlotTypeWorkspace.String(): 6, targets.PoolDesk: priceD}}}
 										for _, reserved := range []bool{false, true} {
 											st := targets.SlotTypeCounted(store.Lease{SlotType: "WORKSPACE", Reserved: reserved})
 											was := oldType[st]

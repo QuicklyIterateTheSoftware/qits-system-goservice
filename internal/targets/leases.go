@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
@@ -111,17 +112,17 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 		return LeaseView{}, err
 	}
 
-	if in.Reserved && st != SlotWorkspace {
+	if in.Reserved && st != apigen.SlotTypeWorkspace.String() {
 		return LeaseView{}, syserr.BadRequest("Only a WORKSPACE lease asks for reserved capacity")
 	}
 
 	// Release memory validation
-	if !st.UsesReleaseMemory() {
+	if !UsesReleaseMemory(st) {
 		if in.ReleaseMemory != nil {
 			return LeaseView{}, syserr.BadRequest("Only a RELEASE or IMAGE_BUILD lease takes releaseMemory")
 		}
 	} else {
-		if (in.ReleaseMemory == nil && st != SlotImageBuild) || (in.ReleaseMemory != nil && *in.ReleaseMemory < 0) {
+		if (in.ReleaseMemory == nil && st != apigen.SlotTypeImageBuild.String()) || (in.ReleaseMemory != nil && *in.ReleaseMemory < 0) {
 			return LeaseView{}, syserr.BadRequest(fmt.Sprintf("A %s lease needs releaseMemory: the MB it takes, or 0", st))
 		}
 		if in.WorkKey == nil {
@@ -132,7 +133,7 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 		}
 	}
 	var releaseMem *int32
-	if st == SlotImageBuild {
+	if st == apigen.SlotTypeImageBuild.String() {
 		if in.ReleaseMemory == nil || *in.ReleaseMemory <= 0 {
 			v := int32(maxInt(1, s.cfg.Targets.ReleaseImageBuildMemory))
 			releaseMem = &v
@@ -148,11 +149,11 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 	// Repository validation
 	var repoName *string
 	if in.Repository != nil {
-		if st == SlotImageBuild {
+		if st == apigen.SlotTypeImageBuild.String() {
 			if err := validateGitBuild(in); err != nil {
 				return LeaseView{}, err
 			}
-		} else if st != SlotRelease {
+		} else if st != apigen.SlotTypeRelease.String() {
 			return LeaseView{}, syserr.BadRequest("Only a RELEASE or IMAGE_BUILD lease names a repository")
 		}
 		if !reRepoName.MatchString(in.Repository.Name) || strings.HasSuffix(in.Repository.Name, ".git") {
@@ -169,7 +170,7 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 
 	// ImageBuild validation
 	var imageBuildBytes []byte
-	if st != SlotImageBuild {
+	if st != apigen.SlotTypeImageBuild.String() {
 		if in.ImageBuild != nil {
 			return LeaseView{}, syserr.BadRequest("Only an IMAGE_BUILD lease takes imageBuild")
 		}
@@ -205,7 +206,7 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 	if err != nil {
 		return LeaseView{}, err
 	}
-	if st == SlotAdhoc {
+	if st == apigen.SlotTypeAdhoc.String() {
 		if specMap, err = adhocSpec(specMap, s.addresses.RegistryHost(), s.cfg.Targets.SlotImages); err != nil {
 			return LeaseView{}, err
 		}
@@ -217,7 +218,7 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 	}
 	hash := SpecHash(canonSpec)
 
-	if st.OnTarget() {
+	if OnTarget(st) {
 		if err := requireReadable(st, canonSpec, imageBuildBytes); err != nil {
 			return LeaseView{}, err
 		}
@@ -234,13 +235,13 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 
 	now := time.Now().UTC()
 	var created store.Lease
-	release := st == SlotRelease && in.WorkKey != nil && strings.HasPrefix(*in.WorkKey, ReleaseWorkKeyPrefix)
+	release := st == apigen.SlotTypeRelease.String() && in.WorkKey != nil && strings.HasPrefix(*in.WorkKey, ReleaseWorkKeyPrefix)
 	if release {
 		s.releaseAdmitMu.Lock()
 		defer s.releaseAdmitMu.Unlock()
 	}
 	err = s.withTx(ctx, func(q *store.Queries) error {
-		if in.WorkKey != nil && st.OnTarget() {
+		if in.WorkKey != nil && OnTarget(st) {
 			if vol, verr := q.GetWorkVolume(ctx, store.GetWorkVolumeParams{OwnerApp: ownerApp, WorkKey: *in.WorkKey}); verr == nil {
 				if vol.LostAt != nil {
 					return syserr.Conflict(syserr.WorkVolumeLost,
@@ -265,7 +266,7 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 		var cerr error
 		created, cerr = q.CreateLease(ctx, store.CreateLeaseParams{
 			ID:            ids.New().String(),
-			SlotType:      string(st),
+			SlotType:      st,
 			OwnerApp:      ownerApp,
 			OwnerRef:      in.OwnerRef,
 			ProjectID:     in.ProjectID,
@@ -273,7 +274,7 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 			PinTargetID:   in.PinTargetID,
 			AvoidTargetID: in.AvoidTargetID,
 			Priority:      int32(in.Priority),
-			State:         string(LeaseQueued),
+			State:         apigen.ListLeasesStateQueued.String(),
 			Spec:          canonSpec,
 			SpecHash:      &hash,
 			Adopt:         adoptBytes,
@@ -293,7 +294,7 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 		return LeaseView{}, err
 	}
 	s.events.LeaseChanged(ctx, created, nil)
-	if st.OnTarget() {
+	if OnTarget(st) {
 		s.RequestPass()
 	}
 	return s.leaseView(ctx, created), nil
@@ -323,7 +324,7 @@ func (s *Service) applyReleaseLimit(spec map[string]any, st SlotType, releaseMem
 		return spec
 	}
 	mem := s.cfg.Targets.ReleaseCheckoutMemory
-	if st == SlotRelease {
+	if st == apigen.SlotTypeRelease.String() {
 		if *releaseMem > 0 {
 			mem = fmt.Sprintf("%dm", *releaseMem)
 		} else {
@@ -418,21 +419,21 @@ func (s *Service) ResizeLease(ctx context.Context, id, ownerApp string, memoryMB
 			}
 			return gerr
 		}
-		if l.SlotType != string(SlotRelease) {
+		if l.SlotType != apigen.SlotTypeRelease.String() {
 			return syserr.Conflict(syserr.NotAReleaseLease, fmt.Sprintf("Lease %s is %s; only RELEASE memory is resized", id, l.SlotType))
 		}
 		mb := int32(*memoryMB)
-		switch LeaseState(l.State) {
-		case LeaseQueued:
+		switch l.State {
+		case apigen.ListLeasesStateQueued.String():
 			l.ReleaseMemory = &mb
 			var specMap map[string]any
 			_ = json.Unmarshal(l.Spec, &specMap)
-			specMap = s.applyReleaseLimit(specMap, SlotRelease, &mb)
+			specMap = s.applyReleaseLimit(specMap, apigen.SlotTypeRelease.String(), &mb)
 			canon, _ := CanonicalJSON(specMap)
 			h := SpecHash(canon)
 			l.Spec = canon
 			l.SpecHash = &h
-		case LeaseGranted, LeaseRunning:
+		case apigen.ListLeasesStateGranted.String(), apigen.ListLeasesStateRunning.String():
 			wanted := s.poolHoldAt(*memoryMB)
 			curHold := s.grantHoldOf(l)
 			if wanted > curHold && l.TargetID != nil {
@@ -499,7 +500,7 @@ func (s *Service) ReplaceLeaseSpec(ctx context.Context, id, ownerApp string, giv
 	if err != nil {
 		return LeaseView{}, err
 	}
-	if st == SlotAdhoc {
+	if st == apigen.SlotTypeAdhoc.String() {
 		if specMap, err = adhocSpec(specMap, s.addresses.RegistryHost(), s.cfg.Targets.SlotImages); err != nil {
 			return LeaseView{}, err
 		}
@@ -511,7 +512,7 @@ func (s *Service) ReplaceLeaseSpec(ctx context.Context, id, ownerApp string, giv
 		return LeaseView{}, syserr.BadRequest("spec could not be encoded")
 	}
 	hash := SpecHash(canon)
-	if st.OnTarget() {
+	if OnTarget(st) {
 		if err := requireReadable(st, canon, nil); err != nil {
 			return LeaseView{}, err
 		}
@@ -529,7 +530,7 @@ func (s *Service) ReplaceLeaseSpec(ctx context.Context, id, ownerApp string, giv
 			}
 			return gerr
 		}
-		if l.State == string(LeaseEnding) || l.State == string(LeaseEnded) {
+		if l.State == apigen.ListLeasesStateEnding.String() || l.State == apigen.ListLeasesStateEnded.String() {
 			return syserr.Conflict(syserr.LeaseEnding, fmt.Sprintf("Lease %s is %s; it takes no spec", id, l.State))
 		}
 		if isAdhoc(l) && l.Claimant != nil {
@@ -611,9 +612,9 @@ func (s *Service) EndLeaseByOperator(ctx context.Context, id string, op Operator
 	return s.leaseView(ctx, ended), nil
 }
 
-func (s *Service) endOneLease(ctx context.Context, id string, byOperator bool, detail *string) (store.Lease, LeaseState, error) {
+func (s *Service) endOneLease(ctx context.Context, id string, byOperator bool, detail *string) (store.Lease, string, error) {
 	var ended store.Lease
-	var before LeaseState
+	var before string
 	now := time.Now().UTC()
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		l, gerr := q.GetLeaseForUpdate(ctx, id)
@@ -623,18 +624,18 @@ func (s *Service) endOneLease(ctx context.Context, id string, byOperator bool, d
 			}
 			return gerr
 		}
-		before = LeaseState(l.State)
-		if before == LeaseEnded || (before == LeaseEnding && !byOperator) {
+		before = l.State
+		if before == apigen.ListLeasesStateEnded.String() || (before == apigen.ListLeasesStateEnding.String() && !byOperator) {
 			ended = l
 			return nil
 		}
 		// The holder ends a claimed ADHOC lease (qits-4754): it learns of the end from its next report.
 		targetAbsent := !isAdhoc(l) && (l.TargetID == nil || s.registry.AbsentSince(ctx, *l.TargetID) != nil)
-		if before == LeaseEnding || before == LeaseQueued || before == LeaseExited || before == LeaseFailed || targetAbsent {
-			l.State = string(LeaseEnded)
+		if before == apigen.ListLeasesStateEnding.String() || before == apigen.ListLeasesStateQueued.String() || before == apigen.ListLeasesStateExited.String() || before == apigen.ListLeasesStateFailed.String() || targetAbsent {
+			l.State = apigen.ListLeasesStateEnded.String()
 			l.EndedAt = &now
 		} else {
-			l.State = string(LeaseEnding)
+			l.State = apigen.ListLeasesStateEnding.String()
 			l.EndingSince = &now
 			l.EndingNudgedAt = nil
 		}
@@ -707,14 +708,14 @@ func (s *Service) refreshOneLease(ctx context.Context, id string) (store.Lease, 
 		if err := refuseAdhoc(l, "its container is not refreshed"); err != nil {
 			return err
 		}
-		if l.State != string(LeaseRunning) {
+		if l.State != apigen.ListLeasesStateRunning.String() {
 			return syserr.Conflict(syserr.LeaseNotRunning, fmt.Sprintf("Lease %s is %s; only a RUNNING lease is refreshed", id, l.State))
 		}
 		// A refresh makes the container again. A target whose runner was put back to an older one
 		// would make it with every project's session files (qits-4739). A lease from before
 		// PROJECT_REQUIRED names no project and is refreshed all the same: it sees those files
 		// already, and without the refresh it would keep resolvers that no longer answer.
-		if err := s.requireProjectSessionsWhereKnown(ctx, q, SlotType(l.SlotType), l.Spec, l.OwnerApp, l.WorkKey, l.PinTargetID, l.TargetID); err != nil {
+		if err := s.requireProjectSessionsWhereKnown(ctx, q, l.SlotType, l.Spec, l.OwnerApp, l.WorkKey, l.PinTargetID, l.TargetID); err != nil {
 			return err
 		}
 		l.Generation++
@@ -751,12 +752,12 @@ func (s *Service) ReprioritizeLease(ctx context.Context, id, ownerApp string, pr
 			}
 			return gerr
 		}
-		ls := LeaseState(l.State)
-		if ls != LeaseQueued && ls != LeaseGranted && ls != LeaseRunning {
+		ls := l.State
+		if ls != apigen.ListLeasesStateQueued.String() && ls != apigen.ListLeasesStateGranted.String() && ls != apigen.ListLeasesStateRunning.String() {
 			return syserr.NotFound("No lease " + id + " that waits or runs")
 		}
 		st, _ := ParseSlotType(l.SlotType)
-		if !st.UsesReleaseMemory() {
+		if !UsesReleaseMemory(st) {
 			return syserr.Conflict(syserr.NotAReleaseLease, fmt.Sprintf("Lease %s is %s; only release work is re-ranked", id, l.SlotType))
 		}
 		if l.WorkKey != nil && strings.HasPrefix(*l.WorkKey, ReleaseWorkKeyPrefix) && !isPreparer(l) {
@@ -1067,17 +1068,17 @@ func (s *Service) GetReleasePreparer(ctx context.Context) (ReleasePreparerView, 
 }
 
 func (s *Service) PutReleasePreparer(ctx context.Context, ownerApp string, spec map[string]any) (ReleasePreparerView, error) {
-	specMap, _, _, err := ValidateSpec(spec, SlotRelease, s.cfg.Targets.SlotImages)
+	specMap, _, _, err := ValidateSpec(spec, apigen.SlotTypeRelease.String(), s.cfg.Targets.SlotImages)
 	if err != nil {
 		return ReleasePreparerView{}, err
 	}
 	zero := int32(0)
-	specMap = s.applyReleaseLimit(specMap, SlotRelease, &zero)
+	specMap = s.applyReleaseLimit(specMap, apigen.SlotTypeRelease.String(), &zero)
 	canon, err := CanonicalJSON(specMap)
 	if err != nil {
 		return ReleasePreparerView{}, syserr.BadRequest("spec could not be encoded")
 	}
-	if err := requireReadable(SlotRelease, canon, nil); err != nil {
+	if err := requireReadable(apigen.SlotTypeRelease.String(), canon, nil); err != nil {
 		return ReleasePreparerView{}, err
 	}
 	hash := SpecHash(canon)
@@ -1171,17 +1172,17 @@ func (s *Service) ReconcileReleasePreparers(ctx context.Context) {
 		}
 		if offers && !has {
 			zero := int32(0)
-			role := protocol.RolePreparer
+			role := apigen.LeaseRolePreparer.String()
 			pin := t.ID
 			h := prep.SpecHash
 			created, cerr := s.q.CreateLease(ctx, store.CreateLeaseParams{
 				ID:            ids.New().String(),
-				SlotType:      string(SlotRelease),
+				SlotType:      apigen.SlotTypeRelease.String(),
 				OwnerApp:      prep.OwnerApp,
 				OwnerRef:      PreparerOwnerRefPrefix + t.ID,
 				PinTargetID:   &pin,
 				Priority:      0,
-				State:         string(LeaseQueued),
+				State:         apigen.ListLeasesStateQueued.String(),
 				Spec:          prep.Spec,
 				SpecHash:      &h,
 				RequestedAt:   now,
@@ -1227,7 +1228,7 @@ func (s *Service) refreshRunningExecs(ctx context.Context, l store.Lease) {
 		return
 	}
 	now := time.Now().UTC()
-	if l.State != string(LeaseRunning) || l.TargetID == nil {
+	if l.State != apigen.ListLeasesStateRunning.String() || l.TargetID == nil {
 		s.settleRunningExecs(ctx, l, running, nil, nil, "its lease is "+l.State, false, now)
 		return
 	}
@@ -1397,7 +1398,7 @@ func (s *Service) StartLeaseExec(ctx context.Context, leaseID, ownerApp string, 
 	if err := refuseAdhoc(l, "no command runs in it from here"); err != nil {
 		return LeaseExecView{}, false, err
 	}
-	if l.State != string(LeaseRunning) || l.TargetID == nil {
+	if l.State != apigen.ListLeasesStateRunning.String() || l.TargetID == nil {
 		return LeaseExecView{}, false, syserr.Conflict(syserr.LeaseNotRunning, fmt.Sprintf("Lease %s is %s; commands run only in a RUNNING lease", leaseID, l.State))
 	}
 
@@ -1534,7 +1535,7 @@ func (s *Service) ReadLeaseExecLog(ctx context.Context, leaseID, execID, ownerAp
 	if execRow.LeaseID != leaseID {
 		return LeaseExecLogPageView{}, syserr.New(http.StatusNotFound, syserr.NoSuchExec, "No exec "+execID+" in lease "+leaseID)
 	}
-	if l.TargetID == nil || l.State != string(LeaseRunning) {
+	if l.TargetID == nil || l.State != apigen.ListLeasesStateRunning.String() {
 		return LeaseExecLogPageView{}, syserr.Conflict(syserr.LeaseNotRunning, fmt.Sprintf("Lease %s is %s; its commands' logs went with its container", leaseID, l.State))
 	}
 	se := execRow.SecretEnv

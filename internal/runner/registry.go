@@ -7,16 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
-)
-
-// ConnectionState matches TargetRegistry.ConnectionState in Java.
-type ConnectionState string
-
-const (
-	ConnConnected    ConnectionState = "CONNECTED"
-	ConnUpgrading    ConnectionState = "UPGRADING"
-	ConnDisconnected ConnectionState = "DISCONNECTED"
 )
 
 // Sender is the write half of a live runner WebSocket connection.
@@ -37,7 +29,7 @@ type DroppedStore interface {
 }
 
 // ConnectionListener is notified when a target's effective connection state flips.
-type ConnectionListener func(targetID string, connected bool, state ConnectionState, upgradingTo *string, runnerVersion *string)
+type ConnectionListener func(targetID string, connected bool, state apigen.TargetConnectionState, upgradingTo *string, runnerVersion *string)
 
 // SlotInfo carries live connection metadata for one target.
 type Session struct {
@@ -82,7 +74,7 @@ type Registry struct {
 }
 
 type announcedState struct {
-	state       ConnectionState
+	state       apigen.TargetConnectionState
 	upgradingTo string
 }
 
@@ -381,20 +373,20 @@ func (r *Registry) ProjectSessions(connID string) bool {
 }
 
 // ConnectionStateOf returns (CONNECTED|UPGRADING|DISCONNECTED, upgradingTo, runnerVersion).
-func (r *Registry) ConnectionStateOf(targetID string) (ConnectionState, *string, *string) {
+func (r *Registry) ConnectionStateOf(targetID string) (apigen.TargetConnectionState, *string, *string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.stateLocked(targetID)
 }
 
-func (r *Registry) stateLocked(targetID string) (ConnectionState, *string, *string) {
+func (r *Registry) stateLocked(targetID string) (apigen.TargetConnectionState, *string, *string) {
 	if s := r.servingLocked(targetID); s != nil {
 		var ver *string
 		if s.RunnerVersion != "" {
 			v := s.RunnerVersion
 			ver = &v
 		}
-		return ConnConnected, nil, ver
+		return apigen.TargetConnectionStateConnected, nil, ver
 	}
 	for _, s := range r.byTarget[targetID] {
 		if s.Greeted && s.Draining && s.Sender.IsOpen() {
@@ -407,10 +399,10 @@ func (r *Registry) stateLocked(targetID string) (ConnectionState, *string, *stri
 				v := s.RunnerVersion
 				ver = &v
 			}
-			return ConnUpgrading, up, ver
+			return apigen.TargetConnectionStateUpgrading, up, ver
 		}
 	}
-	return ConnDisconnected, nil, nil
+	return apigen.TargetConnectionStateDisconnected, nil, nil
 }
 
 // Present reports whether the target is serving or within reconnectGrace of its drop.
@@ -586,12 +578,12 @@ func (r *Registry) prepareAnnounceLocked(targetID string, fallbackVer *string) f
 	if hadPrev && prev.state == state && prev.upgradingTo == upStr {
 		return nil
 	}
-	if !hadPrev && state == ConnDisconnected {
+	if !hadPrev && state == apigen.TargetConnectionStateDisconnected {
 		return nil
 	}
 	r.announced[targetID] = announcedState{state: state, upgradingTo: upStr}
 	listener := r.onConnChange
-	connected := state == ConnConnected
+	connected := state == apigen.TargetConnectionStateConnected
 	return func() {
 		listener(targetID, connected, state, upTo, ver)
 	}

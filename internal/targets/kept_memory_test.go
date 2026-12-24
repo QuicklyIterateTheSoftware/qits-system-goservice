@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
@@ -44,7 +45,7 @@ func (f *offlineFleet) poolUsed() int {
 	if err != nil || v.ReleaseMemory == nil {
 		f.t.Fatalf("target view: %+v %v", v.ReleaseMemory, err)
 	}
-	c, err := f.svc.Capacity(f.ctx, targets.SlotRelease)
+	c, err := f.svc.Capacity(f.ctx, apigen.SlotTypeRelease.String())
 	if err != nil {
 		f.t.Fatalf("capacity: %v", err)
 	}

@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
-	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
 
 // OfflineTargetsTest, its failures: the sweep of a target offline past the grace, when the database
@@ -84,7 +84,7 @@ func TestAllocWhatTheOfflineSweepDoesWhenTheDatabaseFailsAStep(t *testing.T) {
 			if c.volumeIsLost != (err == nil && v.LostAt != nil) {
 				t.Fatalf("volume lost: want %v, got %+v %v", c.volumeIsLost, v.LostAt, err)
 			}
-			if wantEnded := c.ended == 1; (f.leaseRow(id).State == string(targets.LeaseEnded)) != wantEnded {
+			if wantEnded := c.ended == 1; (f.leaseRow(id).State == apigen.ListLeasesStateEnded.String()) != wantEnded {
 				t.Fatalf("lease %s, want ended=%v", f.leaseRow(id).State, wantEnded)
 			}
 			if wantFailed := c.failedExecs == 1; (f.execRow(exec).State == "FAILED") != wantFailed {
