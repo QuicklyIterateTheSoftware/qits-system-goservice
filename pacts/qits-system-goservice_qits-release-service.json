@@ -1,0 +1,76 @@
+{
+  "consumer": {
+    "name": "qits-system-goservice"
+  },
+  "interactions": [
+    {
+      "comments": {
+        "references": {
+          "qits-event": {
+            "app": "qits-release-service",
+            "event": "SoftwareRelease",
+            "listener": "system.targets.warm-images-v2",
+            "scenario": "release"
+          }
+        }
+      },
+      "contents": {
+        "content": {
+          "packageName": "qits/contract-suite-app",
+          "packageType": "docker",
+          "repoName": "contract-suite-app",
+          "version": "2026.1208.170000"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "SoftwareRelease published by release to system.targets.warm-images-v2",
+      "matchingRules": {
+        "body": {
+          "$.packageName": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.repoName": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.version": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "scenario release"
+        }
+      ],
+      "type": "Asynchronous/Messages"
+    }
+  ],
+  "metadata": {
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "qits-release-service"
+  }
+}

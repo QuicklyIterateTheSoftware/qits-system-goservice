@@ -29,3 +29,5 @@ contracts:
     qits-onboarding-goservice: { packages: [maven] }
     # qits-4786: a target's runner image is pinned only to a tag qits-artifacts holds.
     qits-artifacts-goservice: { packages: [maven] }
+    # The SoftwareRelease the warm-images listener reads (qits-5245).
+    qits-release-service: { packages: [maven] }
