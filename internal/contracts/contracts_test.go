@@ -56,16 +56,13 @@ func TestConsumerPacts(t *testing.T) {
 
 	rawHandlers := ps.handlers()
 	stateHandlers := make(models.StateHandlers, len(rawHandlers))
-	for stateName, setupFn := range rawHandlers {
-		setupFn := setupFn
+	for stateName := range rawHandlers {
 		stateHandlers[stateName] = func(setUp bool, _ models.ProviderState) (models.ProviderStateResponse, error) {
 			if !setUp {
-				ps.closeRunner()
+				ps.dropRunner()
 				return nil, nil
 			}
-			ps.closeRunner()
-			env.Reset(t)
-			params := setupFn()
+			params := ps.setUp(t, stateName)
 			resp := make(models.ProviderStateResponse, len(params))
 			for k, v := range params {
 				resp[k] = v
@@ -78,6 +75,7 @@ func TestConsumerPacts(t *testing.T) {
 		Provider:         name,
 		DeployedPactsDir: dir,
 		Required:         true,
+		Golden:           goldenEvents(t, env, ps),
 		Request: provider.VerifyRequest{
 			ProviderBaseURL: env.URL,
 			StateHandlers:   stateHandlers,

@@ -1,0 +1,15 @@
+{
+  "eventId": "00000000-0000-4000-8000-000000000001",
+  "leaseId": "00000000-0000-4000-8000-000000000002",
+  "memoryLimitBytes": 4294967296,
+  "occurredAt": "2026-01-01T00:00:00Z",
+  "oomKills": 1,
+  "oomScope": "LEASE",
+  "ownerApp": "qits-workspaces-goservice",
+  "ownerRef": "17",
+  "projectId": "qits",
+  "slotType": "WORKSPACE",
+  "state": "RUNNING",
+  "targetId": "00000000-0000-4000-8000-000000000003",
+  "targetName": "lab"
+}

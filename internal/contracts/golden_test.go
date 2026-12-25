@@ -350,8 +350,10 @@ func (p *providerStates) setUp(t *testing.T, state string) map[string]string {
 		t.Fatalf("no provider state %q", state)
 	}
 	p.t = t
-	p.closeRunner()
+	p.dropRunner()
 	p.env.Reset(t)
+	p.forgetLeaseViews()
+	p.env.Projects.Add(gmProjectID, gmProjectSlug)
 	return setup()
 }
 

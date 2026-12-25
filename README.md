@@ -77,6 +77,9 @@ characters and end with a hyphen: a target named so keeps working and is found b
 
 `QITS_GOLDEN_UPDATE=true go test -run TestGoldenMasters ./internal/contracts` writes the answers in
 `golden-masters/`. A new state or operation goes into `index.json` by hand first.
+`TestGoldenEvents` holds the events (qits-5244), and writes them under the same variable: the payloads
+each recorded request publishes, and those of the scenarios in `golden_events_test.go`, under
+`golden-masters/events/`, for what no request publishes. The consumers' message pacts are built from them.
 
 ## The generated API (qits-4859)
 

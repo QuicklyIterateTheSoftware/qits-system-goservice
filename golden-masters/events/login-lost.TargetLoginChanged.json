@@ -1,0 +1,10 @@
+{
+  "agy": "UNKNOWN",
+  "checkedAt": "2026-01-01T00:00:00Z",
+  "claude": "ABSENT",
+  "eventId": "00000000-0000-4000-8000-000000000001",
+  "kimi": "ABSENT",
+  "occurredAt": "2026-01-01T00:00:00Z",
+  "targetId": "00000000-0000-4000-8000-000000000002",
+  "targetName": "lab"
+}

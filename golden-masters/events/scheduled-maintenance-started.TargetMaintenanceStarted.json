@@ -1,0 +1,13 @@
+{
+  "eventId": "00000000-0000-4000-8000-000000000001",
+  "kind": "SCHEDULED",
+  "leases": "DRAIN",
+  "occurredAt": "2026-01-01T00:00:00Z",
+  "reason": "nightly backups",
+  "scheduleId": "00000000-0000-4000-8000-000000000002",
+  "startedAt": "2026-01-01T00:00:00Z",
+  "startedBy": "an-operator",
+  "targetId": "00000000-0000-4000-8000-000000000003",
+  "targetName": "lab",
+  "until": "2026-01-01T00:00:00Z"
+}

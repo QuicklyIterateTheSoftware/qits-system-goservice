@@ -1,0 +1,13 @@
+{
+  "detail": "cancelled",
+  "eventId": "00000000-0000-4000-8000-000000000004",
+  "execId": "00000000-0000-4000-8000-000000000003",
+  "exitCode": 143,
+  "leaseId": "00000000-0000-4000-8000-000000000002",
+  "occurredAt": "2026-01-01T00:00:00Z",
+  "oomKilled": false,
+  "ownerApp": "qits-release",
+  "ownerRef": "rr-1-build",
+  "state": "CANCELLED",
+  "workKey": "rel-rr-1"
+}

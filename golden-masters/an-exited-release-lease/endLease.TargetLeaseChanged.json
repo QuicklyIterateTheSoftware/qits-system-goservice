@@ -1,0 +1,15 @@
+{
+  "eventId": "00000000-0000-4000-8000-000000000003",
+  "exitCode": 137,
+  "leaseId": "00000000-0000-4000-8000-000000000002",
+  "occurredAt": "2026-01-01T00:00:00Z",
+  "oomKilled": true,
+  "oomKills": 1,
+  "oomScope": "LEASE",
+  "ownerApp": "qits-release",
+  "ownerRef": "rr-1-build",
+  "slotType": "RELEASE",
+  "state": "ENDED",
+  "targetId": "00000000-0000-4000-8000-000000000001",
+  "targetName": "lab"
+}

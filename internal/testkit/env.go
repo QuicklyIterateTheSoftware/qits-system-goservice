@@ -423,6 +423,7 @@ type Env struct {
 	Cfg        config.Config
 	Idp        *Idp
 	Onboarding *Onboarding
+	Projects   *Projects
 	Artifacts  *Artifacts
 	FakeDocker *FakeDocker
 	Docker     *dockercli.CLI
@@ -445,6 +446,7 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	pool := OpenDB(t)
 	idp := NewIdp(t)
 	onb := NewOnboarding(t)
+	projects := NewProjects(t)
 	fd := NewFakeDocker(t)
 	log := slog.Default()
 
@@ -509,12 +511,15 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	installScript := runner.NewInstallScript(addresses, pins)
 
 	comm := peers.NewCommissioner(cfg.IdpURL, cfg.IdpClientID, cfg.IdpClientSecret, &http.Client{Timeout: 5 * time.Second}, log)
-	eventsPub := targets.NewEvents(nil, nil, log)
+	projectsClient := peers.NewProjectsClient(projects.URL,
+		func(context.Context) (string, error) { return "Bearer suite-system-client", nil },
+		&http.Client{Timeout: 5 * time.Second}, log)
+	eventsPub := targets.NewEvents(nil, projectsClient, log)
 	loginIssues := targets.NewLoginIssues(q, cfg.Targets, nil, nil, log)
 
 	targetSvc := targets.NewService(
 		pool.Pool, cfg, reg, healthMgr, dockerMgr, execMgr, signInMgr,
-		addresses, pins, installScript, comm, nil, eventsPub, loginIssues, log,
+		addresses, pins, installScript, comm, projectsClient, eventsPub, loginIssues, log,
 	)
 	targetSvc.SetOnboarding(peers.NewOnboardingClient(cfg.Targets.OnboardingURL,
 		func(context.Context) (string, error) { return "Bearer suite-system-client", nil },
@@ -558,6 +563,7 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 		Cfg:        cfg,
 		Idp:        idp,
 		Onboarding: onb,
+		Projects:   projects,
 		Artifacts:  arts,
 		FakeDocker: fd,
 		Docker:     cli,

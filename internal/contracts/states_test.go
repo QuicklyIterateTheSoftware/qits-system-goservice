@@ -9,7 +9,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
+	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 	"qits.wohlben.eu/qits-system-goservice/internal/terminal"
 	"qits.wohlben.eu/qits-system-goservice/internal/testkit"
@@ -36,6 +38,7 @@ const (
 	gmExecID             = "00000000-0000-4000-8000-000000000006"
 	gmEarlierExecID      = "00000000-0000-4000-8000-000000000007"
 	gmProjectID          = "00000000-0000-4000-8000-000000000010"
+	gmProjectSlug        = "qits"
 	gmSizingLeaseID      = "00000000-0000-4000-8000-0000000000c1"
 	gmPinnedTargetID     = "00000000-0000-4000-8000-0000000000d1"
 	gmServicePinTargetID = "00000000-0000-4000-8000-0000000000d2"
@@ -98,6 +101,24 @@ func (p *providerStates) closeRunner() {
 	if p.runner != nil {
 		p.runner.Close()
 		p.runner = nil
+	}
+}
+
+// dropRunner closes the runner without a TargetConnectionChanged. The service publishes a closed
+// runner's from the socket's goroutine, some time later: into the next state's events. A session the
+// registry forgot is not announced.
+func (p *providerStates) dropRunner() {
+	p.env.Registry.ResetInMemory()
+	p.closeRunner()
+}
+
+// forgetLeaseViews lets the next change of every seeded lease publish. The service publishes no
+// lease view twice in a row (qits-4152), and the states seed the same leases again and again, so what
+// one state publishes would depend on the states before it. The view of an ended lease is forgotten.
+func (p *providerStates) forgetLeaseViews() {
+	for _, id := range []string{gmLeaseID, gmDeskLeaseID, gmWorkspaceLeaseID, gmQueuedReleaseID, gmSizingLeaseID} {
+		p.env.Targets.Events().LeaseChanged(context.Background(),
+			store.Lease{ID: id, State: apigen.ListLeasesStateEnded.String()}, nil)
 	}
 }
 

@@ -1,0 +1,18 @@
+{
+  "detail": "its container was killed",
+  "eventId": "00000000-0000-4000-8000-000000000001",
+  "exitCode": 137,
+  "leaseId": "00000000-0000-4000-8000-000000000002",
+  "memoryLimitBytes": 4294967296,
+  "occurredAt": "2026-01-01T00:00:00Z",
+  "oomKilled": true,
+  "oomKills": 1,
+  "oomScope": "LEASE",
+  "ownerApp": "qits-workspaces-goservice",
+  "ownerRef": "17",
+  "projectId": "qits",
+  "slotType": "WORKSPACE",
+  "state": "EXITED",
+  "targetId": "00000000-0000-4000-8000-000000000003",
+  "targetName": "lab"
+}

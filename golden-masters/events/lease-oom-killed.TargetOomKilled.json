@@ -1,0 +1,15 @@
+{
+  "delta": 1,
+  "eventId": "00000000-0000-4000-8000-000000000004",
+  "kernelOomKills": 1,
+  "leaseIds": [
+    "00000000-0000-4000-8000-000000000002"
+  ],
+  "nodeOomKills": 1,
+  "occurredAt": "2026-01-01T00:00:00Z",
+  "projectIds": [
+    "qits"
+  ],
+  "targetId": "00000000-0000-4000-8000-000000000003",
+  "targetName": "lab"
+}

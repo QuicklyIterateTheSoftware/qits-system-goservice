@@ -1,0 +1,12 @@
+{
+  "detail": "the release preparers were removed",
+  "eventId": "00000000-0000-4000-8000-000000000004",
+  "leaseId": "00000000-0000-4000-8000-000000000003",
+  "occurredAt": "2026-01-01T00:00:00Z",
+  "ownerApp": "qits-release",
+  "ownerRef": "preparer-00000000-0000-4000-8000-000000000001",
+  "slotType": "RELEASE",
+  "state": "ENDING",
+  "targetId": "00000000-0000-4000-8000-000000000001",
+  "targetName": "lab"
+}
