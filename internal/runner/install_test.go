@@ -1,9 +1,13 @@
 package runner
 
 import (
+	"crypto/ed25519"
+	"time"
+
 	"os"
 	"os/exec"
 	"path/filepath"
+	"qits.wohlben.eu/qits-integrations-golib/downloadkey"
 	"strings"
 	"testing"
 
@@ -156,6 +160,48 @@ func TestJoinNetworkReturnsAtOnceWhenTheNodeTunnelIsActive(t *testing.T) {
 		}
 		if got := strings.Contains(string(combined), "warning: not root"); got != tc.wantWarn {
 			t.Errorf("active=%s: warned about root = %v, want %v: %s", tc.active, got, tc.wantWarn, combined)
+		}
+	}
+}
+
+// qits-5197: a token that carries a download key sends it in the Qits-Key header of the curl, the
+// public entry asking for it on every request; nothing else about the line changes. A token whose
+// key is not well-formed, or that holds anything a shell would read, is refused.
+func TestLineSendsTheDownloadKeyOfTheToken(t *testing.T) {
+	cfg := config.Config{Domain: "example.org"}
+	s := NewInstallScript(NewAddresses(cfg), NewPins(cfg))
+	seed := make([]byte, ed25519.SeedSize)
+	var id [16]byte
+	for i := range seed {
+		seed[i] = byte(i)
+	}
+	for i := range id {
+		id[i] = byte(0x10 + i)
+	}
+	key := downloadkey.Issue(ed25519.NewKeyFromSeed(seed), id, time.Unix(4102444800, 0))
+	secret := "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+	got, err := s.Line("00000000-0000-4000-8000-000000000001", "qits_tok_reg-1", "qits_onb_t_"+key+"~"+secret, 1)
+	if err != nil {
+		t.Fatalf("Line: %v", err)
+	}
+	want := "curl -fsSL -H 'Qits-Key: " + key + "' https://public.qits.example.org/onboarding | sudo env" +
+		" QITS_ONBOARDING_TOKEN='qits_onb_t_" + key + "~" + secret + "'" +
+		" QITS_SYSTEM_RUNNER_URL='https://system.qits.example.org'" +
+		" QITS_SYSTEM_RUNNER_ID='00000000-0000-4000-8000-000000000001'" +
+		" QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='qits_tok_reg-1'" +
+		" QITS_SYSTEM_RUNNER_SLOTS='1' sh"
+	if got != want {
+		t.Fatalf("line:\n got %s\nwant %s", got, want)
+	}
+	dot := strings.Replace(key, ".", "x", 1) // same length, not a key
+	for _, tok := range []string{
+		"qits_onb_t_" + dot + "~" + secret,
+		"qits_onb_t_" + key[:134] + "'~" + secret,
+		"qits_onb_t_" + key + "~" + secret + "x",
+		"qits_onb_t_" + key + secret,
+	} {
+		if _, err := s.Line("00000000-0000-4000-8000-000000000001", "qits_tok_reg-1", tok, 1); err == nil {
+			t.Errorf("Line carried the onboarding token %q", tok)
 		}
 	}
 }

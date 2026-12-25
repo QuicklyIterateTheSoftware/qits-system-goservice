@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"qits.wohlben.eu/qits-integrations-golib/downloadkey"
 	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
@@ -48,8 +49,12 @@ var (
 	reVersion          = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
 	reRegistry         = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
 	reRunnerID         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-	// reOnboardingToken is a TARGET onboarding token, qits_onb_t_<base64url of 32 bytes>.
-	reOnboardingToken = regexp.MustCompile(`^qits_onb_t_[A-Za-z0-9_-]{43}$`)
+	// reOnboardingToken is a TARGET onboarding token: the old shape qits_onb_t_<base64url of 32
+	// bytes>, or, since qits-5197, qits_onb_t_<download key>~<that secret> (the key is 135
+	// characters of base64url and '.', and downloadkey.FromToken checks its shape as well).
+	reOnboardingToken = regexp.MustCompile(`^qits_onb_t_(?:[A-Za-z0-9_.-]{135}~)?[A-Za-z0-9_-]{43}$`)
+	// reDownloadKey is what the Qits-Key header of the line may carry: nothing a shell would touch.
+	reDownloadKey = regexp.MustCompile(`^qk1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`)
 )
 
 // Addresses derives the public URLs advertised to target runners.
@@ -464,9 +469,11 @@ func (s *InstallScript) render(image, ver string) (string, error) {
 // qits-onboarding's public one-line script into a root shell, which redeems the onboarding token
 // for the node's tunnel (qits-node-tunnel redeem), waits for qits-system over it, and then fetches
 // and runs this service's install.sh with the runner's four values, which it reads from the same
-// environment:
+// environment. A token that carries a download key (qits-5197, qits_onb_t_<key>~<secret>) puts it in the
+// Qits-Key header of the curl, which the public entry asks of every request that is not on an open path;
+// an old-shape token has none and the line is as it was:
 //
-//	curl -fsSL https://public.qits.<d>/onboarding | sudo env QITS_ONBOARDING_TOKEN='<t>' \
+//	curl -fsSL [-H 'Qits-Key: <key>'] https://public.qits.<d>/onboarding | sudo env QITS_ONBOARDING_TOKEN='<t>' \
 //	  QITS_SYSTEM_RUNNER_URL='…' QITS_SYSTEM_RUNNER_ID='…' QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='…' QITS_SYSTEM_RUNNER_SLOTS='…' sh
 func (s *InstallScript) Line(targetID, registrationToken, onboardingToken string, slots int) (string, error) {
 	base := strings.TrimRight(s.addresses.ServiceBase(), "/")
@@ -489,9 +496,18 @@ func (s *InstallScript) Line(targetID, registrationToken, onboardingToken string
 	if slots < 1 {
 		slots = 1
 	}
+	header := ""
+	if key, ok := downloadkey.FromToken(onboardingToken, "qits_onb_t_"); ok {
+		if !reDownloadKey.MatchString(key) {
+			return "", syserr.OnboardingUnavailableError("qits-onboarding answered a token whose download key the install line cannot carry verbatim")
+		}
+		header = "-H 'Qits-Key: " + key + "' "
+	} else if strings.Contains(onboardingToken, "~") {
+		return "", syserr.OnboardingUnavailableError("qits-onboarding answered a token whose download key is malformed")
+	}
 	return fmt.Sprintf(
-		"curl -fsSL %s | sudo env QITS_ONBOARDING_TOKEN='%s' %sURL='%s' %sID='%s' %sREGISTRATION_TOKEN='%s' %sSLOTS='%d' sh",
-		public,
+		"curl -fsSL %s%s | sudo env QITS_ONBOARDING_TOKEN='%s' %sURL='%s' %sID='%s' %sREGISTRATION_TOKEN='%s' %sSLOTS='%d' sh",
+		header, public,
 		onboardingToken,
 		protocol.EnvPrefix, base,
 		protocol.EnvPrefix, targetID,

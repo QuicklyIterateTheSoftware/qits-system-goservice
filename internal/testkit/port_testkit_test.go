@@ -290,7 +290,7 @@ func TestOnboardingFake(t *testing.T) {
 	if !ok || !tok.Active || tok.TargetID != "t-1" || tok.Label != "lab" || tok.Token != m["token"] {
 		t.Errorf("Token(%s) = %+v, %v", id, tok, ok)
 	}
-	if !strings.HasPrefix(tok.Token, "qits_onb_t_suite-") || !strings.Contains(m["line"].(string), tok.Token) {
+	if !strings.HasPrefix(tok.Token, "qits_onb_t_qk1.") || !strings.Contains(tok.Token, "~suite-") || !strings.Contains(m["line"].(string), tok.Token) {
 		t.Errorf("token %q / line %v", tok.Token, m["line"])
 	}
 	if _, ok := o.Token("missing"); ok {
