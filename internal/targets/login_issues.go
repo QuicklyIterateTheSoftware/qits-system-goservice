@@ -93,6 +93,18 @@ func (li *LoginIssues) Sweep(ctx context.Context, now time.Time, connected, rene
 				li.observeHealthy(ctx, now, sharedLoginSubject, "claude", "shared egress claude credential is healthy again", openByKey)
 			}
 		}
+		if agySrc, ok := li.egress.(interface {
+			AgyCredential(ctx context.Context) (*peers.EgressClaudeState, error)
+		}); ok {
+			if st, err := agySrc.AgyCredential(ctx); err == nil && st != nil && st.Held {
+				if title, reason, needed := li.sharedAgyLoginNeedsSignIn(st); needed {
+					detail := sharedAgyLoginIssueText(renewalTarget(targets, connected, renewsSignIn), reason)
+					li.observeUnhealthy(ctx, now, sharedAgyLoginSubject, "agy", nil, "qits-egress", title, detail, openByKey, sightingByKey)
+				} else {
+					li.observeHealthy(ctx, now, sharedAgyLoginSubject, "agy", "shared egress agy credential is healthy again", openByKey)
+				}
+			}
+		}
 	}
 
 	// 2. Check every registered target's harness login state.
@@ -112,7 +124,30 @@ func (li *LoginIssues) Sweep(ctx context.Context, now time.Time, connected, rene
 
 // sharedLoginSubject names the one shared claude login, whether it failed or only expires soon: one
 // issue is open for it at a time.
-const sharedLoginSubject = "egress:claude"
+const (
+	sharedLoginSubject    = "egress:claude"
+	sharedAgyLoginSubject = "egress:agy"
+)
+
+func (li *LoginIssues) sharedAgyLoginNeedsSignIn(st *peers.EgressClaudeState) (title, reason string, needed bool) {
+	const failed = "qits-egress: agy login unavailable"
+	if st.LastRefreshError != nil && *st.LastRefreshError != "" {
+		return failed, "The shared agy login's refresh failed: " + *st.LastRefreshError, true
+	}
+	if !st.Usable {
+		return failed, "The shared agy login in qits-egress is unusable.", true
+	}
+	return "", "", false
+}
+
+func sharedAgyLoginIssueText(target, reason string) string {
+	command := "Run `qits targets sign-in --target " + target + " --harness agy --renew`. "
+	if target == "" {
+		command = "First connect a target that runs agents: none is connected. Then `qits targets sign-in --harness agy` lists them; " +
+			"sign in on one with --target and --renew. "
+	}
+	return command + cut(strings.Join(strings.Fields(reason), " "), issueDescriptionLimit-utf8.RuneCountInString(command))
+}
 
 // sharedLoginNeedsSignIn says whether the shared claude login needs a sign-in, because it failed or
 // because it expires within the warning time (qits-4997), and the title and reason of its issue.
