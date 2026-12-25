@@ -5630,6 +5630,80 @@
           }
         }
       ]
+    },
+    {
+      "name": "a declared target to rename",
+      "slug": "a-declared-target-to-rename",
+      "params": {
+        "targetId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "patchTarget",
+          "method": "PATCH",
+          "path": "/system/api/targets/{targetId}",
+          "body": {
+            "name": "workshop"
+          },
+          "status": 200,
+          "file": "a-declared-target-to-rename/patchTarget.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.login.checkedAt",
+              "$.registeredAt",
+              "$.lastSeenAt",
+              "$.lastHealthCheckAt",
+              "$.createdAt"
+            ],
+            "strings": [
+              "$.runnerPin.version",
+              "$.runnerPin.image",
+              "$.nodeMirrorPin.version",
+              "$.nodeMirrorPin.image"
+            ],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "TargetLoginChanged",
+            "TargetRenamed"
+          ],
+          "events": [
+            {
+              "name": "TargetLoginChanged",
+              "file": "a-declared-target-to-rename/patchTarget.TargetLoginChanged.json",
+              "frozen": {
+                "ids": [
+                  "$.eventId",
+                  "$.targetId"
+                ],
+                "instants": [
+                  "$.checkedAt",
+                  "$.occurredAt"
+                ],
+                "strings": []
+              }
+            },
+            {
+              "name": "TargetRenamed",
+              "file": "a-declared-target-to-rename/patchTarget.TargetRenamed.json",
+              "frozen": {
+                "ids": [
+                  "$.eventId",
+                  "$.targetId"
+                ],
+                "instants": [
+                  "$.occurredAt"
+                ],
+                "strings": []
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "scenarios": [
@@ -5844,6 +5918,26 @@
               "$.occurredAt",
               "$.startedAt",
               "$.until"
+            ],
+            "strings": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "usage-reported",
+      "events": [
+        {
+          "name": "TargetUsageChanged",
+          "file": "events/usage-reported.TargetUsageChanged.json",
+          "frozen": {
+            "ids": [
+              "$.eventId",
+              "$.targetId"
+            ],
+            "instants": [
+              "$.occurredAt",
+              "$.sampledAt"
             ],
             "strings": []
           }

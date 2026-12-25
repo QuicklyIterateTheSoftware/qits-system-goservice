@@ -228,6 +228,13 @@ func eventScenarios(t *testing.T, env *testkit.Env, ps *providerStates, bus *eve
 				env.Targets.OnInventory(ctx, gmTargetID, inventory(1, "RUNNING"))
 				return nil
 			}),
+		publishes("usage-reported", []string{evUsageChanged}, declared, nil, func(ctx context.Context) error {
+			cpu, cores := 42.5, 16
+			memTotal, memAvailable, diskTotal, diskUsed := int64(32)<<30, int64(20)<<30, int64(512)<<30, int64(200)<<30
+			env.Targets.OnUsage(ctx, gmTargetID, protocol.NodeUsage{CPUBusyPercent: &cpu, CPUCount: &cores,
+				MemoryTotalBytes: &memTotal, MemoryAvailableBytes: &memAvailable, DiskTotalBytes: &diskTotal, DiskUsedBytes: &diskUsed})
+			return nil
+		}),
 		// Every field a workspace lease's TargetLeaseChanged can have.
 		publishes("lease-exited", []string{evLeaseChanged}, declared, aWorkspaceOfAProject,
 			func(ctx context.Context) error {

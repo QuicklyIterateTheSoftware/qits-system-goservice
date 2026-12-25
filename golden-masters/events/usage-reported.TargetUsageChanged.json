@@ -1,0 +1,13 @@
+{
+  "cpuBusyPercent": 42.5,
+  "cpuCount": 16,
+  "diskTotalBytes": 549755813888,
+  "diskUsedBytes": 214748364800,
+  "eventId": "00000000-0000-4000-8000-000000000001",
+  "memoryTotalBytes": 34359738368,
+  "memoryUsedBytes": 12884901888,
+  "occurredAt": "2026-01-01T00:00:00Z",
+  "sampledAt": "2026-01-01T00:00:00Z",
+  "targetId": "00000000-0000-4000-8000-000000000002",
+  "targetName": "lab"
+}

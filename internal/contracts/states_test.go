@@ -170,6 +170,8 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"a target pinned to its own node mirror image": p.aTargetPinnedToItsOwnNodeMirrorImage,
 		// qits-orchestrator's registry gc reads GET /system/api/pins in this state (qits-4786).
 		"targets with runner image pins exist": p.targetsWithRunnerImagePins,
+		// Its patchTarget is the rename, which publishes TargetRenamed (qits-5284).
+		"a declared target to rename": p.aDeclaredTarget,
 
 		"an unregistered runner": p.anUnregisteredRunner,
 		"a registered runner":    p.aRegisteredRunner,
