@@ -375,7 +375,7 @@ func egressPact(t *testing.T) contracts.ConsumerPact {
 			Trigger:        contracts.OnSchedule("qits.system.targets.login-issues.sweep"),
 			State:          "a claude credential is held",
 			OperationID:    "getClaudeCredential",
-			Client:         "internal/peers.EgressClient.ClaudeCredential",
+			Client:         "internal/peers.EgressClient.credential",
 			RequestHeaders: map[string]string{"Authorization": "{authorization}"},
 			Consumes:       []string{"held", "usable", "lastRefreshError", "refreshExpiresAt"},
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {

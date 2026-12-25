@@ -579,10 +579,19 @@ func (e *EgressClient) apiBase() string {
 
 // ClaudeCredential calls GET /egress/api/claude-credential.
 func (e *EgressClient) ClaudeCredential(ctx context.Context) (*EgressClaudeState, error) {
+	return e.credential(ctx, "/claude-credential")
+}
+
+// AgyCredential calls GET /egress/api/agy-credential (qits-5265).
+func (e *EgressClient) AgyCredential(ctx context.Context) (*EgressClaudeState, error) {
+	return e.credential(ctx, "/agy-credential")
+}
+
+func (e *EgressClient) credential(ctx context.Context, path string) (*EgressClaudeState, error) {
 	if e == nil || e.baseURL == "" {
 		return nil, nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, e.apiBase()+"/claude-credential", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, e.apiBase()+path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -598,7 +607,7 @@ func (e *EgressClient) ClaudeCredential(ctx context.Context) (*EgressClaudeState
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("qits-egress answered %d to GET /claude-credential", resp.StatusCode)
+		return nil, fmt.Errorf("qits-egress answered %d to GET %s", resp.StatusCode, path)
 	}
 	var doc map[string]any
 	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
