@@ -7,11 +7,33 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
+
+	"crypto/ed25519"
+
+	"qits.wohlben.eu/qits-integrations-golib/downloadkey"
 )
+
+// SuiteTokenKey is the download key (qits-5197) every token of the fake carries: signed with the
+// seed 0x00..0x1f, key id 0x10..0x1f, valid to 2100-01-01. It is a test key, issued by nobody.
+var SuiteTokenKey = func() string {
+	seed := make([]byte, ed25519.SeedSize)
+	var id [16]byte
+	for i := range seed {
+		seed[i] = byte(i)
+	}
+	for i := range id {
+		id[i] = byte(0x10 + i)
+	}
+	return downloadkey.Issue(ed25519.NewKeyFromSeed(seed), id, time.Unix(4102444800, 0))
+}()
+
+// SuiteToken is the n-th token of the fake: qits_onb_t_<key>~suite-<n, zero-padded to 37>.
+func SuiteToken(n int) string { return fmt.Sprintf("qits_onb_t_%s~suite-%037d", SuiteTokenKey, n) }
 
 // Onboarding is a fake qits-onboarding (qits-4232): POST /onboarding/api/tokens mints a TARGET
 // token, DELETE /onboarding/api/tokens/{id} revokes one, answering as the real service does (201,
-// 200, 409 not-active, 404). Its tokens are deterministic, qits_onb_t_suite-<n, zero-padded>, and
+// 200, 409 not-active, 404). Its tokens are deterministic, qits_onb_t_<key>~suite-<n, zero-padded>, and
 // its ids 00000000-0000-4000-9000-<n>, counted from 1 again after Reset. Down makes every call
 // answer 503, as an unreachable qits-onboarding would to the client.
 type Onboarding struct {
@@ -75,7 +97,7 @@ func (o *Onboarding) mint(w http.ResponseWriter, r *http.Request) {
 	o.n++
 	tok := &OnboardingToken{
 		ID:       fmt.Sprintf("00000000-0000-4000-9000-%012d", o.n),
-		Token:    fmt.Sprintf("qits_onb_t_suite-%037d", o.n),
+		Token:    SuiteToken(o.n),
 		TargetID: fmt.Sprint(body["targetId"]),
 		Label:    fmt.Sprint(body["label"]),
 		Active:   true,

@@ -57,7 +57,7 @@ func TestLeaseCreateTargetDeclaresItQuarantinedWithAnInstallLine(t *testing.T) {
 		*reg.Target.QuarantineReason != targets.AwaitingFirstHealthCheck || reg.Target.Registered {
 		t.Fatalf("declared target = %+v", reg.Target)
 	}
-	if reg.RegistrationToken == "" || !strings.Contains(reg.InstallLine, "qits_onb_t_suite") {
+	if reg.RegistrationToken == "" || !strings.Contains(reg.InstallLine, "~suite-") {
 		t.Fatalf("registration = %q, line %q", reg.RegistrationToken, reg.InstallLine)
 	}
 	row := r.targetRow(reg.Target.ID)

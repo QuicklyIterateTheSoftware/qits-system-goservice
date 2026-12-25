@@ -24,9 +24,12 @@ the project, and reconciling the wrapper is what puts a stray one back.
 Declare a target (`POST /system/api/targets`, `qits targets create`, or System → Targets) and paste
 the one line it answers, as root, on the node:
 
-    curl -fsSL https://public.qits.<domain>/onboarding | sudo env QITS_ONBOARDING_TOKEN='qits_onb_t_…' \
+    curl -fsSL -H 'Qits-Key: qk1.…' https://public.qits.<domain>/onboarding | sudo env QITS_ONBOARDING_TOKEN='qits_onb_t_qk1.…~…' \
       QITS_SYSTEM_RUNNER_URL='…' QITS_SYSTEM_RUNNER_ID='…' QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='…' QITS_SYSTEM_RUNNER_SLOTS='…' sh
 
+- **The key.** Every request to the public host needs a download key (qits-5197). The onboarding token
+  carries it, `qits_onb_t_<key>~<secret>`, and the line sends it in the `Qits-Key` header of the curl; a
+  token of the old shape, `qits_onb_t_<secret>`, has none and the line has no header.
 - **It needs no tunnel.** Every platform host is private except `public.qits.<domain>`, so the line
   pipes qits-onboarding's public one-line script. That script downloads `qits-node-tunnel`, redeems
   the onboarding token for the node's WireGuard tunnel, waits for qits-system over it, then fetches

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"qits.wohlben.eu/qits-system-goservice/internal/testkit"
 )
 
 // qits-4232: every install line goes through qits-onboarding. A declare and a rotation mint a
@@ -39,7 +41,7 @@ func (s *maintenanceSuite) registrationTokenID(targetID string) string {
 	return *id
 }
 
-func onboardingSuiteToken(n int) string { return fmt.Sprintf("qits_onb_t_suite-%037d", n) }
+func onboardingSuiteToken(n int) string { return testkit.SuiteToken(n) }
 
 func TestDeclareMintsAnOnboardingTokenAndTheLineGoesThroughOnboarding(t *testing.T) {
 	s := connectedLab(t)
@@ -67,7 +69,7 @@ func TestDeclareMintsAnOnboardingTokenAndTheLineGoesThroughOnboarding(t *testing
 		}
 	}
 
-	want := "curl -fsSL https://public.qits.wohlben.eu/onboarding | sudo env QITS_ONBOARDING_TOKEN='" + onboardingSuiteToken(1) + "'" +
+	want := "curl -fsSL -H 'Qits-Key: " + testkit.SuiteTokenKey + "' https://public.qits.wohlben.eu/onboarding | sudo env QITS_ONBOARDING_TOKEN='" + onboardingSuiteToken(1) + "'" +
 		" QITS_SYSTEM_RUNNER_URL='https://system.qits.wohlben.eu' QITS_SYSTEM_RUNNER_ID='" + id + "'" +
 		" QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='" + at(body, "registrationToken").(string) + "' QITS_SYSTEM_RUNNER_SLOTS='2' sh"
 	s.want(body, "installLine", want)
@@ -139,7 +141,7 @@ func TestDeclareWhileOnboardingIsDownAnswers503AndTheTargetStaysDeclared(t *test
 	s.env.Onboarding.SetDown(false)
 	status, body, _ = s.call(s.alice, "POST", "/system/api/targets/"+id+"/registration-token", "")
 	s.expect(status, 200, body)
-	if line := at(body, "installLine").(string); !strings.HasPrefix(line, "curl -fsSL https://public.qits.wohlben.eu/onboarding | sudo env QITS_ONBOARDING_TOKEN=") {
+	if line := at(body, "installLine").(string); !strings.HasPrefix(line, "curl -fsSL -H 'Qits-Key: qk1.") || !strings.Contains(line, "' https://public.qits.wohlben.eu/onboarding | sudo env QITS_ONBOARDING_TOKEN=") {
 		t.Fatalf("line after recovery: %s", line)
 	}
 	if s.onboardingTokenID(id) == "" {
