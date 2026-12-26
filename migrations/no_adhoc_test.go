@@ -6,11 +6,10 @@ import (
 	"testing"
 
 	"qits.wohlben.eu/qits-integrations-golib/db"
-	"qits.wohlben.eu/qits-system-goservice/migrations"
 )
 
-// otherLeases is every lease of another type, whole but for the columns V0019 drops.
-const otherLeases = `select coalesce(string_agg((to_jsonb(l) - array['holder', 'host', 'claimant', 'claimed_at', 'last_report_at'])::text, E'\n' order by id), '')
+// otherLeases is every lease of another type, whole.
+const otherLeases = `select coalesce(string_agg(to_jsonb(l)::text, E'\n' order by id), '')
 	from lease l where slot_type <> 'ADHOC'`
 
 // adhocDB is a database as it stood before V0019, with leases of every type, an ADHOC lease in
@@ -50,7 +49,7 @@ func adhocDB(t *testing.T, adhocState string) (*db.Pool, string, error) {
 	exec(`insert into lease_exec (id, lease_id, argv, env_keys, secret_env, state, created_at) select gen_random_uuid(), id, '[]', '[]', false, 'EXITED', now() from lease`)
 	exec(`insert into target_audit (id, at, actor, roles, lease_id, operation, outcome) select gen_random_uuid(), now(), 'a', 'r', id, 'LEASE_END', 'OK' from lease`)
 	before := textOf(t, pool, otherLeases)
-	_, err := migrations.Apply(ctx, pool)
+	_, err := db.Migrate(ctx, pool, upTo(t, 19), db.MigrateOptions{})
 	return pool, before, err
 }
 
@@ -77,9 +76,10 @@ func TestTheAdhocSlotTypeGoes(t *testing.T) {
 		`lease`:        4,
 		`lease_exec`:   4, // those of the ADHOC leases went with them
 		`target_audit`: 7, // the audit names a lease and does not hang on it
-		adhocColumns:   0,
-		`pg_constraint where conname in ('ck_lease_adhoc', 'ck_lease_claim')`: 0,
-		`pg_indexes where indexname = 'ix_lease_adhoc_claimed'`:               0,
+		// A rollback to the version before needs what V0013 added.
+		adhocColumns: 5,
+		`pg_constraint where conname in ('ck_lease_adhoc', 'ck_lease_claim')`: 2,
+		`pg_indexes where indexname = 'ix_lease_adhoc_claimed'`:               1,
 		// What else hangs on lease: a new table with a foreign key to it belongs in this test.
 		`pg_constraint where contype = 'f' and confrelid = 'lease'::regclass`: 1,
 	} {
@@ -94,6 +94,9 @@ func TestTheAdhocSlotTypeGoes(t *testing.T) {
 		}
 		if slot == "IMAGE_BUILD" {
 			columns, values = columns+`, image_build`, values+`, '{}'`
+		}
+		if slot == "ADHOC" {
+			columns, values = `, holder`, `, 'bob'` // so that only the type is wrong with it
 		}
 		_, err := pool.Exec(context.Background(), `insert into lease (id, owner_app, owner_ref, spec, requested_at, state, slot_type`+columns+`)
 			values (gen_random_uuid(), 'o', '`+slot+`', '{}', now(), 'QUEUED', '`+slot+`'`+values+`)`)

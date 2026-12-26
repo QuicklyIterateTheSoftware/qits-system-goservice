@@ -18,13 +18,7 @@ alter table lease drop constraint if exists lease_slot_type_check;
 alter table lease add constraint lease_slot_type_check
     check (slot_type in ('WORKSPACE', 'RELEASE', 'IMAGE_BUILD'));
 
--- What V0013 added for them. No other type ever had a value in these columns (ck_lease_adhoc,
--- ck_lease_claim).
-drop index ix_lease_adhoc_claimed;
-alter table lease drop constraint ck_lease_claim;
-alter table lease drop constraint ck_lease_adhoc;
-alter table lease drop column holder;
-alter table lease drop column host;
-alter table lease drop column claimant;
-alter table lease drop column claimed_at;
-alter table lease drop column last_report_at;
+-- What V0013 added to lease for them stays, unused: holder, host, claimant, claimed_at,
+-- last_report_at, ck_lease_adhoc, ck_lease_claim and ix_lease_adhoc_claimed. The version before this
+-- one names these columns whenever it reads or writes a lease, of any type, so a rollback needs them.
+-- They go in a later release.
