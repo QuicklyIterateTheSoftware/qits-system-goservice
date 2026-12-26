@@ -3,6 +3,7 @@ package targets
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -13,6 +14,48 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/peers"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
+
+// The names of the events this service publishes.
+const (
+	NameTargetLeaseChanged       = "TargetLeaseChanged"
+	NameTargetLoginChanged       = "TargetLoginChanged"
+	NameTargetConnectionChanged  = "TargetConnectionChanged"
+	NameTargetDeleted            = "TargetDeleted"
+	NameTargetRenamed            = "TargetRenamed"
+	NameTargetOomKilled          = "TargetOomKilled"
+	NameTargetExecChanged        = "TargetExecChanged"
+	NameTargetUsageChanged       = "TargetUsageChanged"
+	NameTargetMaintenanceStarted = "TargetMaintenanceStarted"
+	NameTargetMaintenanceEnded   = "TargetMaintenanceEnded"
+)
+
+// keeps is how long qits-events keeps each event. The publisher decides; the
+// events consumers rebuild their state from are for good; at least 8 days,
+// as waits read 7 days back (qits-5391). A name missing here is not published.
+var keeps = map[string]eventstream.Keep{
+	NameTargetDeleted: eventstream.KeepForever,
+
+	NameTargetLeaseChanged: eventstream.KeepDays(10),
+	NameTargetExecChanged:  eventstream.KeepDays(10),
+	NameTargetUsageChanged: eventstream.KeepDays(10),
+
+	NameTargetLoginChanged:       eventstream.KeepDays(30),
+	NameTargetConnectionChanged:  eventstream.KeepDays(30),
+	NameTargetRenamed:            eventstream.KeepDays(30),
+	NameTargetOomKilled:          eventstream.KeepDays(30),
+	NameTargetMaintenanceStarted: eventstream.KeepDays(30),
+	NameTargetMaintenanceEnded:   eventstream.KeepDays(30),
+}
+
+// eventFor is the event of name as it goes to the bus; a name keeps lacks is
+// an error.
+func eventFor(name string, payload any) (eventstream.Event, error) {
+	keep, ok := keeps[name]
+	if !ok {
+		return eventstream.Event{}, fmt.Errorf("event %s declares no keep", name)
+	}
+	return eventstream.Event{Name: name, Payload: payload, Keep: keep}, nil
+}
 
 // Outbox abstracts eventstream.Outbox.Publish so tests can inspect emitted events.
 type Outbox interface {
@@ -28,10 +71,11 @@ func (o EventstreamOutbox) Publish(ctx context.Context, name string, payload any
 	if o.Inner == nil {
 		return nil
 	}
-	_, err := o.Inner.Publish(ctx, eventstream.Event{
-		Name:    name,
-		Payload: payload,
-	})
+	ev, err := eventFor(name, payload)
+	if err != nil {
+		return err
+	}
+	_, err = o.Inner.Publish(ctx, ev)
 	return err
 }
 
@@ -242,7 +286,7 @@ func (e *Events) LeaseChanged(ctx context.Context, lease store.Lease, targetName
 	if !e.leaseViewChanged(ev) {
 		return
 	}
-	if err := e.outbox.Publish(ctx, "TargetLeaseChanged", ev); err != nil {
+	if err := e.outbox.Publish(ctx, NameTargetLeaseChanged, ev); err != nil {
 		e.log.Warn("failed to publish TargetLeaseChanged", "leaseId", lease.ID, "error", err)
 		e.forgetLeaseView(lease.ID)
 	}
@@ -279,7 +323,7 @@ func (e *Events) LoginChanged(ctx context.Context, target store.Target) {
 		CheckedAt:  checked,
 		OccurredAt: time.Now().UTC(),
 	}
-	if err := e.outbox.Publish(ctx, "TargetLoginChanged", ev); err != nil {
+	if err := e.outbox.Publish(ctx, NameTargetLoginChanged, ev); err != nil {
 		e.log.Warn("failed to publish TargetLoginChanged", "targetId", target.ID, "error", err)
 	}
 }
@@ -298,7 +342,7 @@ func (e *Events) ConnectionChanged(ctx context.Context, targetID, targetName str
 		RunnerVersion:   runnerVersion,
 		OccurredAt:      time.Now().UTC(),
 	}
-	if err := e.outbox.Publish(ctx, "TargetConnectionChanged", ev); err != nil {
+	if err := e.outbox.Publish(ctx, NameTargetConnectionChanged, ev); err != nil {
 		e.log.Warn("failed to publish TargetConnectionChanged", "targetId", targetID, "error", err)
 	}
 }
@@ -313,7 +357,7 @@ func (e *Events) TargetDeleted(ctx context.Context, targetID, targetName string)
 		TargetName: targetName,
 		OccurredAt: time.Now().UTC(),
 	}
-	if err := e.outbox.Publish(ctx, "TargetDeleted", ev); err != nil {
+	if err := e.outbox.Publish(ctx, NameTargetDeleted, ev); err != nil {
 		e.log.Warn("failed to publish TargetDeleted", "targetId", targetID, "error", err)
 	}
 }
@@ -338,7 +382,7 @@ func (e *Events) TargetRenamed(ctx context.Context, targetID, targetName, previo
 		PreviousName: previousName,
 		OccurredAt:   time.Now().UTC(),
 	}
-	if err := e.outbox.Publish(ctx, "TargetRenamed", ev); err != nil {
+	if err := e.outbox.Publish(ctx, NameTargetRenamed, ev); err != nil {
 		e.log.Warn("failed to publish TargetRenamed", "targetId", targetID, "error", err)
 	}
 }
@@ -369,7 +413,7 @@ func (e *Events) OomKilled(ctx context.Context, target store.Target, delta int64
 		LeaseIDs:       leaseIDs,
 		OccurredAt:     time.Now().UTC(),
 	}
-	if err := e.outbox.Publish(ctx, "TargetOomKilled", ev); err != nil {
+	if err := e.outbox.Publish(ctx, NameTargetOomKilled, ev); err != nil {
 		e.log.Warn("failed to publish TargetOomKilled", "targetId", target.ID, "error", err)
 	}
 }
@@ -395,7 +439,7 @@ func (e *Events) ExecChanged(ctx context.Context, lease store.Lease, exec store.
 		Detail:     exec.Detail,
 		OccurredAt: time.Now().UTC(),
 	}
-	if err := e.outbox.Publish(ctx, "TargetExecChanged", ev); err != nil {
+	if err := e.outbox.Publish(ctx, NameTargetExecChanged, ev); err != nil {
 		e.log.Warn("failed to publish TargetExecChanged", "execId", exec.ID, "error", err)
 	}
 }
@@ -417,7 +461,7 @@ func (e *Events) UsageChanged(ctx context.Context, targetID, targetName string, 
 		SampledAt:        sampledAt,
 		OccurredAt:       time.Now().UTC(),
 	}
-	if err := e.outbox.Publish(ctx, "TargetUsageChanged", ev); err != nil {
+	if err := e.outbox.Publish(ctx, NameTargetUsageChanged, ev); err != nil {
 		e.log.Warn("failed to publish TargetUsageChanged", "targetId", targetID, "error", err)
 	}
 }
@@ -479,7 +523,7 @@ func (e *Events) MaintenanceStarted(ctx context.Context, targetID, targetName st
 		ScheduleID: strOrNil(status.ScheduleID),
 		OccurredAt: time.Now().UTC(),
 	}
-	if err := e.outbox.Publish(ctx, "TargetMaintenanceStarted", ev); err != nil {
+	if err := e.outbox.Publish(ctx, NameTargetMaintenanceStarted, ev); err != nil {
 		e.log.Warn("failed to publish TargetMaintenanceStarted", "targetId", targetID, "error", err)
 	}
 }
@@ -499,7 +543,7 @@ func (e *Events) MaintenanceEnded(ctx context.Context, targetID, targetName stri
 		EndedBy:    strOrNil(endedBy),
 		OccurredAt: time.Now().UTC(),
 	}
-	if err := e.outbox.Publish(ctx, "TargetMaintenanceEnded", ev); err != nil {
+	if err := e.outbox.Publish(ctx, NameTargetMaintenanceEnded, ev); err != nil {
 		e.log.Warn("failed to publish TargetMaintenanceEnded", "targetId", targetID, "error", err)
 	}
 }

@@ -49,6 +49,13 @@ the one line it answers, as root, on the node:
   `https://onboarding.qits.<QITS_DOMAIN>/onboarding`) and `QITS_ONBOARDING_PUBLIC_BASE` (the base
   the line pipes, default `https://public.qits.<QITS_DOMAIN>/onboarding`).
 
+## How long the events are kept (qits-5391)
+
+Each event declares it (`internal/targets/events.go`): `TargetDeleted` for good;
+`TargetLeaseChanged`, `TargetExecChanged` and `TargetUsageChanged` 10 days; `TargetLoginChanged`,
+`TargetConnectionChanged`, `TargetRenamed`, `TargetOomKilled`, `TargetMaintenanceStarted` and
+`TargetMaintenanceEnded` 30 days.
+
 ## A target is named by its name (qits-4393)
 
 Every `{id}` of `/system/api/targets/{id}...`, the `targetId` query of the leases and the work
@@ -247,7 +254,7 @@ with nothing to warn beforehand and no history to read afterwards. Now:
 - **History.** qits-observability's telemetry buffer keeps about an hour of qits-system-go's
   metrics (a per-source byte quota and 120 points per series), so the day-long history is the
   events log: each target's `TargetUsageChanged` carries `diskUsedBytes` and `diskTotalBytes`, and
-  qits-events keeps it (`qits events query --filter=TargetUsageChanged --since 1d --limit 1000`).
+  qits-events keeps it for 10 days (`qits events query --filter=TargetUsageChanged --since 1d --limit 1000`).
   It is published at most every `QITS_SYSTEM_TARGETS_USAGE_PUBLISH_INTERVAL` (5 s) when a figure
   moved, and now also at least every `QITS_SYSTEM_TARGETS_USAGE_HEARTBEAT_INTERVAL` (5 min, `0`
   turns it off) when none did, so a quiet target leaves no gap longer than that either.
