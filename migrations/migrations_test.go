@@ -100,8 +100,8 @@ func TestAdoptFlywaySystemAndEventstreamSchemas(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db.Migrate eventstream after adopt: %v", err)
 	}
-	if esn != 0 {
-		t.Fatalf("applied %d eventstream migrations, want 0", esn)
+	if esn != len(esMigs)-1 {
+		t.Fatalf("applied %d eventstream migrations, want %d (V0002 through latest)", esn, len(esMigs)-1)
 	}
 	var evID string
 	if err := esPool.QueryRow(ctx, `SELECT event_id FROM consumer_watermark WHERE listener_id = 'system.targets.warm-images'`).Scan(&evID); err != nil || evID != "ev-1" {
