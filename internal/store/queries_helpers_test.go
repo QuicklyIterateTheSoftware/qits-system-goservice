@@ -159,9 +159,6 @@ func mkLease(t *testing.T, ctx context.Context, q *store.Queries, o leaseOpts) s
 		Priority: o.prio, State: o.state, Spec: []byte(o.spec), Detail: o.detail,
 		RequestedAt: at(o.minute), Reserved: o.reserved,
 	}
-	if o.slot == "ADHOC" {
-		p.Holder = ptr("bob")
-	}
 	if o.workKey != "" {
 		p.WorkKey = &o.workKey
 	}

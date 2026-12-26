@@ -18,7 +18,7 @@ import (
 func (s *Service) WarmSlotsOf(pkg string) []SlotType {
 	var slots []SlotType
 	for _, raw := range s.cfg.Targets.WarmImagePackages[pkg] {
-		if st, ok := ParseSlotType(raw); ok && OnTarget(st) {
+		if st, ok := ParseSlotType(raw); ok {
 			slots = append(slots, st)
 		}
 	}

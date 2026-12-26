@@ -18,6 +18,9 @@ func TestAdhocLeaseMigration(t *testing.T) {
 	pool := openEmptyDB(t)
 	insert := `insert into lease (id, slot_type, owner_app, owner_ref, state, spec, requested_at) values (gen_random_uuid(), 'WORKSPACE', 'w', '1', 'RUNNING', '{}', now())`
 	for _, m := range migs {
+		if m.Version > 13 {
+			break
+		}
 		if m.Version == 13 {
 			if _, err := pool.Exec(ctx, insert); err != nil {
 				t.Fatalf("seed: %v", err)

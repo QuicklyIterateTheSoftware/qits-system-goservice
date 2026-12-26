@@ -226,7 +226,7 @@ func TestStoredLeasesCountWhereTheyDid(t *testing.T) {
 	}{
 		{"used", usedNow, rows(`select ` + was + `, count(*)::text from lease where target_id is not null and state in ('GRANTED', 'RUNNING', 'ENDING') group by 1`)},
 		{"last charges", lastNow, rows(`select distinct on (target_id, ` + was + `) ` + was + `, spec::text from lease where target_id is not null and granted_at is not null order by target_id, ` + was + `, granted_at desc, id desc`)},
-		{"newest charges", newestNow, rows(`select distinct on (` + was + `) ` + was + `, spec::text from lease where granted_at is not null and slot_type <> 'ADHOC' order by ` + was + `, granted_at desc, id desc`)},
+		{"newest charges", newestNow, rows(`select distinct on (` + was + `) ` + was + `, spec::text from lease where granted_at is not null order by ` + was + `, granted_at desc, id desc`)},
 	} {
 		if len(c.now) != 3 || !reflect.DeepEqual(c.now, c.was) {
 			t.Errorf("%s: %v, before %v", c.what, c.now, c.was)

@@ -34,11 +34,6 @@ const (
 	LeaseEnding                 = "LEASE_ENDING"
 	LeaseIsPreparer             = "LEASE_IS_PREPARER"
 	LeaseNotRunning             = "LEASE_NOT_RUNNING"
-	LeaseIsAdhoc                = "LEASE_IS_ADHOC"
-	NotAnAdhocLease             = "NOT_AN_ADHOC_LEASE"
-	LeaseClaimed                = "LEASE_CLAIMED"
-	LeaseNotClaimed             = "LEASE_NOT_CLAIMED"
-	LeaseEnded                  = "LEASE_ENDED"
 	NotYourLease                = "NOT_YOUR_LEASE"
 	NotYourWorkVolume           = "NOT_YOUR_WORK_VOLUME"
 	WorkVolumeInUse             = "WORK_VOLUME_IN_USE"
@@ -72,7 +67,6 @@ const (
 	CommissionFailed            = "COMMISSION_FAILED"
 	PreparerNotOwned            = "PREPARER_NOT_OWNED"
 	OnboardingUnavailable       = "ONBOARDING_UNAVAILABLE"
-	WorkspacesUnavailable       = "WORKSPACES_UNAVAILABLE"
 )
 
 // ErrorBody is the JSON payload returned for API errors.

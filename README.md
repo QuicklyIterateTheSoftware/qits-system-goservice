@@ -120,7 +120,7 @@ that cannot do this ignores the field and shows the shared files, so it is never
   `PROJECT_SESSIONS_UNSUPPORTED`: a create, a new spec, and a refresh, which makes the container again.
 - `spec.project` is a letter or digit, then up to 63 letters, digits, `_` or `-`, because it becomes
   part of a docker volume's name. Anything else is 400, and so is `spec.project` on a `RELEASE` or
-  `IMAGE_BUILD` lease. An `ADHOC` lease's spec does not take it.
+  `IMAGE_BUILD` lease.
 - **A lease from before that rule** may have no project. It is placed, listed, refreshed and ended as
   before. A refresh makes its container again with the shared files it saw already. It gets a project
   when its owner sends a new spec, or ends it and creates another.
@@ -149,32 +149,6 @@ target's runner. A login that is present settles it at once, and nothing is rene
   `PROJECT` (`qits`), `INTERVAL` (`60s`, between sweeps), `CONFIRM` (`5m`, how long a login must need a
   sign-in before the issue is filed) and `EXPIRY_WARNING` (`72h`, how long before the expiry the shared
   login's issue is due; `0` turns the early warning off, and no date means no warning).
-
-## ADHOC leases (qits-4754)
-
-An `ADHOC` lease runs on a person's own machine, under their own Docker. No target gets it, and no
-slot, maximum, capacity or waiting number counts it.
-
-- The owner app creates it with `holder`, the `sub` of that person's token. It waits QUEUED without
-  a limit.
-- The holder's CLI claims it: `POST /system/api/leases/{id}/claim` with its installation's id
-  (`claimant`) and the machine's name (`host`). The answer has the lease and its spec. That spec has
-  secrets, so no other answer, event or log shows it. Only the token the holder got by signing in
-  opens a claim (`credential_type: cli`); one of an agent, a desk, a service or an exchange does not.
-- No runner's slot policy checks what a person's Docker starts, so the spec takes only `image`, `env`,
-  `user` and `limits`, and the image must be a slot image in this platform's own registry. The CLI
-  gives `env` to the container only, and adds no mount, privilege or network because of the spec.
-- The CLI reports: `POST /system/api/leases/{id}/report` with RUNNING, again and again, then EXITED,
-  FAILED or ENDED. The lease's states and `TargetLeaseChanged` events are those of any lease.
-- Without a report for `QITS_SYSTEM_LEASES_ADHOC_REPORT_GRACE` (default `10m`) a claimed lease ends. The time starts again when this service starts.
-  The CLI's next report then answers `410 LEASE_ENDED`.
-- When the owner ends a claimed lease, it is ENDING. The CLI sees that in the answer to its next
-  report, stops the container and reports ENDED.
-- What needs a runner (refresh, commands, logs) answers `409 LEASE_IS_ADHOC`.
-- qits-workspaces takes these leases over (qits-5350). Until the `ADHOC` type goes, a person's claim or
-  report of a lease that is not here is forwarded with their own token to `QITS_WORKSPACES_URL` (default
-  `https://workspaces.qits.<QITS_DOMAIN>/workspaces`); without a usable answer it is
-  `503 WORKSPACES_UNAVAILABLE`, never a 404, so an old CLI keeps the container.
 
 ## Host cleanup and its scope (qits-4262)
 

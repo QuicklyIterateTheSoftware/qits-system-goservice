@@ -20,7 +20,6 @@ import (
 )
 
 // SlotType matches SlotType.java in exact priority order (WORKSPACE, RELEASE, IMAGE_BUILD).
-// ADHOC (qits-4754) is no target's: a person's CLI claims the lease and runs it on their machine.
 // The CI type is removed (qits-4010): qits-ci is retired.
 // The AGENT type is removed (qits-4213): qits-agents is retired.
 // The DESK type is removed (qits-4856): the desk runs in a reserved WORKSPACE lease.
@@ -34,7 +33,7 @@ type SlotType = string
 const PoolDesk SlotType = "desk"
 
 // AllSlotTypes are what a target counts, in reservation priority order: the types it runs, and the
-// desk pool. ADHOC is not one.
+// desk pool.
 var AllSlotTypes = []SlotType{
 	apigen.SlotTypeWorkspace.String(),
 	PoolDesk,
@@ -50,8 +49,6 @@ func ParseSlotType(s string) (SlotType, bool) {
 		return apigen.SlotTypeRelease.String(), true
 	case apigen.SlotTypeImageBuild.String():
 		return apigen.SlotTypeImageBuild.String(), true
-	case apigen.SlotTypeAdhoc.String():
-		return apigen.SlotTypeAdhoc.String(), true
 	default:
 		return "", false
 	}
@@ -62,7 +59,7 @@ func UsesReleaseMemory(s SlotType) bool {
 }
 
 // CountsSlots says whether a lease of this type takes one of a target's slots. Release work takes
-// release memory instead, and an ADHOC lease takes nothing of a target.
+// release memory instead.
 func CountsSlots(s SlotType) bool {
 	return s == apigen.SlotTypeWorkspace.String() || s == PoolDesk
 }
@@ -94,9 +91,6 @@ func parseCounted(s string) (SlotType, bool) {
 	}
 	return ParseSlotType(s)
 }
-
-// OnTarget says whether a target runs leases of this type.
-func OnTarget(s SlotType) bool { return s != apigen.SlotTypeAdhoc.String() }
 
 func NeedsSignIn(s SlotType) bool {
 	return s == apigen.SlotTypeWorkspace.String() || s == PoolDesk

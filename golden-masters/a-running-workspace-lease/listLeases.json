@@ -43,8 +43,6 @@
     "role": null,
     "repository": null,
     "imageBuild": null,
-    "digest": null,
-    "holder": null,
-    "host": null
+    "digest": null
   }
 ]

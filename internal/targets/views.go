@@ -177,13 +177,7 @@ func mirrorPinView(p runner.Pin) apigen.TargetNodeMirrorPin {
 	return apigen.TargetNodeMirrorPin{Version: p.Version, Image: p.Image, Source: enum(apigen.ParseTargetNodeMirrorPinSource, p.Source)}
 }
 
-// LeaseToView never shows an ADHOC lease's spec, not even redacted, and never its claimant
-// (qits-4754): only the holder's claim answers the spec.
 func LeaseToView(l store.Lease) LeaseView {
-	spec := RedactSpec(l.Spec)
-	if isAdhoc(l) {
-		spec = nil
-	}
 	var adopt any
 	if len(l.Adopt) > 0 {
 		_ = json.Unmarshal(l.Adopt, &adopt)
@@ -206,7 +200,7 @@ func LeaseToView(l store.Lease) LeaseView {
 		TargetID:               l.TargetID,
 		Priority:               l.Priority,
 		State:                  l.State,
-		Spec:                   rawJSON(spec),
+		Spec:                   rawJSON(RedactSpec(l.Spec)),
 		SpecHash:               l.SpecHash,
 		Adopt:                  rawJSON(adopt),
 		ExitCode:               l.ExitCode,
@@ -229,8 +223,6 @@ func LeaseToView(l store.Lease) LeaseView {
 		Repository:             l.Repository,
 		ImageBuild:             rawJSON(imageBuild),
 		Digest:                 l.Digest,
-		Holder:                 l.Holder,
-		Host:                   l.Host,
 		ProjectSlug:            nil, PinTargetName: nil, AvoidTargetName: nil, TargetName: nil,
 	}
 }

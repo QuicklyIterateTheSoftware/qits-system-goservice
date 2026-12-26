@@ -314,7 +314,6 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 		Targets:        targetSvc,
 		RunnerSocket:   runnerSocket,
 		Probes:         &probes,
-		Workspaces:     peers.NewWorkspacesClient(cfg.Targets.WorkspacesURL, nil, log),
 		Log:            log,
 	})
 

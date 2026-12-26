@@ -11,8 +11,6 @@ erDiagram
     jsonb adopt
     uuid avoid_target_id
     uuid causation_id
-    text claimant
-    timestamptz claimed_at
     text detail
     text digest
     timestamptz ended_at
@@ -21,10 +19,7 @@ erDiagram
     integer exit_code
     bigint generation "not null"
     timestamptz granted_at
-    text holder
-    text host
     jsonb image_build
-    timestamptz last_report_at
     bigint memory_generation "not null"
     bigint memory_limit_bytes
     bigint memory_limit_generation

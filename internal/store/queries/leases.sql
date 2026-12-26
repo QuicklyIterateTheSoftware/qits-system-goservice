@@ -4,13 +4,13 @@ insert into lease (
     pin_target_id, avoid_target_id, target_id, priority, state,
     spec, spec_hash, adopt, detail,
     requested_at, causation_id,
-    release_memory, role, repository, image_build, holder, reserved
+    release_memory, role, repository, image_build, reserved
 ) values (
     $1, $2, $3, $4, $5, $6,
     $7, $8, $9, $10, $11,
     $12, $13, $14, $15,
     $16, $17,
-    $18, $19, $20, $21, $22, $23
+    $18, $19, $20, $21, $22
 ) returning *;
 
 -- name: GetLease :one
@@ -31,9 +31,8 @@ where (
 order by requested_at, id;
 
 -- name: ListQueuedLeases :many
--- The leases that wait for a target. An ADHOC lease waits for its holder instead (qits-4754).
 select * from lease
-where state = 'QUEUED' and slot_type <> 'ADHOC'
+where state = 'QUEUED'
 order by priority desc, requested_at, id;
 
 -- name: ListGrowingLeases :many
@@ -59,9 +58,8 @@ order by requested_at, id
 for update;
 
 -- name: ListEndingLeases :many
--- The leases a runner ends. The holder ends an ADHOC lease: ListAdhocLeasesUnreportedSince (qits-4754).
 select * from lease
-where state = 'ENDING' and slot_type <> 'ADHOC'
+where state = 'ENDING'
 order by ending_since, id;
 
 -- name: ListGrantedWithoutWorkKey :many
@@ -95,9 +93,8 @@ where role = 'PREPARER' and state <> 'ENDED'
 order by requested_at, id;
 
 -- name: ListLiveLeasesByOwnerAndWorkKey :many
--- The live leases of a work volume. An ADHOC lease mounts none: its work is on its holder's machine.
 select * from lease
-where owner_app = $1 and work_key = $2 and state <> 'ENDED' and slot_type <> 'ADHOC'
+where owner_app = $1 and work_key = $2 and state <> 'ENDED'
 order by requested_at, id;
 
 -- name: ListReleaseLeasesOnTargetNonPreparer :many
@@ -118,7 +115,7 @@ where target_id = $1 and state <> 'ENDED';
 
 -- name: CountInUseWorkVolumeLeases :one
 select count(*)::bigint from lease
-where owner_app = $1 and work_key = $2 and slot_type <> 'ADHOC'
+where owner_app = $1 and work_key = $2
   and state in ('GRANTED', 'RUNNING', 'EXITED', 'FAILED', 'ENDING');
 
 -- name: NewestImageBySlotType :one
@@ -140,7 +137,7 @@ order by target_id, (case when reserved then 'desk' else slot_type end)::text, g
 select distinct on ((case when reserved then 'desk' else slot_type end)::text)
     (case when reserved then 'desk' else slot_type end)::text as slot_type, spec
 from lease
-where granted_at is not null and slot_type <> 'ADHOC'
+where granted_at is not null
 order by (case when reserved then 'desk' else slot_type end)::text, granted_at desc, id desc;
 
 -- name: UsedCountsByTargetAndSlotType :many
@@ -230,30 +227,6 @@ where id = sqlc.arg('id')
   and release_memory_requested is not distinct from sqlc.narg('read_release_memory_requested')
 returning *;
 
--- name: ClaimAdhocLease :one
--- The holder's CLI takes the lease (qits-4754). A repeated claim keeps claimed_at and the state.
-update lease set
-    state = case when state = 'QUEUED' then 'GRANTED' else state end,
-    claimant = sqlc.arg('claimant')::text,
-    host = sqlc.arg('host')::text,
-    claimed_at = coalesce(claimed_at, sqlc.arg('at')::timestamptz),
-    granted_at = coalesce(granted_at, sqlc.arg('at')::timestamptz),
-    last_report_at = sqlc.arg('at')::timestamptz
-where id = sqlc.arg('id') and slot_type = 'ADHOC'
-returning *;
-
--- name: TouchAdhocLease :exec
--- The holder's CLI reported on the lease (qits-4754).
-update lease set last_report_at = sqlc.arg('at')::timestamptz
-where id = sqlc.arg('id') and claimant is not null;
-
--- name: ListAdhocLeasesUnreportedSince :many
--- The claimed ADHOC leases whose CLI did not report since the given time (qits-4754).
-select * from lease
-where slot_type = 'ADHOC' and state in ('GRANTED', 'RUNNING', 'ENDING')
-  and last_report_at <= sqlc.arg('since')::timestamptz
-order by last_report_at, id;
-
 -- name: MarkLeaseEndingNudged :execrows
 update lease
 set ending_nudged_at = $3
@@ -273,7 +246,7 @@ set priority = $3
 where owner_app = $1 and work_key = $2 and state <> 'ENDED';
 
 -- name: DeleteEndedLeasesBatch :execrows
--- A WORKSPACE or ADHOC lease goes at its own cutoff: an agent's lease is renewed many times a day.
+-- A WORKSPACE lease goes at its own cutoff: an agent's lease is renewed many times a day.
 -- Kept whatever their age are the leases the next grants are priced by (LastGrantedCharges,
 -- NewestGrantedChargeBySlotType): the newest granted one of each target and pool, and for
 -- workspaces also the newest whose target is gone, which prices a target that ran none yet.
@@ -288,7 +261,7 @@ victims as (
     from lease l
     where l.state = 'ENDED'
       and coalesce(l.ended_at, l.requested_at)
-          < case when l.slot_type in ('WORKSPACE', 'ADHOC') then sqlc.arg('agent_cutoff')::timestamptz else sqlc.arg('cutoff')::timestamptz end
+          < case when l.slot_type = 'WORKSPACE' then sqlc.arg('agent_cutoff')::timestamptz else sqlc.arg('cutoff')::timestamptz end
       and l.id not in (select id from priced)
     limit sqlc.arg('batch')
 )

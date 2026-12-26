@@ -10,9 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
-	"qits.wohlben.eu/qits-integrations-golib/auth"
 	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
@@ -63,7 +60,7 @@ func leaseInput(b apigen.CreateLeaseRequest) (in targets.CreateLeaseInput, err e
 	in = targets.CreateLeaseInput{
 		SlotType: b.SlotType, OwnerRef: b.OwnerRef, ProjectID: b.ProjectID, WorkKey: b.WorkKey, Priority: int(orZero(b.Priority)),
 		PinTargetID: b.PinTargetID, Adopt: b.Adopt, AvoidTargetID: b.AvoidTargetID, ReleaseMemory: intPtr(b.ReleaseMemory),
-		Holder: b.Holder, Reserved: orZero(b.Reserved),
+		Reserved: orZero(b.Reserved),
 	}
 	if b.Repository != nil {
 		in.Repository = &targets.RepositoryInput{ProjectID: b.Repository.ProjectID, Name: b.Repository.Name}
@@ -190,70 +187,6 @@ func (s *Server) handleRefreshLease(ctx context.Context, call apigen.RefreshLeas
 		return none, err
 	}
 	return apigen.RefreshLease200(v), nil
-}
-
-// --- ADHOC leases (qits-4754) ---
-
-// personCredential is the credential_type qits-idp puts in the token of a person who signed in, from
-// the CLI, a browser or the app. Nobody can ask for that claim: agents, desks and services get tokens
-// without it. A person's git credential has "workstation".
-const personCredential = "cli"
-
-// holderSubject is the person who calls: the subject of the token they got by signing in. It is empty
-// for every other caller, whatever subject their token names: an agent or a desk (context_kind), a
-// token exchanged to act for the person (act), a service, or a caller without a token.
-func holderSubject(r *http.Request) string {
-	c := auth.ClaimsFrom(r.Context())
-	if c == nil || c.CredentialType != personCredential || c.ContextKind != "" || len(c.Act) > 0 || c.HasRole(roleSystem) {
-		return ""
-	}
-	return strings.TrimSpace(c.Subject)
-}
-
-// keptElsewhere tells whether err says that a person's lease is not here, so that qits-workspaces may
-// keep it. Temporary (qits-5350), see peers.WorkspacesClient.
-func keptElsewhere(err error, id, holder string) bool {
-	var refusal *syserr.Error
-	return holder != "" && errors.As(err, &refusal) && refusal.Code == syserr.NoSuchLease && uuid.Validate(id) == nil
-}
-
-func (s *Server) handleClaimLease(ctx context.Context, call apigen.ClaimLeaseCall) (none apigen.ClaimLeaseAnswer, _ error) {
-	r := requestOf(ctx)
-	in, err := bodyOf(call.Body)
-	if err != nil {
-		return none, err
-	}
-	holder := holderSubject(r)
-	v, err := s.deps.Targets.ClaimLease(ctx, call.ID(), holder, targets.ClaimInput{Claimant: in.Claimant, Host: in.Host})
-	if keptElsewhere(err, call.ID(), holder) {
-		v, err = s.deps.Workspaces.ClaimLease(ctx, r.Header.Get("Authorization"), call.ID(), in.Claimant, in.Host)
-	}
-	if err != nil {
-		return none, err
-	}
-	// The spec carries secrets.
-	return apigen.ClaimLease200(v).With("Cache-Control", "no-store"), nil
-}
-
-func (s *Server) handleReportLease(ctx context.Context, call apigen.ReportLeaseCall) (none apigen.ReportLeaseAnswer, _ error) {
-	r := requestOf(ctx)
-	in, err := bodyOf(call.Body)
-	if err != nil {
-		return none, err
-	}
-	state, err := member[string](in.State, "ReportInput", "state")
-	if err != nil {
-		return none, err
-	}
-	holder := holderSubject(r)
-	v, err := s.deps.Targets.ReportLease(ctx, call.ID(), holder, targets.ReportInput{Claimant: in.Claimant, State: state, Detail: in.Detail, ExitCode: intPtr(in.ExitCode)})
-	if keptElsewhere(err, call.ID(), holder) {
-		v, err = s.deps.Workspaces.ReportLease(ctx, r.Header.Get("Authorization"), call.ID(), in.Claimant, state, in.Detail, in.ExitCode)
-	}
-	if err != nil {
-		return none, err
-	}
-	return apigen.ReportLease200(v), nil
 }
 
 // --- Lease Execs ---
@@ -498,11 +431,6 @@ func (s *Server) LeaseLogs(w http.ResponseWriter, r *http.Request) {
 		syserr.WriteError(w, err)
 		return
 	}
-	if err := targets.RefuseAdhocLogs(l); err != nil {
-		s.deps.Targets.RecordAudit(r.Context(), op.Actor, op.Roles, nil, &leaseID, "DOCKER_LOGS", nil, nil, syserr.LeaseIsAdhoc, syserr.MessageOf(err))
-		syserr.WriteError(w, err)
-		return
-	}
 	if l.TargetID == nil {
 		msg := "Lease " + leaseID + " is on no target (" + l.State + ")"
 		s.deps.Targets.RecordAudit(r.Context(), op.Actor, op.Roles, nil, &leaseID, "DOCKER_LOGS", nil, nil, "NOT_FOUND", msg)
@@ -535,9 +463,6 @@ func (s *Server) handleLeaseLogPage(ctx context.Context, call apigen.LeaseLogPag
 	}
 	if !isOperator(r) && l.OwnerApp != s.ownerApp(r) {
 		return none, syserr.LeaseNotFound(leaseID)
-	}
-	if err := targets.RefuseAdhocLogs(l); err != nil {
-		return none, err
 	}
 	st, _ := targets.ParseSlotType(l.SlotType)
 	if !targets.UsesReleaseMemory(st) {

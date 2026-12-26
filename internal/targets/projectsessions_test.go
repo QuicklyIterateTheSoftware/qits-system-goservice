@@ -268,7 +268,6 @@ func TestProjectANewSpecWithoutOneIsRefused(t *testing.T) {
 	build := leaseReleaseIn("rel-rr-1-b", "rel-rr-1", 100)
 	build.SlotType, build.ImageBuild = "IMAGE_BUILD", map[string]any{"dockerfile": "Dockerfile"}
 	r.projCreate(build)
-	r.projCreate(adhocInput("1"))
 }
 
 // A lease from before the rule keeps its agent: it is in its runner's estate, listed, refreshed and

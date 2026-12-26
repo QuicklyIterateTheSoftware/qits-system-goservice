@@ -481,9 +481,7 @@ func TestQueriesAgentLeasesHaveTheirOwnRetention(t *testing.T) {
 	ended(true, 7, leaseOpts{}, true) // its target is gone; it is the newest workspace price there is
 	ended(true, 8, leaseOpts{target: b, slot: "RELEASE"}, true)
 	ended(true, 9, leaseOpts{target: b, slot: "RELEASE"}, true) // both younger than the other cutoff
-	ended(false, 10, leaseOpts{slot: "ADHOC"}, true)
-	ended(true, 60, leaseOpts{}, false) // younger than the agents' cutoff
-	ended(true, 61, leaseOpts{slot: "ADHOC"}, true)
+	ended(true, 60, leaseOpts{}, false)                         // younger than the agents' cutoff
 
 	charges := func() string {
 		last, err := q.LastGrantedCharges(ctx)
@@ -502,7 +500,7 @@ func TestQueriesAgentLeasesHaveTheirOwnRetention(t *testing.T) {
 	before := charges()
 	n, err := q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{AgentCutoff: at(50), Cutoff: at(2), Batch: 100})
 	must(t, err)
-	eq(t, "deleted", n, int64(5))
+	eq(t, "deleted", n, int64(4))
 	for id, kept := range want {
 		_, err := q.GetLease(ctx, id)
 		eq(t, "kept", err == nil, kept)

@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
@@ -327,9 +326,6 @@ func TestBothSidesKnowTheSameSlotTypesAndSpecValues(t *testing.T) {
 	}
 
 	slots := entries(func(l, _ map[string]any) []any { return []any{l["slotType"]} })
-	// An ADHOC lease runs on a person's machine: no estate ever names one (qits-4754).
-	slots = append(slots, apigen.SlotTypeAdhoc.String())
-	slices.Sort(slots)
 	generated, err := os.ReadFile("../apigen/openapi.gen.go")
 	if err != nil {
 		t.Fatal(err)
@@ -340,7 +336,7 @@ func TestBothSidesKnowTheSameSlotTypesAndSpecValues(t *testing.T) {
 	}
 	slices.Sort(got)
 	if !slices.Equal(got, slots) {
-		t.Errorf("slot types here %v, of the golden frames and ADHOC %v", got, slots)
+		t.Errorf("slot types here %v, of the golden frames %v", got, slots)
 	}
 
 	requires := entries(func(_, spec map[string]any) []any { list, _ := spec["requires"].([]any); return list })

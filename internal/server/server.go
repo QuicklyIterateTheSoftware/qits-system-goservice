@@ -16,7 +16,6 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/docs"
 	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
-	"qits.wohlben.eu/qits-system-goservice/internal/peers"
 	"qits.wohlben.eu/qits-system-goservice/internal/reads"
 	"qits.wohlben.eu/qits-system-goservice/internal/runner"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
@@ -41,9 +40,6 @@ var (
 	rolesReadAll        = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem, roleAgent}
 	rolesLeaseOwnerOrOp = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem}
 	rolesTargetRegister = []string{roleTargetReg, roleAdmin, roleAdminAgent, roleDeskAdmin, roleSystem}
-	// rolesHolder are the roles a person may hold (qits-4754). A claim or a report also needs the
-	// lease's holder as its subject, so no role alone opens one. qits:system is no person's.
-	rolesHolder = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleDesk, roleAgent}
 	// rolesMaintenance are who may change a target's maintenance windows (qits-3705): whoever may
 	// change its settings in qits-system-service's PATCH /targets/{id}.
 	rolesMaintenance = []string{roleAdmin, roleAdminAgent, roleDeskAdmin, roleDesk, roleSystem}
@@ -59,7 +55,6 @@ type Deps struct {
 	Targets        *targets.Service
 	RunnerSocket   *runner.SocketHandler
 	Probes         *health.Registry
-	Workspaces     *peers.WorkspacesClient
 	Log            *slog.Logger
 }
 
@@ -153,7 +148,6 @@ var rules = map[apicall.Operation]rule{
 	apigen.OpCreateLease:                     {rolesLeaseOwnerOrOp, false},
 	apigen.OpEndLease:                        {rolesLeaseOwnerOrOp, false},
 	apigen.OpGetLease:                        {rolesReadAll, false},
-	apigen.OpClaimLease:                      {rolesHolder, false},
 	apigen.OpListLeaseExecs:                  {rolesReadAll, false},
 	apigen.OpStartLeaseExec:                  {rolesLeaseOwnerOrOp, false},
 	apigen.OpGetLeaseExec:                    {rolesReadAll, false},
@@ -164,7 +158,6 @@ var rules = map[apicall.Operation]rule{
 	apigen.OpResizeLeaseMemory:               {rolesLeaseOwnerOrOp, false},
 	apigen.OpSetLeasePriority:                {rolesLeaseOwnerOrOp, false},
 	apigen.OpRefreshLease:                    {rolesLeaseOwnerOrOp, false},
-	apigen.OpReportLease:                     {rolesHolder, false},
 	apigen.OpReplaceLeaseSpec:                {rolesLeaseOwnerOrOp, false},
 	apigen.OpListNodeContainers:              {rolesReadAll, false},
 	apigen.OpGetNodeContainer:                {rolesReadAll, false},

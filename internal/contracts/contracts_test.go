@@ -143,10 +143,6 @@ func TestRoles(t *testing.T) {
 			if o, ok := owners[stateBearer]; ok && len(roles) == 1 && roles[0] == o.role {
 				subject = o.subject
 			}
-			// qits-4754: whatever their role, the holder of an ADHOC lease is one person.
-			if stateBearer == gmHolderBearer {
-				return "Bearer " + env.Idp.MintPerson(t, gmHolder, roles...)
-			}
 			return "Bearer " + env.Idp.MintSub(t, subject, roles...)
 		},
 		Exceptions: exceptions,
@@ -488,7 +484,6 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 		egressPact(t),
 		onboardingPact(t),
 		artifactsPact(),
-		workspacesPact(t),
 		softwareReleasePact(t),
 		certificateEventsPact(t),
 	)

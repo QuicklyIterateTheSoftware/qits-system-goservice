@@ -3,8 +3,10 @@ package migrations_test
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"qits.wohlben.eu/qits-integrations-golib/db"
 	"qits.wohlben.eu/qits-system-goservice/migrations"
@@ -55,8 +57,24 @@ func deskDB(t *testing.T, deskState string) (*db.Pool, error) {
 		exec(`insert into warm_image (slot_type, package_name, version, image, updated_at) values ('` + slot + `', 'qits/workspace', '1', 'r/qits/workspace:1', now())`)
 		exec(`insert into warm_image_pending_release (slot_type, package_name, version, queued_at) values ('` + slot + `', 'qits/workspace', '2', now())`)
 	}
-	_, err = migrations.Apply(ctx, pool)
+	_, err = db.Migrate(ctx, pool, upTo(t, 18), db.MigrateOptions{})
 	return pool, err
+}
+
+// upTo are the migrations up to a version, as files.
+func upTo(t *testing.T, version int64) fs.FS {
+	t.Helper()
+	migs, err := db.Load(migrations.FS)
+	if err != nil {
+		t.Fatalf("load migrations: %v", err)
+	}
+	out := fstest.MapFS{}
+	for _, m := range migs {
+		if m.Version <= version {
+			out[m.File] = &fstest.MapFile{Data: []byte(m.SQL)}
+		}
+	}
+	return out
 }
 
 func countOf(t *testing.T, pool *db.Pool, from string) int {

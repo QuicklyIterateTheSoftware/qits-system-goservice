@@ -72,7 +72,7 @@ func TestANewDeskLeaseIsRefused(t *testing.T) {
 			SlotType: "DESK", OwnerRef: "desk", WorkKey: ptrStr("desk-1"), Reserved: reserved,
 			Spec: map[string]any{"image": "registry.qits.wohlben.eu/qits/workspace:2026.1", "project": "p-1"},
 		})
-		if err == nil || !strings.Contains(err.Error(), "A lease needs a slotType: WORKSPACE, RELEASE, IMAGE_BUILD or ADHOC") {
+		if err == nil || !strings.Contains(err.Error(), "A lease needs a slotType: WORKSPACE, RELEASE or IMAGE_BUILD") {
 			t.Fatalf("reserved %v: %v", reserved, err)
 		}
 	}

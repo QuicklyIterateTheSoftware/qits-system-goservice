@@ -168,11 +168,8 @@ type TargetsConfig struct {
 	EndingCheckInterval time.Duration
 	AbsentDeadline      time.Duration
 	GrantedDeadline     time.Duration
-	// AdhocReportGrace: a claimed ADHOC lease ends when its holder's CLI reported nothing for this
-	// long (qits-4754). A laptop that sleeps does not report.
-	AdhocReportGrace time.Duration
-	LeaseRetention   time.Duration
-	// AgentLeaseRetention is LeaseRetention for the WORKSPACE and ADHOC leases, which are renewed
+	LeaseRetention      time.Duration
+	// AgentLeaseRetention is LeaseRetention for the WORKSPACE leases, which are renewed
 	// many times a day (qits-4851).
 	AgentLeaseRetention    time.Duration
 	LeaseRetentionInterval time.Duration
@@ -225,11 +222,7 @@ type TargetsConfig struct {
 	// ArtifactsURL is qits-artifacts' private base (QITS_ARTIFACTS_URL, default
 	// https://registry.qits.<domain>/artifacts): a target's runner image is pinned only to a tag
 	// it holds (qits-4786).
-	ArtifactsURL string
-	// WorkspacesURL is qits-workspaces' private base (QITS_WORKSPACES_URL, default
-	// https://workspaces.qits.<domain>/workspaces): the claims and reports of the ADHOC leases it
-	// keeps are forwarded there. It goes when the ADHOC slot type goes (qits-5350).
-	WorkspacesURL          string
+	ArtifactsURL           string
 	LoginIssuesEnabled     bool
 	LoginIssuesConfirm     time.Duration
 	LoginIssuesRecheck     time.Duration
@@ -280,10 +273,6 @@ func FromEnv() Config {
 	artifactsURL := strings.TrimSpace(os.Getenv("QITS_ARTIFACTS_URL"))
 	if artifactsURL == "" && domain != "" {
 		artifactsURL = fmt.Sprintf("https://registry.qits.%s/artifacts", domain)
-	}
-	workspacesURL := strings.TrimSpace(os.Getenv("QITS_WORKSPACES_URL"))
-	if workspacesURL == "" && domain != "" {
-		workspacesURL = fmt.Sprintf("https://workspaces.qits.%s/workspaces", domain)
 	}
 	onboardingPublicBase := strings.TrimRight(strings.TrimSpace(os.Getenv("QITS_ONBOARDING_PUBLIC_BASE")), "/")
 	if onboardingPublicBase == "" && domain != "" {
@@ -393,7 +382,6 @@ func FromEnv() Config {
 			EndingCheckInterval:     envDuration("QITS_SYSTEM_LEASES_ENDING_CHECK_INTERVAL", 30*time.Second),
 			AbsentDeadline:          envDuration("QITS_SYSTEM_LEASES_ABSENT_DEADLINE", 5*time.Minute),
 			GrantedDeadline:         envDuration("QITS_SYSTEM_LEASES_GRANTED_DEADLINE", 10*time.Minute),
-			AdhocReportGrace:        envDuration("QITS_SYSTEM_LEASES_ADHOC_REPORT_GRACE", 10*time.Minute),
 			LeaseRetention:          envDuration("QITS_SYSTEM_LEASES_RETENTION", 30*24*time.Hour),
 			AgentLeaseRetention:     envDuration("QITS_SYSTEM_LEASES_AGENT_RETENTION", 7*24*time.Hour),
 			LeaseRetentionInterval:  envDuration("QITS_SYSTEM_LEASES_RETENTION_INTERVAL", 1*time.Hour),
@@ -434,7 +422,6 @@ func FromEnv() Config {
 			OnboardingURL:            onboardingURL,
 			OnboardingPublicBase:     onboardingPublicBase,
 			ArtifactsURL:             artifactsURL,
-			WorkspacesURL:            workspacesURL,
 			LoginIssuesEnabled:       envBool("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_ENABLED", true),
 			LoginIssuesConfirm:       envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_CONFIRM", 5*time.Minute),
 			LoginIssuesRecheck:       envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_RECHECK", 15*time.Minute),

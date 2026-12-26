@@ -31,5 +31,3 @@ contracts:
     qits-artifacts-goservice: { packages: [maven] }
     # The SoftwareRelease the warm-images listener reads (qits-5245).
     qits-release-service: { packages: [maven] }
-    # An old CLI's claims and reports of ADHOC leases are forwarded; goes with the ADHOC slot type (qits-5350).
-    qits-workspaces-goservice: { packages: [maven] }

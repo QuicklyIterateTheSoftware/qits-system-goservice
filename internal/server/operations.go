@@ -24,12 +24,8 @@ func (s *Server) GetLease(ctx context.Context, call apigen.GetLeaseCall) (apigen
 	return refusals[apigen.GetLeaseAnswer]{403: apigen.GetLease403, 404: apigen.GetLease404}.of(s.handleGetLease(ctx, call))
 }
 
-func (s *Server) ClaimLease(ctx context.Context, call apigen.ClaimLeaseCall) (apigen.ClaimLeaseAnswer, error) {
-	return refusals[apigen.ClaimLeaseAnswer]{400: apigen.ClaimLease400, 403: apigen.ClaimLease403, 404: apigen.ClaimLease404, 409: apigen.ClaimLease409, 410: apigen.ClaimLease410, 503: apigen.ClaimLease503}.of(s.handleClaimLease(ctx, call))
-}
-
 func (s *Server) ListLeaseExecs(ctx context.Context, call apigen.ListLeaseExecsCall) (apigen.ListLeaseExecsAnswer, error) {
-	return refusals[apigen.ListLeaseExecsAnswer]{400: apigen.ListLeaseExecs400, 403: apigen.ListLeaseExecs403, 404: apigen.ListLeaseExecs404, 409: apigen.ListLeaseExecs409, 504: apigen.ListLeaseExecs504}.of(s.handleListLeaseExecs(ctx, call))
+	return refusals[apigen.ListLeaseExecsAnswer]{400: apigen.ListLeaseExecs400, 403: apigen.ListLeaseExecs403, 404: apigen.ListLeaseExecs404, 504: apigen.ListLeaseExecs504}.of(s.handleListLeaseExecs(ctx, call))
 }
 
 func (s *Server) StartLeaseExec(ctx context.Context, call apigen.StartLeaseExecCall) (apigen.StartLeaseExecAnswer, error) {
@@ -37,7 +33,7 @@ func (s *Server) StartLeaseExec(ctx context.Context, call apigen.StartLeaseExecC
 }
 
 func (s *Server) GetLeaseExec(ctx context.Context, call apigen.GetLeaseExecCall) (apigen.GetLeaseExecAnswer, error) {
-	return refusals[apigen.GetLeaseExecAnswer]{403: apigen.GetLeaseExec403, 404: apigen.GetLeaseExec404, 409: apigen.GetLeaseExec409, 504: apigen.GetLeaseExec504}.of(s.handleGetLeaseExec(ctx, call))
+	return refusals[apigen.GetLeaseExecAnswer]{403: apigen.GetLeaseExec403, 404: apigen.GetLeaseExec404, 504: apigen.GetLeaseExec504}.of(s.handleGetLeaseExec(ctx, call))
 }
 
 func (s *Server) CancelLeaseExec(ctx context.Context, call apigen.CancelLeaseExecCall) (apigen.CancelLeaseExecAnswer, error) {
@@ -62,10 +58,6 @@ func (s *Server) SetLeasePriority(ctx context.Context, call apigen.SetLeasePrior
 
 func (s *Server) RefreshLease(ctx context.Context, call apigen.RefreshLeaseCall) (apigen.RefreshLeaseAnswer, error) {
 	return refusals[apigen.RefreshLeaseAnswer]{400: apigen.RefreshLease400, 403: apigen.RefreshLease403, 404: apigen.RefreshLease404, 409: apigen.RefreshLease409}.of(s.handleRefreshLease(ctx, call))
-}
-
-func (s *Server) ReportLease(ctx context.Context, call apigen.ReportLeaseCall) (apigen.ReportLeaseAnswer, error) {
-	return refusals[apigen.ReportLeaseAnswer]{400: apigen.ReportLease400, 403: apigen.ReportLease403, 404: apigen.ReportLease404, 409: apigen.ReportLease409, 410: apigen.ReportLease410, 503: apigen.ReportLease503}.of(s.handleReportLease(ctx, call))
 }
 
 func (s *Server) ReplaceLeaseSpec(ctx context.Context, call apigen.ReplaceLeaseSpecCall) (apigen.ReplaceLeaseSpecAnswer, error) {

@@ -34,13 +34,9 @@ var reProjectID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 func takesProject(st SlotType) bool { return st == apigen.SlotTypeWorkspace.String() }
 
 // validateSpecProject refuses (400) a WORKSPACE spec without a project (PROJECT_REQUIRED), a
-// spec.project on a lease that has no session files, and one that is no project id. An ADHOC
-// lease's spec has its own closed list of keys (adhocSpec). It reads only specs that come in: a
-// stored lease without a project is never held to it.
+// spec.project on a lease that has no session files, and one that is no project id. It
+// reads only specs that come in: a stored lease without a project is never held to it.
 func validateSpecProject(spec map[string]any, st SlotType) error {
-	if !OnTarget(st) {
-		return nil
-	}
 	v := spec[SpecProject]
 	if v == nil {
 		if takesProject(st) {

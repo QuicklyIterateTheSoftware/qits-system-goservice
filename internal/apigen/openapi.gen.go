@@ -100,7 +100,7 @@ type ContainerSummary struct {
 
 // CreateLeaseRequest is the document's schema.
 type CreateLeaseRequest struct {
-	// WORKSPACE, RELEASE, IMAGE_BUILD or ADHOC; must be the caller's
+	// WORKSPACE, RELEASE or IMAGE_BUILD; must be the caller's
 	SlotType string `json:"slotType"`
 	// The owner's own key for the work (a run id, a row id)
 	OwnerRef  string `json:"ownerRef"`
@@ -123,9 +123,7 @@ type CreateLeaseRequest struct {
 	// target does, the lease waits QUEUED with the detail "waits for a target with
 	// projectSessions (connected: <name>=no, ...)". When the target its work volume or pin names
 	// is known already and its runner does not, the create answers 409
-	// PROJECT_SESSIONS_UNSUPPORTED. An ADHOC lease's spec (qits-4754) takes only image, env, user
-	// and limits {memory, memorySwap, pidsLimit, cpus, oomScoreAdj}, any other key is refused,
-	// and its image must name this platform's own registry
+	// PROJECT_SESSIONS_UNSUPPORTED.
 	Spec JSONNode `json:"spec"`
 	// Consider this target only
 	PinTargetID *UUID `json:"pinTargetId"`
@@ -155,11 +153,6 @@ type CreateLeaseRequest struct {
 	// dockerfileDir, dockerfile, target, image, push, outputDir, buildArgs, tags, cacheFrom,
 	// cacheInline}. Required on IMAGE_BUILD, refused on every other type
 	ImageBuild JSONNode `json:"imageBuild,omitempty"`
-	// The person an ADHOC lease is for (qits-4754): the sub of their token, which only they may
-	// claim the lease with. Required on an ADHOC lease, refused on any other type. An ADHOC lease
-	// takes no releaseMemory, repository, imageBuild, pinTargetId, avoidTargetId, adopt or
-	// requires
-	Holder *string `json:"holder"`
 	// Asks for the capacity a target reserves apart from its other workspaces (qits-4851), its
 	// desk slots, which no other WORKSPACE lease may take. Only on a WORKSPACE lease; default
 	// false
@@ -520,8 +513,7 @@ type Lease struct {
 	Priority   int32   `json:"priority"`
 	State      string  `json:"state"`
 	// LeaseSpec{image, env, user, limits}; every env value reads "<redacted>", the keys are kept.
-	// specHash is the stored spec's, unredacted. Null on an ADHOC lease (qits-4754): only a claim
-	// answers its spec
+	// specHash is the stored spec's, unredacted
 	Spec        JSONNode   `json:"spec"`
 	SpecHash    *string    `json:"specHash"`
 	Adopt       JSONNode   `json:"adopt"`
@@ -572,60 +564,6 @@ type Lease struct {
 	ImageBuild JSONNode `json:"imageBuild"`
 	// Image digest built or pushed by an IMAGE_BUILD lease (qits-3379); else null
 	Digest *string `json:"digest"`
-	// The person an ADHOC lease is for (qits-4754), as the sub of their token; else null
-	Holder *string `json:"holder"`
-	// The machine that claimed an ADHOC lease (qits-4754); null until it is claimed, and on any
-	// other type
-	Host *string `json:"host"`
-}
-
-// ClaimLeaseRequest is the document's schema.
-type ClaimLeaseRequest struct {
-	// The id of the CLI installation that claims. Keep it secret: every report needs it and no
-	// answer shows it
-	Claimant string `json:"claimant"`
-	// The name of the machine the container runs on
-	Host string `json:"host"`
-}
-
-// ClaimedLease is the document's schema.
-type ClaimedLease struct {
-	Lease Lease            `json:"lease"`
-	Spec  ClaimedLeaseSpec `json:"spec"`
-}
-
-// ClaimedLeaseSpecLimits is the document's schema.
-type ClaimedLeaseSpecLimits struct {
-	Memory      string `json:"memory,omitempty"`
-	MemorySwap  string `json:"memorySwap,omitempty"`
-	PidsLimit   *int64 `json:"pidsLimit,omitempty"`
-	Cpus        string `json:"cpus,omitempty"`
-	OomScoreAdj *int32 `json:"oomScoreAdj,omitempty"`
-}
-
-// ClaimedLeaseSpec: What the holder's CLI starts, unredacted, and nothing else: it carries
-// secrets, so do not log it. Give env to the container as its environment only, never to the
-// docker client's own. Add no mount, privilege, device or network because of anything in the
-// spec: the CLI alone decides those
-type ClaimedLeaseSpec struct {
-	// A slot image in this platform's own registry, the registry in its name
-	Image  string                  `json:"image"`
-	Env    map[string]string       `json:"env,omitempty"`
-	User   string                  `json:"user,omitempty"`
-	Limits *ClaimedLeaseSpecLimits `json:"limits,omitempty"`
-}
-
-// ReportLeaseRequest is the document's schema.
-type ReportLeaseRequest struct {
-	// The claimant of the claim
-	Claimant string `json:"claimant"`
-	// RUNNING: the container runs; repeat it, it keeps the lease alive. EXITED: it ended by
-	// itself. FAILED: it could not start. ENDED: it is removed
-	State json.RawMessage `json:"state"`
-	// A reason, cut to 2000 characters; ignored with RUNNING
-	Detail *string `json:"detail"`
-	// The container's exit code, for EXITED, FAILED and ENDED
-	ExitCode *int32 `json:"exitCode"`
 }
 
 // LeaseExecState: RUNNING, EXITED (exitCode says how), FAILED (its shell died, its container
@@ -968,7 +906,6 @@ var (
 	SlotTypeWorkspace  = SlotType{"WORKSPACE"}
 	SlotTypeRelease    = SlotType{"RELEASE"}
 	SlotTypeImageBuild = SlotType{"IMAGE_BUILD"}
-	SlotTypeAdhoc      = SlotType{"ADHOC"}
 )
 
 // ParseSlotType is the SlotType that s names, or an *apicall.EnumError.
@@ -980,8 +917,6 @@ func ParseSlotType(s string) (SlotType, error) {
 		return SlotTypeRelease, nil
 	case "IMAGE_BUILD":
 		return SlotTypeImageBuild, nil
-	case "ADHOC":
-		return SlotTypeAdhoc, nil
 	}
 	return SlotType{}, &apicall.EnumError{Enum: "SlotType", Value: s}
 }
@@ -2378,7 +2313,7 @@ func CreateLease201(body Lease) CreateLeaseAnswer { return CreateLeaseAnswer{api
 // a capability other than kvm, or one twice (qits-4171). PROJECT_REQUIRED: a WORKSPACE lease
 // whose spec.project is absent or null, because its container would see every project's
 // session files (qits-4739). A spec.project that is no project id, or on a RELEASE or
-// IMAGE_BUILD lease. Also a holder on any type but ADHOC, and an ADHOC lease without one
+// IMAGE_BUILD lease
 func CreateLease400(body ErrorBody) CreateLeaseAnswer {
 	return CreateLeaseAnswer{apicall.JSON(400, body)}
 }
@@ -2465,8 +2400,7 @@ func (a EndLeaseAnswer) With(name, value string) EndLeaseAnswer {
 	return EndLeaseAnswer{a.isEndLeaseAnswer.With(name, value)}
 }
 
-// EndLease200 answers 200. The lease, ENDING or ENDED. A claimed ADHOC lease is ENDING until
-// its holder reports it or the grace time runs out (qits-4754)
+// EndLease200 answers 200. The lease, ENDING or ENDED
 func EndLease200(body Lease) EndLeaseAnswer { return EndLeaseAnswer{apicall.JSON(200, body)} }
 
 // EndLease400 answers 400. A reason longer than 500 characters
@@ -2535,12 +2469,11 @@ func StartLeaseExec404(body ErrorBody) StartLeaseExecAnswer {
 	return StartLeaseExecAnswer{apicall.JSON(404, body)}
 }
 
-// StartLeaseExec409 answers 409. NOT_A_RELEASE_LEASE; LEASE_NOT_RUNNING; LEASE_IS_ADHOC: its
-// holder's machine runs it, not a target (qits-4754); EXEC_LIMIT: 4 run already (a preparer:
-// release.preparer-concurrency); EXEC_BUSY: in a preparer, one for the same request runs;
-// EXEC_REFUSED: the runner refused it; TARGET_UNAVAILABLE: the runner is not connected;
-// RELEASE_ISOLATION_UNSUPPORTED: secretFiles, and the lease's runner does not report
-// releaseIsolation
+// StartLeaseExec409 answers 409. NOT_A_RELEASE_LEASE; LEASE_NOT_RUNNING; EXEC_LIMIT: 4 run
+// already (a preparer: release.preparer-concurrency); EXEC_BUSY: in a preparer, one for the
+// same request runs; EXEC_REFUSED: the runner refused it; TARGET_UNAVAILABLE: the runner is
+// not connected; RELEASE_ISOLATION_UNSUPPORTED: secretFiles, and the lease's runner does not
+// report releaseIsolation
 func StartLeaseExec409(body ErrorBody) StartLeaseExecAnswer {
 	return StartLeaseExecAnswer{apicall.JSON(409, body)}
 }
@@ -2601,12 +2534,6 @@ func ListLeaseExecs404(body ErrorBody) ListLeaseExecsAnswer {
 	return ListLeaseExecsAnswer{apicall.JSON(404, body)}
 }
 
-// ListLeaseExecs409 answers 409. LEASE_IS_ADHOC: its holder's machine runs it, not a target
-// (qits-4754)
-func ListLeaseExecs409(body ErrorBody) ListLeaseExecsAnswer {
-	return ListLeaseExecsAnswer{apicall.JSON(409, body)}
-}
-
 // ListLeaseExecs401 answers 401. Not Authorized
 func ListLeaseExecs401(body ErrorBody) ListLeaseExecsAnswer {
 	return ListLeaseExecsAnswer{apicall.JSON(401, body)}
@@ -2650,12 +2577,6 @@ func GetLeaseExec200(body LeaseExec) GetLeaseExecAnswer {
 // GetLeaseExec404 answers 404. NO_SUCH_EXEC, or NO_SUCH_LEASE: no such lease of the caller's
 func GetLeaseExec404(body ErrorBody) GetLeaseExecAnswer {
 	return GetLeaseExecAnswer{apicall.JSON(404, body)}
-}
-
-// GetLeaseExec409 answers 409. LEASE_IS_ADHOC: its holder's machine runs it, not a target
-// (qits-4754)
-func GetLeaseExec409(body ErrorBody) GetLeaseExecAnswer {
-	return GetLeaseExecAnswer{apicall.JSON(409, body)}
 }
 
 // GetLeaseExec401 answers 401. Not Authorized
@@ -2709,8 +2630,7 @@ func CancelLeaseExec404(body ErrorBody) CancelLeaseExecAnswer {
 	return CancelLeaseExecAnswer{apicall.JSON(404, body)}
 }
 
-// CancelLeaseExec409 answers 409. TARGET_UNAVAILABLE; LEASE_IS_ADHOC: its holder's machine
-// runs it, not a target (qits-4754)
+// CancelLeaseExec409 answers 409. TARGET_UNAVAILABLE
 func CancelLeaseExec409(body ErrorBody) CancelLeaseExecAnswer {
 	return CancelLeaseExecAnswer{apicall.JSON(409, body)}
 }
@@ -2778,10 +2698,10 @@ func LeaseExecLogPage404(body ErrorBody) LeaseExecLogPageAnswer {
 }
 
 // LeaseExecLogPage409 answers 409. LEASE_NOT_RUNNING: the log went with the container;
-// LEASE_IS_ADHOC: its holder's machine runs it, not a target (qits-4754); EXEC_LOG_WITHHELD:
-// started with a secret its runner no longer holds (it restarted), so it cannot be redacted;
-// EXEC_LOG_GONE: its runner holds no log for it, its container was recreated;
-// TARGET_UNAVAILABLE: the runner is not connected, or does not hold the lease running now
+// EXEC_LOG_WITHHELD: started with a secret its runner no longer holds (it restarted), so it
+// cannot be redacted; EXEC_LOG_GONE: its runner holds no log for it, its container was
+// recreated; TARGET_UNAVAILABLE: the runner is not connected, or does not hold the lease
+// running now
 func LeaseExecLogPage409(body ErrorBody) LeaseExecLogPageAnswer {
 	return LeaseExecLogPageAnswer{apicall.JSON(409, body)}
 }
@@ -2862,9 +2782,8 @@ func LeaseLogPage404(body ErrorBody) LeaseLogPageAnswer {
 	return LeaseLogPageAnswer{apicall.JSON(404, body)}
 }
 
-// LeaseLogPage409 answers 409. NOT_A_RELEASE_LEASE: the lease is not RELEASE; LEASE_IS_ADHOC:
-// its holder's machine runs it, not a target (qits-4754); TARGET_UNAVAILABLE: its target's
-// runner is not connected
+// LeaseLogPage409 answers 409. NOT_A_RELEASE_LEASE: the lease is not RELEASE;
+// TARGET_UNAVAILABLE: its target's runner is not connected
 func LeaseLogPage409(body ErrorBody) LeaseLogPageAnswer {
 	return LeaseLogPageAnswer{apicall.JSON(409, body)}
 }
@@ -3033,9 +2952,9 @@ func RefreshLease404(body ErrorBody) RefreshLeaseAnswer {
 	return RefreshLeaseAnswer{apicall.JSON(404, body)}
 }
 
-// RefreshLease409 answers 409. LEASE_NOT_RUNNING: the lease is not RUNNING; LEASE_IS_ADHOC:
-// its holder's machine runs it, not a target (qits-4754); PROJECT_SESSIONS_UNSUPPORTED: its
-// spec names a project, and its target's runner no longer reports projectSessions (qits-4739)
+// RefreshLease409 answers 409. LEASE_NOT_RUNNING: the lease is not RUNNING;
+// PROJECT_SESSIONS_UNSUPPORTED: its spec names a project, and its target's runner no longer
+// reports projectSessions (qits-4739)
 func RefreshLease409(body ErrorBody) RefreshLeaseAnswer {
 	return RefreshLeaseAnswer{apicall.JSON(409, body)}
 }
@@ -3048,132 +2967,6 @@ func RefreshLease401(body ErrorBody) RefreshLeaseAnswer {
 // RefreshLease400 answers 400. A malformed request
 func RefreshLease400(body ErrorBody) RefreshLeaseAnswer {
 	return RefreshLeaseAnswer{apicall.JSON(400, body)}
-}
-
-// OpClaimLease is the operation claimLease.
-var OpClaimLease = apicall.Operation{ID: "claimLease", Pattern: "POST /system/api/leases/{id}/claim"}
-
-// ClaimLeaseCall is a call of claimLease.
-type ClaimLeaseCall struct{ isClaimLeaseCall apicall.Call }
-
-// ID is the path parameter id.
-func (c ClaimLeaseCall) ID() string { return c.isClaimLeaseCall.Text("path", "id") }
-
-// Body is the call's body, of at most limit bytes.
-func (c ClaimLeaseCall) Body(limit int64) (ClaimLeaseRequest, error) {
-	return apicall.Body[ClaimLeaseRequest](c.isClaimLeaseCall, limit)
-}
-
-// ContentType is the header of that name.
-func (c ClaimLeaseCall) ContentType() string { return c.isClaimLeaseCall.ContentType() }
-
-// ClaimLeaseAnswer is an answer of claimLease. Only the functions below make one.
-type ClaimLeaseAnswer struct{ isClaimLeaseAnswer apicall.Answer }
-
-// With is a with the header name set to value.
-func (a ClaimLeaseAnswer) With(name, value string) ClaimLeaseAnswer {
-	return ClaimLeaseAnswer{a.isClaimLeaseAnswer.With(name, value)}
-}
-
-// ClaimLease200 answers 200. The lease and its spec
-func ClaimLease200(body ClaimedLease) ClaimLeaseAnswer {
-	return ClaimLeaseAnswer{apicall.JSON(200, body)}
-}
-
-// ClaimLease400 answers 400. No claimant or no host
-func ClaimLease400(body ErrorBody) ClaimLeaseAnswer { return ClaimLeaseAnswer{apicall.JSON(400, body)} }
-
-// ClaimLease403 answers 403. NOT_YOUR_LEASE: the caller is not the lease's holder with their
-// own sign-in token
-func ClaimLease403(body ErrorBody) ClaimLeaseAnswer { return ClaimLeaseAnswer{apicall.JSON(403, body)} }
-
-// ClaimLease404 answers 404. NO_SUCH_LEASE: no such lease
-func ClaimLease404(body ErrorBody) ClaimLeaseAnswer { return ClaimLeaseAnswer{apicall.JSON(404, body)} }
-
-// ClaimLease409 answers 409. LEASE_CLAIMED: another installation claimed it; LEASE_ENDING:
-// its end was asked for, so stop the container and report ENDED; LEASE_NOT_RUNNING: its
-// container EXITED or FAILED and is not started again; NOT_AN_ADHOC_LEASE: a target runs it
-func ClaimLease409(body ErrorBody) ClaimLeaseAnswer { return ClaimLeaseAnswer{apicall.JSON(409, body)} }
-
-// ClaimLease410 answers 410. LEASE_ENDED: it is over; ask for a new lease
-func ClaimLease410(body ErrorBody) ClaimLeaseAnswer { return ClaimLeaseAnswer{apicall.JSON(410, body)} }
-
-// ClaimLease503 answers 503. WORKSPACES_UNAVAILABLE: the lease is not here, and
-// qits-workspaces, which may keep it (qits-5350), gave no usable answer. Try again and keep
-// the container
-func ClaimLease503(body ErrorBody) ClaimLeaseAnswer { return ClaimLeaseAnswer{apicall.JSON(503, body)} }
-
-// ClaimLease401 answers 401. Not Authorized
-func ClaimLease401(body ErrorBody) ClaimLeaseAnswer { return ClaimLeaseAnswer{apicall.JSON(401, body)} }
-
-// OpReportLease is the operation reportLease.
-var OpReportLease = apicall.Operation{ID: "reportLease", Pattern: "POST /system/api/leases/{id}/report"}
-
-// ReportLeaseCall is a call of reportLease.
-type ReportLeaseCall struct{ isReportLeaseCall apicall.Call }
-
-// ID is the path parameter id.
-func (c ReportLeaseCall) ID() string { return c.isReportLeaseCall.Text("path", "id") }
-
-// Body is the call's body, of at most limit bytes.
-func (c ReportLeaseCall) Body(limit int64) (ReportLeaseRequest, error) {
-	return apicall.Body[ReportLeaseRequest](c.isReportLeaseCall, limit)
-}
-
-// ContentType is the header of that name.
-func (c ReportLeaseCall) ContentType() string { return c.isReportLeaseCall.ContentType() }
-
-// ReportLeaseAnswer is an answer of reportLease. Only the functions below make one.
-type ReportLeaseAnswer struct{ isReportLeaseAnswer apicall.Answer }
-
-// With is a with the header name set to value.
-func (a ReportLeaseAnswer) With(name, value string) ReportLeaseAnswer {
-	return ReportLeaseAnswer{a.isReportLeaseAnswer.With(name, value)}
-}
-
-// ReportLease200 answers 200. The lease after the report. GRANTED and RUNNING become what was
-// reported, and ENDED becomes EXITED until the owner ends the lease. ENDING stays with
-// RUNNING and becomes ENDED with any other state. EXITED and FAILED stay
-func ReportLease200(body Lease) ReportLeaseAnswer { return ReportLeaseAnswer{apicall.JSON(200, body)} }
-
-// ReportLease400 answers 400. No claimant, an unknown state, or an exitCode out of range
-func ReportLease400(body ErrorBody) ReportLeaseAnswer {
-	return ReportLeaseAnswer{apicall.JSON(400, body)}
-}
-
-// ReportLease403 answers 403. NOT_YOUR_LEASE: the caller is not the lease's holder with their
-// own sign-in token
-func ReportLease403(body ErrorBody) ReportLeaseAnswer {
-	return ReportLeaseAnswer{apicall.JSON(403, body)}
-}
-
-// ReportLease404 answers 404. NO_SUCH_LEASE: no such lease
-func ReportLease404(body ErrorBody) ReportLeaseAnswer {
-	return ReportLeaseAnswer{apicall.JSON(404, body)}
-}
-
-// ReportLease409 answers 409. LEASE_NOT_CLAIMED: claim it first; LEASE_CLAIMED: another
-// installation claimed it; NOT_AN_ADHOC_LEASE: a target runs it
-func ReportLease409(body ErrorBody) ReportLeaseAnswer {
-	return ReportLeaseAnswer{apicall.JSON(409, body)}
-}
-
-// ReportLease410 answers 410. LEASE_ENDED: it is over, by its owner, an operator or the grace
-// time; stop the container
-func ReportLease410(body ErrorBody) ReportLeaseAnswer {
-	return ReportLeaseAnswer{apicall.JSON(410, body)}
-}
-
-// ReportLease503 answers 503. WORKSPACES_UNAVAILABLE: the lease is not here, and
-// qits-workspaces, which may keep it (qits-5350), gave no usable answer. Try again and keep
-// the container
-func ReportLease503(body ErrorBody) ReportLeaseAnswer {
-	return ReportLeaseAnswer{apicall.JSON(503, body)}
-}
-
-// ReportLease401 answers 401. Not Authorized
-func ReportLease401(body ErrorBody) ReportLeaseAnswer {
-	return ReportLeaseAnswer{apicall.JSON(401, body)}
 }
 
 // OpReplaceLeaseSpec is the operation replaceLeaseSpec.
@@ -3209,8 +3002,7 @@ func ReplaceLeaseSpec200(body Lease) ReplaceLeaseSpecAnswer {
 // ReplaceLeaseSpec400 answers 400. A malformed spec, IMAGE_NOT_ALLOWED, or
 // MOUNT_POLICY_NOT_ALLOWED; PROJECT_REQUIRED: a WORKSPACE lease's new spec whose project is
 // absent or null, also when the lease has none yet (qits-4739); a spec.project that is no
-// project id, or on a RELEASE or IMAGE_BUILD lease; on an ADHOC lease also an unknown key or
-// an image outside this platform's registry
+// project id, or on a RELEASE or IMAGE_BUILD lease
 func ReplaceLeaseSpec400(body ErrorBody) ReplaceLeaseSpecAnswer {
 	return ReplaceLeaseSpecAnswer{apicall.JSON(400, body)}
 }
@@ -3225,8 +3017,7 @@ func ReplaceLeaseSpec404(body ErrorBody) ReplaceLeaseSpecAnswer {
 	return ReplaceLeaseSpecAnswer{apicall.JSON(404, body)}
 }
 
-// ReplaceLeaseSpec409 answers 409. LEASE_ENDING: it is ending or ended; LEASE_CLAIMED: an
-// ADHOC lease whose holder claimed it (qits-4754); LEASE_IS_PREPARER;
+// ReplaceLeaseSpec409 answers 409. LEASE_ENDING: it is ending or ended; LEASE_IS_PREPARER;
 // RELEASE_ISOLATION_UNSUPPORTED: a mountPolicy on a lease whose target's runner does not
 // report releaseIsolation; PROJECT_SESSIONS_UNSUPPORTED: a spec.project on a lease whose
 // target's runner does not report projectSessions (qits-4739)
@@ -4167,8 +3958,7 @@ func GetTargetCapacity200(body TargetCapacity) GetTargetCapacityAnswer {
 	return GetTargetCapacityAnswer{apicall.JSON(200, body)}
 }
 
-// GetTargetCapacity400 answers 400. No slotType, an unknown one, or ADHOC, which no target
-// runs
+// GetTargetCapacity400 answers 400. No slotType, or an unknown one
 func GetTargetCapacity400(body ErrorBody) GetTargetCapacityAnswer {
 	return GetTargetCapacityAnswer{apicall.JSON(400, body)}
 }
@@ -6509,8 +6299,7 @@ type LeaseControllerEndpoints interface {
 	// Leases, oldest first; a service sees its own
 	ListLeases(ctx context.Context, call ListLeasesCall) (ListLeasesAnswer, error)
 	// CreateLease answers POST /system/api/leases.
-	// Ask for a slot of the caller's type; QUEUED until granted. An ADHOC lease waits QUEUED
-	// without a limit until its holder claims it (qits-4754)
+	// Ask for a slot of the caller's type; QUEUED until granted
 	CreateLease(ctx context.Context, call CreateLeaseCall) (CreateLeaseAnswer, error)
 	// GetLease answers GET /system/api/leases/{id}.
 	// One lease
@@ -6538,19 +6327,6 @@ type LeaseControllerEndpoints interface {
 	// (its resolvers). Its owner refreshes its own; an operator (qits:admin, qits:admin-agent,
 	// qits:desk-admin) any lease, audited
 	RefreshLease(ctx context.Context, call RefreshLeaseCall) (RefreshLeaseAnswer, error)
-	// ClaimLease answers POST /system/api/leases/{id}/claim.
-	// Claim an ADHOC lease and get its spec (qits-4754). Only its holder may, with the token they
-	// got by signing in: no role alone opens it, not an operator's and not the owner app's, nor a
-	// token of an agent, a desk or a service. The lease becomes GRANTED. The same claimant may
-	// claim again while it is GRANTED or RUNNING and gets the same answer. Report RUNNING within
-	// the grace time (10 minutes), and keep reporting
-	ClaimLease(ctx context.Context, call ClaimLeaseCall) (ClaimLeaseAnswer, error)
-	// ReportLease answers POST /system/api/leases/{id}/report.
-	// Say what a claimed ADHOC lease's container does (qits-4754). Only its holder may, with the
-	// claimant of the claim. Without a report for the grace time
-	// (QITS_SYSTEM_LEASES_ADHOC_REPORT_GRACE, 10 minutes) the lease ends. Read the answer's
-	// state: ENDING asks for the container to be stopped and ENDED to be reported
-	ReportLease(ctx context.Context, call ReportLeaseCall) (ReportLeaseAnswer, error)
 	// ReplaceLeaseSpec answers PUT /system/api/leases/{id}/spec.
 	// Roll a lease: the runner recreates its container
 	ReplaceLeaseSpec(ctx context.Context, call ReplaceLeaseSpecCall) (ReplaceLeaseSpecAnswer, error)
@@ -6586,14 +6362,6 @@ func RegisterLeaseController(mux apicall.Mux, h LeaseControllerEndpoints, gate a
 	mux.Handle(OpRefreshLease.Pattern, gate(OpRefreshLease, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.RefreshLease(ctx, RefreshLeaseCall{c})
 		return a.isRefreshLeaseAnswer, err
-	}, options...)))
-	mux.Handle(OpClaimLease.Pattern, gate(OpClaimLease, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
-		a, err := h.ClaimLease(ctx, ClaimLeaseCall{c})
-		return a.isClaimLeaseAnswer, err
-	}, options...)))
-	mux.Handle(OpReportLease.Pattern, gate(OpReportLease, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
-		a, err := h.ReportLease(ctx, ReportLeaseCall{c})
-		return a.isReportLeaseAnswer, err
 	}, options...)))
 	mux.Handle(OpReplaceLeaseSpec.Pattern, gate(OpReplaceLeaseSpec, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.ReplaceLeaseSpec(ctx, ReplaceLeaseSpecCall{c})

@@ -120,9 +120,6 @@ type targetLeaseChangedEvent struct {
 	TargetName       *string   `json:"targetName,omitempty"`
 	OomKilled        *bool     `json:"oomKilled,omitempty"`
 	MemoryLimitBytes *int64    `json:"memoryLimitBytes,omitempty"`
-	// Holder and Host are an ADHOC lease's (qits-4754): the person it is for and the machine that claimed it.
-	Holder *string `json:"holder,omitempty"`
-	Host   *string `json:"host,omitempty"`
 }
 
 type targetLoginChangedEvent struct {
@@ -236,8 +233,6 @@ func (e *Events) LeaseChanged(ctx context.Context, lease store.Lease, targetName
 		TargetName:       targetName,
 		OomKilled:        lease.OomKilled,
 		MemoryLimitBytes: AppliedMemoryLimitBytes(lease),
-		Holder:           lease.Holder,
-		Host:             lease.Host,
 	}
 	if !e.leaseViewChanged(ev) {
 		return
