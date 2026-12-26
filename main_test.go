@@ -177,6 +177,7 @@ func baseEnv(t *testing.T) *service {
 		"QITS_PROJECTS_URL":                        peersURL + "/projects",
 		"QITS_EGRESS_URL":                          peersURL + "/egress",
 		"QITS_ONBOARDING_URL":                      onb.URL + "/onboarding",
+		"QITS_WORKSPACES_URL":                      peersURL + "/workspaces",
 		"QITS_ONBOARDING_PUBLIC_BASE":              "https://public.example.test/onboarding",
 		"QITS_SYSTEM_TARGETS_RUNNER_REGISTRY":      "registry.example.test",
 		"QITS_SYSTEM_TARGETS_LOGIN_ISSUES_ENABLED": "false",

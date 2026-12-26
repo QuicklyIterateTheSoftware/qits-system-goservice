@@ -3098,6 +3098,11 @@ func ClaimLease409(body ErrorBody) ClaimLeaseAnswer { return ClaimLeaseAnswer{ap
 // ClaimLease410 answers 410. LEASE_ENDED: it is over; ask for a new lease
 func ClaimLease410(body ErrorBody) ClaimLeaseAnswer { return ClaimLeaseAnswer{apicall.JSON(410, body)} }
 
+// ClaimLease503 answers 503. WORKSPACES_UNAVAILABLE: the lease is not here, and
+// qits-workspaces, which may keep it (qits-5350), gave no usable answer. Try again and keep
+// the container
+func ClaimLease503(body ErrorBody) ClaimLeaseAnswer { return ClaimLeaseAnswer{apicall.JSON(503, body)} }
+
 // ClaimLease401 answers 401. Not Authorized
 func ClaimLease401(body ErrorBody) ClaimLeaseAnswer { return ClaimLeaseAnswer{apicall.JSON(401, body)} }
 
@@ -3157,6 +3162,13 @@ func ReportLease409(body ErrorBody) ReportLeaseAnswer {
 // time; stop the container
 func ReportLease410(body ErrorBody) ReportLeaseAnswer {
 	return ReportLeaseAnswer{apicall.JSON(410, body)}
+}
+
+// ReportLease503 answers 503. WORKSPACES_UNAVAILABLE: the lease is not here, and
+// qits-workspaces, which may keep it (qits-5350), gave no usable answer. Try again and keep
+// the container
+func ReportLease503(body ErrorBody) ReportLeaseAnswer {
+	return ReportLeaseAnswer{apicall.JSON(503, body)}
 }
 
 // ReportLease401 answers 401. Not Authorized

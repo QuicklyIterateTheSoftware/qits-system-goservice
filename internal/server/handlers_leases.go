@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"qits.wohlben.eu/qits-integrations-golib/auth"
 	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
@@ -208,13 +210,24 @@ func holderSubject(r *http.Request) string {
 	return strings.TrimSpace(c.Subject)
 }
 
+// keptElsewhere tells whether err says that a person's lease is not here, so that qits-workspaces may
+// keep it. Temporary (qits-5350), see peers.WorkspacesClient.
+func keptElsewhere(err error, id, holder string) bool {
+	var refusal *syserr.Error
+	return holder != "" && errors.As(err, &refusal) && refusal.Code == syserr.NoSuchLease && uuid.Validate(id) == nil
+}
+
 func (s *Server) handleClaimLease(ctx context.Context, call apigen.ClaimLeaseCall) (none apigen.ClaimLeaseAnswer, _ error) {
 	r := requestOf(ctx)
 	in, err := bodyOf(call.Body)
 	if err != nil {
 		return none, err
 	}
-	v, err := s.deps.Targets.ClaimLease(ctx, call.ID(), holderSubject(r), targets.ClaimInput{Claimant: in.Claimant, Host: in.Host})
+	holder := holderSubject(r)
+	v, err := s.deps.Targets.ClaimLease(ctx, call.ID(), holder, targets.ClaimInput{Claimant: in.Claimant, Host: in.Host})
+	if keptElsewhere(err, call.ID(), holder) {
+		v, err = s.deps.Workspaces.ClaimLease(ctx, r.Header.Get("Authorization"), call.ID(), in.Claimant, in.Host)
+	}
 	if err != nil {
 		return none, err
 	}
@@ -232,7 +245,11 @@ func (s *Server) handleReportLease(ctx context.Context, call apigen.ReportLeaseC
 	if err != nil {
 		return none, err
 	}
-	v, err := s.deps.Targets.ReportLease(ctx, call.ID(), holderSubject(r), targets.ReportInput{Claimant: in.Claimant, State: state, Detail: in.Detail, ExitCode: intPtr(in.ExitCode)})
+	holder := holderSubject(r)
+	v, err := s.deps.Targets.ReportLease(ctx, call.ID(), holder, targets.ReportInput{Claimant: in.Claimant, State: state, Detail: in.Detail, ExitCode: intPtr(in.ExitCode)})
+	if keptElsewhere(err, call.ID(), holder) {
+		v, err = s.deps.Workspaces.ReportLease(ctx, r.Header.Get("Authorization"), call.ID(), in.Claimant, state, in.Detail, in.ExitCode)
+	}
 	if err != nil {
 		return none, err
 	}

@@ -225,7 +225,11 @@ type TargetsConfig struct {
 	// ArtifactsURL is qits-artifacts' private base (QITS_ARTIFACTS_URL, default
 	// https://registry.qits.<domain>/artifacts): a target's runner image is pinned only to a tag
 	// it holds (qits-4786).
-	ArtifactsURL           string
+	ArtifactsURL string
+	// WorkspacesURL is qits-workspaces' private base (QITS_WORKSPACES_URL, default
+	// https://workspaces.qits.<domain>/workspaces): the claims and reports of the ADHOC leases it
+	// keeps are forwarded there. It goes when the ADHOC slot type goes (qits-5350).
+	WorkspacesURL          string
 	LoginIssuesEnabled     bool
 	LoginIssuesConfirm     time.Duration
 	LoginIssuesRecheck     time.Duration
@@ -276,6 +280,10 @@ func FromEnv() Config {
 	artifactsURL := strings.TrimSpace(os.Getenv("QITS_ARTIFACTS_URL"))
 	if artifactsURL == "" && domain != "" {
 		artifactsURL = fmt.Sprintf("https://registry.qits.%s/artifacts", domain)
+	}
+	workspacesURL := strings.TrimSpace(os.Getenv("QITS_WORKSPACES_URL"))
+	if workspacesURL == "" && domain != "" {
+		workspacesURL = fmt.Sprintf("https://workspaces.qits.%s/workspaces", domain)
 	}
 	onboardingPublicBase := strings.TrimRight(strings.TrimSpace(os.Getenv("QITS_ONBOARDING_PUBLIC_BASE")), "/")
 	if onboardingPublicBase == "" && domain != "" {
@@ -426,6 +434,7 @@ func FromEnv() Config {
 			OnboardingURL:            onboardingURL,
 			OnboardingPublicBase:     onboardingPublicBase,
 			ArtifactsURL:             artifactsURL,
+			WorkspacesURL:            workspacesURL,
 			LoginIssuesEnabled:       envBool("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_ENABLED", true),
 			LoginIssuesConfirm:       envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_CONFIRM", 5*time.Minute),
 			LoginIssuesRecheck:       envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_RECHECK", 15*time.Minute),

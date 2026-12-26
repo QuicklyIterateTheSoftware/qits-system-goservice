@@ -484,6 +484,7 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	cfg.Targets.NodeMemoryReserve = "2g"
 	cfg.Targets.OnboardingURL = onb.URL + "/onboarding"
 	cfg.Targets.OnboardingPublicBase = "https://public.qits.wohlben.eu/onboarding"
+	cfg.Targets.WorkspacesURL = "" // No test calls the platform's own.
 	for _, mod := range mods {
 		mod(&cfg)
 	}
@@ -537,6 +538,7 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 		Targets:        targetSvc,
 		RunnerSocket:   runnerSock,
 		Probes:         &health.Registry{},
+		Workspaces:     peers.NewWorkspacesClient(cfg.Targets.WorkspacesURL, &http.Client{Timeout: 5 * time.Second}, log),
 		Log:            log,
 	})
 
