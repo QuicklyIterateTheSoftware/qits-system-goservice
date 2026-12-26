@@ -23,7 +23,7 @@ require (
 	qits.wohlben.eu/qits-onboarding-golden-masters v0.20261225.111428
 	qits.wohlben.eu/qits-projects-goservice-golden-masters v0.20261226.101742
 	qits.wohlben.eu/qits-release-golden-masters v0.20261226.35123
-	qits.wohlben.eu/qits-system-golib v0.20261225.182918
+	qits.wohlben.eu/qits-system-golib v0.20261226.141100
 	qits.wohlben.eu/qits-workspaces-golden-masters v0.20261226.135111
 )
 
