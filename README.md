@@ -171,6 +171,10 @@ slot, maximum, capacity or waiting number counts it.
 - When the owner ends a claimed lease, it is ENDING. The CLI sees that in the answer to its next
   report, stops the container and reports ENDED.
 - What needs a runner (refresh, commands, logs) answers `409 LEASE_IS_ADHOC`.
+- qits-workspaces takes these leases over (qits-5350). Until the `ADHOC` type goes, a person's claim or
+  report of a lease that is not here is forwarded with their own token to `QITS_WORKSPACES_URL` (default
+  `https://workspaces.qits.<QITS_DOMAIN>/workspaces`); without a usable answer it is
+  `503 WORKSPACES_UNAVAILABLE`, never a 404, so an old CLI keeps the container.
 
 ## Host cleanup and its scope (qits-4262)
 

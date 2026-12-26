@@ -3908,6 +3908,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "WORKSPACES_UNAVAILABLE: the lease is not here, and qits-workspaces, which may keep it\
+            \ (qits-5350), gave no usable answer. Try again and keep the container"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "401":
           description: Not Authorized
           content:
@@ -3982,6 +3989,13 @@ paths:
         "410":
           description: "LEASE_ENDED: it is over, by its owner, an operator or the grace\
             \ time; stop the container"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: "WORKSPACES_UNAVAILABLE: the lease is not here, and qits-workspaces, which may keep it\
+            \ (qits-5350), gave no usable answer. Try again and keep the container"
           content:
             application/json:
               schema:

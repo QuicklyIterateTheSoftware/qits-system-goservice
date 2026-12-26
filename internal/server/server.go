@@ -16,6 +16,7 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/docs"
 	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
+	"qits.wohlben.eu/qits-system-goservice/internal/peers"
 	"qits.wohlben.eu/qits-system-goservice/internal/reads"
 	"qits.wohlben.eu/qits-system-goservice/internal/runner"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
@@ -58,6 +59,7 @@ type Deps struct {
 	Targets        *targets.Service
 	RunnerSocket   *runner.SocketHandler
 	Probes         *health.Registry
+	Workspaces     *peers.WorkspacesClient
 	Log            *slog.Logger
 }
 
