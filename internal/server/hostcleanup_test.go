@@ -178,6 +178,8 @@ func TestHostCleanupDefaultsToADryRun(t *testing.T) {
 		{"build-cache", `{"dryRun":null}`, "GC_BUILD_CACHE", `{"builderKeepStorageBytes":null,"dryRun":true,"keepStorageBytes":null}`},
 		{"build-cache", `{"dryRun":false,"keepStorageBytes":10737418240,"builderKeepStorageBytes":5368709120}`, "GC_BUILD_CACHE",
 			`{"builderKeepStorageBytes":5368709120,"dryRun":false,"keepStorageBytes":10737418240}`},
+		{"build-cache", `{"dryRun":false,"keepImages":["golang:1.27","qits/workspace:1"]}`, "GC_BUILD_CACHE",
+			`{"builderKeepStorageBytes":null,"dryRun":false,"keepImages":["golang:1.27","qits/workspace:1"],"keepStorageBytes":null}`},
 	} {
 		before := len(g.sent())
 		status, body := s.rawCall(s.alice, "POST", "/system/api/targets/"+s.lab+"/docker/gc/"+c.path, c.body)

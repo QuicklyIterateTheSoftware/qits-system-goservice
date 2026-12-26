@@ -1306,9 +1306,13 @@ type TargetBuildCacheGcRequest struct {
 	// What the host's build cache is pruned down to, at least 0; absent or null is the runner's
 	// default
 	KeepStorageBytes *int64 `json:"keepStorageBytes"`
-	// What each builder's cache is pruned down to, at least 0; absent or null is the runner's
-	// default
+	// What each buildx builder's cache is pruned down to, at least 0; absent or null is the
+	// runner's default. The runner's own builder is cleaned by keepImages instead
 	BuilderKeepStorageBytes *int64 `json:"builderKeepStorageBytes"`
+	// The images in use, as name:tag. The runner's own builder keeps their layers, those of its
+	// open and its latest builds, and the newest release of each image, and deletes the rest.
+	// Absent, null or empty: the ones it was given last, and nothing goes while it has none
+	KeepImages []string `json:"keepImages"`
 }
 
 // TargetCapacity is the document's schema.

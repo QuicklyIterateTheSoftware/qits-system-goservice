@@ -1823,8 +1823,17 @@ components:
           type: [integer, "null"]
           format: int64
           minimum: 0
-          description: "What each builder's cache is pruned down to, at least 0;\
-            \ absent or null is the runner's default"
+          description: "What each buildx builder's cache is pruned down to, at least 0;\
+            \ absent or null is the runner's default. The runner's own builder is cleaned\
+            \ by keepImages instead"
+        keepImages:
+          type: [array, "null"]
+          items:
+            type: string
+          description: "The images in use, as name:tag. The runner's own builder keeps\
+            \ their layers, those of its open and its latest builds, and the newest release\
+            \ of each image, and deletes the rest. Absent, null or empty: the ones it was\
+            \ given last, and nothing goes while it has none"
     TargetCapacity:
       type: object
       required: [slotType, held, queued, grantable, targets]
@@ -6249,6 +6258,7 @@ paths:
           body.dryRun: { negate: true, default: true }
           body.keepStorageBytes: {}
           body.builderKeepStorageBytes: {}
+          body.keepImages: {}
         timeout: "620s"
         output:
           columns: [scope, dryRun, host.reclaimedBytes, host.detail, host.error, builders]

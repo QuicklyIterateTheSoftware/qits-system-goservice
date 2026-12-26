@@ -178,6 +178,12 @@
         },
         {
           "names": [
+            "--keep-images"
+          ],
+          "type": "array"
+        },
+        {
+          "names": [
             "--keep-storage-bytes"
           ],
           "type": "integer"

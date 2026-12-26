@@ -77,10 +77,11 @@ func (s *Server) GcTargetBuildCache(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.relayTargetGC(w, r, protocol.DockerOpGCBuildCache, struct {
-		DryRun                  bool   `json:"dryRun"`
-		KeepStorageBytes        *int64 `json:"keepStorageBytes"`
-		BuilderKeepStorageBytes *int64 `json:"builderKeepStorageBytes"`
-	}{gcDryRun(body.DryRun), body.KeepStorageBytes, body.BuilderKeepStorageBytes})
+		DryRun                  bool     `json:"dryRun"`
+		KeepStorageBytes        *int64   `json:"keepStorageBytes"`
+		BuilderKeepStorageBytes *int64   `json:"builderKeepStorageBytes"`
+		KeepImages              []string `json:"keepImages,omitempty"`
+	}{gcDryRun(body.DryRun), body.KeepStorageBytes, body.BuilderKeepStorageBytes, body.KeepImages})
 }
 
 // relayTargetGC sends op with gc as its request to the target's runner and writes the runner's
