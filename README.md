@@ -60,18 +60,17 @@ Each event declares it (`internal/targets/events.go`): `TargetDeleted` for good;
 `TargetConnectionChanged`, `TargetRenamed`, `TargetOomKilled`, `TargetMaintenanceStarted` and
 `TargetMaintenanceEnded` 30 days.
 
-## When a TargetLeaseChanged is sent (qits-5566)
+## What is an event (qits-5566)
 
-An event says that something happened that another part or a person acts on. Progress, measurements
-and settings are none: they are read from the lease. So a `TargetLeaseChanged` is sent when
+An event on qits-events says how something came out, and another service or a person acts on it. Progress,
+measurements and settings are none. `allowedEvents` (`internal/targets/allowedevents_test.go`) names each
+event of this service with its reason, and a test fails on one that is not there. Each is sent on a change
+only: a connection state, a sign-in or a lease state reported again sends nothing.
 
-- the lease's **state** changed,
-- a process in it was **OOM-killed**, or
-- its runner **applied the memory limit of a lease that holds release memory** (`releaseMemory` over
-  0). A command of qits-release starts only under the applied limit, and this event wakes it.
-
-A resize, a growth's grant, a limit dropped to idle, and a new `detail` (why it waits, an image
-pull) send none.
+A `TargetLeaseChanged` is sent for the outcome of a lease alone: `EXITED` and `FAILED` (what ran on it is
+over), then `ENDED` (it is given back). `QUEUED`, `GRANTED`, `RUNNING`, `ENDING`, an OOM kill in a lease that
+runs on, and an applied memory limit are on the live stream alone. An owner that starts a workspace on
+`GRANTED` and `RUNNING`, or a command once its limit is applied, has to follow that stream.
 
 ## The live stream of the leases (qits-5566)
 
