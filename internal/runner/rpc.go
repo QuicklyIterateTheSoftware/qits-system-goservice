@@ -117,6 +117,8 @@ const (
 	DiskUsageWait = 135 * time.Second
 	// HostCleanupWait covers the GC_* ops (qits-4262): a prune of a large node (runner: up to 600 s).
 	HostCleanupWait = 615 * time.Second
+	// NodeModeWait covers TUNNEL_PAUSE and USE_OFF (nodes-15): a helper on the machine (runner: 120 s).
+	NodeModeWait = 135 * time.Second
 )
 
 // OpWait is how long the relay waits for op's answer at least, beyond the manager's own timeout.
@@ -126,6 +128,8 @@ func OpWait(op string) time.Duration {
 		return DiskUsageWait
 	case protocol.DockerOpGCImages, protocol.DockerOpGCVolumes, protocol.DockerOpGCBuildCache:
 		return HostCleanupWait
+	case protocol.DockerOpTunnelPause, protocol.DockerOpUseOff:
+		return NodeModeWait
 	default:
 		return 0
 	}

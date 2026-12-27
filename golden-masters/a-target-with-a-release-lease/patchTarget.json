@@ -84,6 +84,7 @@
     "docker": true,
     "engineId": "ENGINE-1",
     "hostname": "node-1",
+    "nodeModes": true,
     "os": "linux",
     "releaseIsolation": true,
     "slots": 6

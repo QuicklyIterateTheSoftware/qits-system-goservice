@@ -145,6 +145,10 @@ func ProjectSessions(caps map[string]any) bool {
 // image-build frames. One without it writes none and would never answer.
 const CapabilitySharedBuilder = "sharedBuilder"
 
+// CapabilityNodeModes is the Hello capability nodeModes (nodes-15): the runner knows TUNNEL_PAUSE and
+// USE_OFF. One without it drops them and would never answer.
+const CapabilityNodeModes = "nodeModes"
+
 // UpgradeReady is the runner's {"type":"upgradeReady","version":"<v>"} (qits-4786): it pulled v
 // and drains now. Version is always written and null when nil.
 type UpgradeReady struct {
@@ -574,7 +578,13 @@ const (
 	DockerOpGCImages     = "GC_IMAGES"
 	DockerOpGCVolumes    = "GC_VOLUMES"
 	DockerOpGCBuildCache = "GC_BUILD_CACHE"
+	// What an admin may ask of the machine itself (nodes-15), only of a runner with CapabilityNodeModes.
+	DockerOpTunnelPause = "TUNNEL_PAUSE"
+	DockerOpUseOff      = "USE_OFF"
 )
+
+// MaxPauseMinutes is the longest pause of the node tunnel. The runner has the same limit.
+const MaxPauseMinutes = 15
 
 // DockerRequest is one docker frame's arguments: the runner's Docker record less its requestId.
 type DockerRequest struct {
@@ -587,6 +597,10 @@ type DockerRequest struct {
 	// GC is the host cleanup ops' request, a JSON object serialized as a string (the frame's
 	// "gc"); nil for every other op, which a runner reads as a dry run with its defaults.
 	GC *string
+	// Minutes is how long a TUNNEL_PAUSE takes; nil for every other op.
+	Minutes *int
+	// Asked is what the audit says of the request beside its op. It is not sent.
+	Asked map[string]any
 }
 
 // BuildDockerRequest encodes req as a docker frame. Every frame carries gc, null unless the op is
@@ -596,7 +610,7 @@ func BuildDockerRequest(requestID string, req DockerRequest) map[string]any {
 	if req.Argv != nil {
 		argvVal = req.Argv
 	}
-	return map[string]any{
+	frame := map[string]any{
 		"type":           TypeDocker,
 		"requestId":      requestID,
 		"op":             req.Op,
@@ -607,6 +621,10 @@ func BuildDockerRequest(requestID string, req DockerRequest) map[string]any {
 		"timeoutSeconds": req.TimeoutSeconds,
 		"gc":             req.GC,
 	}
+	if req.Minutes != nil {
+		frame["minutes"] = *req.Minutes
+	}
+	return frame
 }
 
 // The ops of an image-build frame.

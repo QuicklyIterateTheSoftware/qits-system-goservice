@@ -311,6 +311,41 @@
           }
         },
         {
+          "operationId": "pauseTargetTunnel",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/tunnel-pause",
+          "body": {
+            "minutes": 15,
+            "reason": "nodes-15"
+          },
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/pauseTargetTunnel.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.backAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "takeTargetUsesAway",
+          "method": "POST",
+          "path": "/system/api/targets/{targetId}/use-off",
+          "body": {
+            "reason": "nodes-15"
+          },
+          "status": 200,
+          "file": "a-connected-target-with-a-lease-container/takeTargetUsesAway.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
           "operationId": "inspectTargetContainer",
           "method": "GET",
           "path": "/system/api/targets/{targetId}/docker/containers/{containerName}",

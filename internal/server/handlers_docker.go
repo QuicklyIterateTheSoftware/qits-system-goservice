@@ -29,6 +29,8 @@ func (s *Server) runTargetDockerRequest(r *http.Request, targetID string, leaseI
 	var args any
 	if req.GC != nil {
 		args = json.RawMessage(*req.GC)
+	} else if req.Asked != nil {
+		args = req.Asked
 	}
 	res, err := s.deps.Targets.DockerManager().Do(r.Context(), targetID, req)
 	if err != nil {

@@ -2528,6 +2528,45 @@ components:
         scope:
           $ref: "#/components/schemas/HostCleanup"
           description: The scope the runner applied
+    TargetTunnelPause:
+      type: object
+      required: [backAt]
+      properties:
+        backAt:
+          type: string
+          format: date-time
+          description: "When the machine brings the tunnel back"
+    TargetTunnelPauseRequest:
+      type: object
+      required: [minutes, reason]
+      properties:
+        minutes:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 15
+          description: "How long the tunnel is away"
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: "Why, in one line, for the audit"
+    TargetUseOff:
+      type: object
+      required: [said]
+      properties:
+        said:
+          type: string
+          description: "What the agent said"
+    TargetUseOffRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: "Why, in one line, for the audit"
     TargetVolumeGcRequest:
       type: object
       properties:
@@ -6757,6 +6796,187 @@ paths:
         - qits:admin-agent
         - qits:desk-admin
         - qits:system
+  /system/api/targets/{id}/tunnel-pause:
+    post:
+      summary: "Take the old node tunnel of the target's machine away for some minutes (nodes-15)"
+      operationId: pauseTargetTunnel
+      x-qits-action:
+        version: 1
+        command: targets tunnel-pause
+        summary: "Take the old VPN of a machine (qits-node-tunnel) away for 1 to 15 minutes. The machine brings it back by itself."
+        notes:
+        - "The machine's own systemd has the way back before the tunnel goes, 5 seconds after the answer. It needs neither the runner nor the network for it, and a restart of the machine brings the tunnel back too."
+        - "Nothing ends a pause early. Meanwhile the runner neither updates nor installs the tunnel."
+        - "HTTP 409 NODE_REFUSED: a pause runs, the tunnel does not run or is not installed. RUNNER_TOO_OLD: the runner does not know this. TARGET_OFFLINE: the target is not connected."
+        - "Who asked, when and why is in `qits targets docker audit`, written before the machine is asked."
+        examples:
+        - qits targets tunnel-pause --target buildbox --minutes 15 --reason nodes-15
+        args:
+          id: { option: "--target", completes: targets list }
+          body.minutes: {}
+          body.reason: {}
+        timeout: "140s"
+        output:
+          columns: [backAt]
+      parameters:
+      - name: id
+        description: The target's name.
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TargetTunnelPauseRequest"
+      responses:
+        "200":
+          description: "The tunnel goes in 5 seconds, and the way back is set"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TargetTunnelPause"
+        "400":
+          description: "A reason that is not one line of 1 to 200 characters, or minutes that are not 1 to 15"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: "Not Authorized"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: "Not Allowed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "No such target"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "NODE_REFUSED, RUNNER_TOO_OLD or TARGET_OFFLINE"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "502":
+          description: "DOCKER_FAILED: the machine did not do it, with what it said"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "DOCKER_TIMEOUT: no answer within 135 s. The machine may have done it"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Target Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+  /system/api/targets/{id}/use-off:
+    post:
+      summary: "Take the routes of the shared networks away on the target's machine (nodes-15)"
+      operationId: takeTargetUsesAway
+      x-qits-action:
+        version: 1
+        command: targets use-off
+        summary: "Make a machine stop using all shared networks, over its runner: for when the way of `qits nodes shares use --state off` is the one that is broken."
+        notes:
+        - "It runs `nodes-agent use off` there, which takes away only what the agent of the nodes has set. The setting at the nodes' control service stays: set it to off as well."
+        - "It arrives only while the runner reaches this service. Only on the machine of the platform is that way independent of the shared networks."
+        - "HTTP 409 NODE_REFUSED: there is no nodes-agent. RUNNER_TOO_OLD: the runner does not know this. TARGET_OFFLINE: the target is not connected."
+        - "Who asked, when and why is in `qits targets docker audit`, written before the machine is asked."
+        examples:
+        - qits targets use-off --target buildbox --reason nodes-15
+        args:
+          id: { option: "--target", completes: targets list }
+          body.reason: {}
+        timeout: "140s"
+        output:
+          columns: [said]
+      parameters:
+      - name: id
+        description: The target's name.
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TargetUseOffRequest"
+      responses:
+        "200":
+          description: "The routes are gone"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TargetUseOff"
+        "400":
+          description: "A reason that is not one line of 1 to 200 characters"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: "Not Authorized"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: "Not Allowed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "No such target"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "NODE_REFUSED, RUNNER_TOO_OLD or TARGET_OFFLINE"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "502":
+          description: "DOCKER_FAILED: the machine did not do it, with what it said"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "DOCKER_TIMEOUT: no answer within 135 s. The machine may have done it"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Target Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
   /system/api/targets/{id}/login-check:
     post:
       summary: Ask a connected target to probe its sign-in now

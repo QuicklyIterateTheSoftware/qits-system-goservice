@@ -584,6 +584,9 @@ type FakeRunner struct {
 	onDocker func(map[string]any) map[string]any
 	onBuild  func(map[string]any) map[string]any
 	done     chan struct{}
+
+	// NodeModes is what the next Hello says of the capability of that name.
+	NodeModes bool
 }
 
 // DialRunner dials /system/targets/socket using authorization (e.g. "Bearer ...").
@@ -690,6 +693,9 @@ func (f *FakeRunner) HelloVersion(version string, slots int, credentialVolume st
 		"credentialVolume": credentialVolume,
 		"buildkit":         true,
 		"releaseIsolation": releaseIsolation,
+	}
+	if f.NodeModes {
+		caps["nodeModes"] = true
 	}
 	return f.Send(map[string]any{
 		"type":              protocol.TypeHello,

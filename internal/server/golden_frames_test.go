@@ -19,7 +19,8 @@ func TestBothSidesKnowTheSameOps(t *testing.T) {
 		"protocol.DockerOpDiskUsage": protocol.DockerOpDiskUsage, "protocol.DockerOpVolumeSizes": protocol.DockerOpVolumeSizes,
 		"protocol.DockerOpGCImages": protocol.DockerOpGCImages, "protocol.DockerOpGCVolumes": protocol.DockerOpGCVolumes,
 		"protocol.DockerOpGCBuildCache": protocol.DockerOpGCBuildCache,
-		"protocol.ImageBuildOpBegin":    protocol.ImageBuildOpBegin, "protocol.ImageBuildOpEnd": protocol.ImageBuildOpEnd,
+		"protocol.DockerOpTunnelPause":  protocol.DockerOpTunnelPause, "protocol.DockerOpUseOff": protocol.DockerOpUseOff,
+		"protocol.ImageBuildOpBegin": protocol.ImageBuildOpBegin, "protocol.ImageBuildOpEnd": protocol.ImageBuildOpEnd,
 	}
 	asked := map[string][]string{}
 	for _, dir := range []string{".", "../targets", "../runner"} {

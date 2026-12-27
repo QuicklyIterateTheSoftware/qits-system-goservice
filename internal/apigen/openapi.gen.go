@@ -2041,6 +2041,32 @@ type TargetVolumeGcReport struct {
 	Scope HostCleanup `json:"scope,omitzero"`
 }
 
+// TargetTunnelPause is the document's schema.
+type TargetTunnelPause struct {
+	// When the machine brings the tunnel back
+	BackAt time.Time `json:"backAt"`
+}
+
+// TargetTunnelPauseRequest is the document's schema.
+type TargetTunnelPauseRequest struct {
+	// How long the tunnel is away
+	Minutes int32 `json:"minutes"`
+	// Why, in one line, for the audit
+	Reason string `json:"reason"`
+}
+
+// TargetUseOff is the document's schema.
+type TargetUseOff struct {
+	// What the agent said
+	Said string `json:"said"`
+}
+
+// TargetUseOffRequest is the document's schema.
+type TargetUseOffRequest struct {
+	// Why, in one line, for the audit
+	Reason string `json:"reason"`
+}
+
 // TargetVolumeGcRequest is the document's schema.
 type TargetVolumeGcRequest struct {
 	// A dry run, the default, reports what would go and removes nothing. false (--no-dry-run)
@@ -4753,6 +4779,141 @@ func RequestTargetHealthCheck403(body ErrorBody) RequestTargetHealthCheckAnswer 
 	return RequestTargetHealthCheckAnswer{apicall.JSON(403, body)}
 }
 
+// OpPauseTargetTunnel is the operation pauseTargetTunnel.
+var OpPauseTargetTunnel = apicall.Operation{ID: "pauseTargetTunnel", Pattern: "POST /system/api/targets/{id}/tunnel-pause"}
+
+// PauseTargetTunnelCall is a call of pauseTargetTunnel.
+type PauseTargetTunnelCall struct{ isPauseTargetTunnelCall apicall.Call }
+
+// ID is the path parameter id. The target's name.
+func (c PauseTargetTunnelCall) ID() string { return c.isPauseTargetTunnelCall.Text("path", "id") }
+
+// Body is the call's body, of at most limit bytes.
+func (c PauseTargetTunnelCall) Body(limit int64) (TargetTunnelPauseRequest, error) {
+	return apicall.Body[TargetTunnelPauseRequest](c.isPauseTargetTunnelCall, limit)
+}
+
+// ContentType is the header of that name.
+func (c PauseTargetTunnelCall) ContentType() string { return c.isPauseTargetTunnelCall.ContentType() }
+
+// PauseTargetTunnelAnswer is an answer of pauseTargetTunnel. Only the functions below make one.
+type PauseTargetTunnelAnswer struct{ isPauseTargetTunnelAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a PauseTargetTunnelAnswer) With(name, value string) PauseTargetTunnelAnswer {
+	return PauseTargetTunnelAnswer{a.isPauseTargetTunnelAnswer.With(name, value)}
+}
+
+// PauseTargetTunnel200 answers 200. The tunnel goes in 5 seconds, and the way back is set
+func PauseTargetTunnel200(body TargetTunnelPause) PauseTargetTunnelAnswer {
+	return PauseTargetTunnelAnswer{apicall.JSON(200, body)}
+}
+
+// PauseTargetTunnel400 answers 400. A reason that is not one line of 1 to 200 characters, or
+// minutes that are not 1 to 15
+func PauseTargetTunnel400(body ErrorBody) PauseTargetTunnelAnswer {
+	return PauseTargetTunnelAnswer{apicall.JSON(400, body)}
+}
+
+// PauseTargetTunnel401 answers 401. Not Authorized
+func PauseTargetTunnel401(body ErrorBody) PauseTargetTunnelAnswer {
+	return PauseTargetTunnelAnswer{apicall.JSON(401, body)}
+}
+
+// PauseTargetTunnel403 answers 403. Not Allowed
+func PauseTargetTunnel403(body ErrorBody) PauseTargetTunnelAnswer {
+	return PauseTargetTunnelAnswer{apicall.JSON(403, body)}
+}
+
+// PauseTargetTunnel404 answers 404. No such target
+func PauseTargetTunnel404(body ErrorBody) PauseTargetTunnelAnswer {
+	return PauseTargetTunnelAnswer{apicall.JSON(404, body)}
+}
+
+// PauseTargetTunnel409 answers 409. NODE_REFUSED, RUNNER_TOO_OLD or TARGET_OFFLINE
+func PauseTargetTunnel409(body ErrorBody) PauseTargetTunnelAnswer {
+	return PauseTargetTunnelAnswer{apicall.JSON(409, body)}
+}
+
+// PauseTargetTunnel502 answers 502. DOCKER_FAILED: the machine did not do it, with what it
+// said
+func PauseTargetTunnel502(body ErrorBody) PauseTargetTunnelAnswer {
+	return PauseTargetTunnelAnswer{apicall.JSON(502, body)}
+}
+
+// PauseTargetTunnel504 answers 504. DOCKER_TIMEOUT: no answer within 135 s. The machine may
+// have done it
+func PauseTargetTunnel504(body ErrorBody) PauseTargetTunnelAnswer {
+	return PauseTargetTunnelAnswer{apicall.JSON(504, body)}
+}
+
+// OpTakeTargetUsesAway is the operation takeTargetUsesAway.
+var OpTakeTargetUsesAway = apicall.Operation{ID: "takeTargetUsesAway", Pattern: "POST /system/api/targets/{id}/use-off"}
+
+// TakeTargetUsesAwayCall is a call of takeTargetUsesAway.
+type TakeTargetUsesAwayCall struct{ isTakeTargetUsesAwayCall apicall.Call }
+
+// ID is the path parameter id. The target's name.
+func (c TakeTargetUsesAwayCall) ID() string { return c.isTakeTargetUsesAwayCall.Text("path", "id") }
+
+// Body is the call's body, of at most limit bytes.
+func (c TakeTargetUsesAwayCall) Body(limit int64) (TargetUseOffRequest, error) {
+	return apicall.Body[TargetUseOffRequest](c.isTakeTargetUsesAwayCall, limit)
+}
+
+// ContentType is the header of that name.
+func (c TakeTargetUsesAwayCall) ContentType() string { return c.isTakeTargetUsesAwayCall.ContentType() }
+
+// TakeTargetUsesAwayAnswer is an answer of takeTargetUsesAway. Only the functions below make one.
+type TakeTargetUsesAwayAnswer struct{ isTakeTargetUsesAwayAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a TakeTargetUsesAwayAnswer) With(name, value string) TakeTargetUsesAwayAnswer {
+	return TakeTargetUsesAwayAnswer{a.isTakeTargetUsesAwayAnswer.With(name, value)}
+}
+
+// TakeTargetUsesAway200 answers 200. The routes are gone
+func TakeTargetUsesAway200(body TargetUseOff) TakeTargetUsesAwayAnswer {
+	return TakeTargetUsesAwayAnswer{apicall.JSON(200, body)}
+}
+
+// TakeTargetUsesAway400 answers 400. A reason that is not one line of 1 to 200 characters
+func TakeTargetUsesAway400(body ErrorBody) TakeTargetUsesAwayAnswer {
+	return TakeTargetUsesAwayAnswer{apicall.JSON(400, body)}
+}
+
+// TakeTargetUsesAway401 answers 401. Not Authorized
+func TakeTargetUsesAway401(body ErrorBody) TakeTargetUsesAwayAnswer {
+	return TakeTargetUsesAwayAnswer{apicall.JSON(401, body)}
+}
+
+// TakeTargetUsesAway403 answers 403. Not Allowed
+func TakeTargetUsesAway403(body ErrorBody) TakeTargetUsesAwayAnswer {
+	return TakeTargetUsesAwayAnswer{apicall.JSON(403, body)}
+}
+
+// TakeTargetUsesAway404 answers 404. No such target
+func TakeTargetUsesAway404(body ErrorBody) TakeTargetUsesAwayAnswer {
+	return TakeTargetUsesAwayAnswer{apicall.JSON(404, body)}
+}
+
+// TakeTargetUsesAway409 answers 409. NODE_REFUSED, RUNNER_TOO_OLD or TARGET_OFFLINE
+func TakeTargetUsesAway409(body ErrorBody) TakeTargetUsesAwayAnswer {
+	return TakeTargetUsesAwayAnswer{apicall.JSON(409, body)}
+}
+
+// TakeTargetUsesAway502 answers 502. DOCKER_FAILED: the machine did not do it, with what it
+// said
+func TakeTargetUsesAway502(body ErrorBody) TakeTargetUsesAwayAnswer {
+	return TakeTargetUsesAwayAnswer{apicall.JSON(502, body)}
+}
+
+// TakeTargetUsesAway504 answers 504. DOCKER_TIMEOUT: no answer within 135 s. The machine may
+// have done it
+func TakeTargetUsesAway504(body ErrorBody) TakeTargetUsesAwayAnswer {
+	return TakeTargetUsesAwayAnswer{apicall.JSON(504, body)}
+}
+
 // OpRequestTargetLoginCheck is the operation requestTargetLoginCheck.
 var OpRequestTargetLoginCheck = apicall.Operation{ID: "requestTargetLoginCheck", Pattern: "POST /system/api/targets/{id}/login-check"}
 
@@ -6507,6 +6668,12 @@ type TargetControllerEndpoints interface {
 	// RequestTargetHealthCheck answers POST /system/api/targets/{id}/healthcheck.
 	// Ask a connected target for a health check
 	RequestTargetHealthCheck(ctx context.Context, call RequestTargetHealthCheckCall) (RequestTargetHealthCheckAnswer, error)
+	// PauseTargetTunnel answers POST /system/api/targets/{id}/tunnel-pause.
+	// Take the old node tunnel of the target's machine away for some minutes (nodes-15)
+	PauseTargetTunnel(ctx context.Context, call PauseTargetTunnelCall) (PauseTargetTunnelAnswer, error)
+	// TakeTargetUsesAway answers POST /system/api/targets/{id}/use-off.
+	// Take the routes of the shared networks away on the target's machine (nodes-15)
+	TakeTargetUsesAway(ctx context.Context, call TakeTargetUsesAwayCall) (TakeTargetUsesAwayAnswer, error)
 	// RequestTargetLoginCheck answers POST /system/api/targets/{id}/login-check.
 	// Ask a connected target to probe its sign-in now
 	RequestTargetLoginCheck(ctx context.Context, call RequestTargetLoginCheckCall) (RequestTargetLoginCheckAnswer, error)
@@ -6607,6 +6774,14 @@ func RegisterTargetController(mux apicall.Mux, h TargetControllerEndpoints, gate
 	mux.Handle(OpRequestTargetHealthCheck.Pattern, gate(OpRequestTargetHealthCheck, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.RequestTargetHealthCheck(ctx, RequestTargetHealthCheckCall{c})
 		return a.isRequestTargetHealthCheckAnswer, err
+	}, options...)))
+	mux.Handle(OpPauseTargetTunnel.Pattern, gate(OpPauseTargetTunnel, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.PauseTargetTunnel(ctx, PauseTargetTunnelCall{c})
+		return a.isPauseTargetTunnelAnswer, err
+	}, options...)))
+	mux.Handle(OpTakeTargetUsesAway.Pattern, gate(OpTakeTargetUsesAway, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.TakeTargetUsesAway(ctx, TakeTargetUsesAwayCall{c})
+		return a.isTakeTargetUsesAwayAnswer, err
 	}, options...)))
 	mux.Handle(OpRequestTargetLoginCheck.Pattern, gate(OpRequestTargetLoginCheck, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.RequestTargetLoginCheck(ctx, RequestTargetLoginCheckCall{c})

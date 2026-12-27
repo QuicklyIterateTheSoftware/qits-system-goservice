@@ -302,6 +302,7 @@ func (p *providerStates) connectRunner(slots int) {
 	p.env.Idp.GrantBearer(gmRunnerBearer, gmRunnerClient, "qits:target-runner")
 	fr := p.env.DialRunner(p.t, gmRunnerBearer)
 	p.runner = fr
+	fr.NodeModes = true
 	if err := fr.Hello(slots, "qits-system-runner-dot-claude-00000000"); err != nil {
 		p.t.Fatalf("runner hello: %v", err)
 	}
@@ -903,6 +904,10 @@ func dockerAnswer(req map[string]any) map[string]any {
 	// The host cleanup ops (qits-4262), as a runner on a scope OWN target reports them.
 	case "GC_IMAGES":
 		return okResp(`{"dryRun":true,"examined":3,"bytesReclaimed":0,"removed":[{"id":"sha256:5d0da3dc976460b72c77d94c8a1ad043720b0416bfc16c52c45d4847e53fadb6","tags":[],"sizeBytes":187000000,"reason":"DANGLING"}],"kept":[{"id":"sha256:9b1f6c3e2a4d5f7081a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708","tags":["` + gmWorkspaceImage + `"],"sizeBytes":2100000000,"reason":"IN_USE"},{"id":"sha256:0c7e2f9d8b6a5c4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e","tags":["registry.qits.wohlben.eu/qits/workspace:2025.1"],"sizeBytes":2000000000,"reason":"OUT_OF_SCOPE"}],"failed":[],"scope":"OWN","targetId":"` + gmTargetID + `"}`)
+	case "TUNNEL_PAUSE":
+		return okResp(`{"backAt":"2026-01-01T00:15:00Z"}`)
+	case "USE_OFF":
+		return okResp(`{"said":"Nothing of the shared networks is left here. The agent runs again."}`)
 	case "GC_VOLUMES":
 		return okResp(`{"dryRun":true,"examined":1,"removedByReason":{},"keptByReason":{"OUT_OF_SCOPE":1},"removed":[],"kept":[{"name":"` + gmLeaseVolume + `","reason":"OUT_OF_SCOPE"}],"failed":[],"scope":"OWN","targetId":"` + gmTargetID + `"}`)
 	case "GC_BUILD_CACHE":

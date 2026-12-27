@@ -221,6 +221,8 @@ var rules = map[apicall.Operation]rule{
 	apigen.OpGetTargetSignIn:                 {rolesOperator, true},
 	apigen.OpSubmitTargetSignInCode:          {rolesOperator, true},
 	apigen.OpRecalculateTargetSlots:          {rolesOperator, true},
+	apigen.OpPauseTargetTunnel:               {rolesOperator, false},
+	apigen.OpTakeTargetUsesAway:              {rolesOperator, false},
 	apigen.OpListTerminals:                   {rolesReadAll, false},
 	apigen.OpOpenTerminal:                    {rolesOperatorSystem, false},
 	apigen.OpCloseTerminal:                   {rolesOperatorSystem, false},

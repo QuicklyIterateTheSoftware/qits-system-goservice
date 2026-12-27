@@ -269,6 +269,8 @@ var sent = map[string]sentFrame{
 	"docker-gc-volumes": docker(protocol.DockerRequest{Op: protocol.DockerOpGCVolumes, GC: ptr(`{"dryRun":true,"minAge":null}`)}),
 	"docker-gc-build-cache": docker(protocol.DockerRequest{Op: protocol.DockerOpGCBuildCache, GC: ptr(
 		`{"dryRun":false,"keepStorageBytes":10000000000,"builderKeepStorageBytes":20000000000}`)}),
+	"docker-tunnel-pause":       docker(protocol.DockerRequest{Op: protocol.DockerOpTunnelPause, Minutes: ptr(15)}),
+	"docker-use-off":            docker(protocol.DockerRequest{Op: protocol.DockerOpUseOff}),
 	"docker-gc-without-request": docker(protocol.DockerRequest{Op: protocol.DockerOpGCVolumes}),
 
 	"image-build-begin": {frame: protocol.BuildImageBuild(goldenRequest, protocol.ImageBuildOpBegin, goldenLease, "image-qits-ci-service", ptr("qits/qits-ci-service"))},

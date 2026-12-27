@@ -540,6 +540,14 @@
           "cardinality": "single"
         },
         {
+          "operationId": "pauseTargetTunnel",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/tunnel-pause",
+          "dto": "TargetTunnelPause",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
           "operationId": "putReleasePreparer",
           "method": "PUT",
           "path": "/system/api/release-preparer",
@@ -656,6 +664,14 @@
           "method": "POST",
           "path": "/system/api/targets/{id}/sign-ins/{signInId}/code",
           "dto": "TargetSignIn",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "takeTargetUsesAway",
+          "method": "POST",
+          "path": "/system/api/targets/{id}/use-off",
+          "dto": "TargetUseOff",
           "kind": "schema",
           "cardinality": "single"
         },

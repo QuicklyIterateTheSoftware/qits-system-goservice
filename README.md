@@ -226,6 +226,18 @@ image build ran on the node; the next run takes it) and `NOT_ATTEMPTED` (docker 
 the runner's liveness probe between two removals), and its `stopped` says why a run stopped early
 (qits-4367). The door relays them verbatim and decodes none of them.
 
+## Two things an admin may ask of a machine (nodes-15)
+
+For the trials of the nodes' shared networks. Both are fixed modes of the runner's helper on the machine, and take no command:
+
+- `POST /system/api/targets/{id}/tunnel-pause` `{"minutes": 15, "reason": "…"}` takes qits-node-tunnel away for 1 to 15 minutes. The machine has its
+  own timer to bring it back before it goes. The answer has `backAt`.
+- `POST /system/api/targets/{id}/use-off` `{"reason": "…"}` runs `nodes-agent use off`: the machine uses no shared network any more.
+
+Roles: `qits:admin`, `qits:admin-agent` and `qits:desk-admin`. Only a runner whose Hello says `nodeModes` is asked, any other is a 409 `RUNNER_TOO_OLD`. What the
+machine refuses is a 409 `NODE_REFUSED`, for example a second pause while one runs; 504 after 135 s without an answer, when it may have done it all the same. The
+docker audit has two rows, `DOCKER_TUNNEL_PAUSE` or `DOCKER_USE_OFF`: `ASKED` with the caller and the reason before the machine is asked, and the outcome.
+
 ## Target disk: gauges, history and the alert (qits-4266)
 
 Every runner reports the disk docker keeps its data on in its usage frame every 5 seconds (used and

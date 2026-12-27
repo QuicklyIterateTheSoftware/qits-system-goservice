@@ -55,6 +55,7 @@ const (
 	DockerTimeout               = "DOCKER_TIMEOUT"
 	RunnerTimeout               = "RUNNER_TIMEOUT"
 	RunnerTooOld                = "RUNNER_TOO_OLD"
+	NodeRefused                 = "NODE_REFUSED"
 	RunnerCannotRenew           = "RUNNER_CANNOT_RENEW"
 	HealthCheckFailed           = "HEALTH_CHECK_FAILED"
 	TerminalLimitReached        = "TERMINAL_LIMIT_REACHED"
