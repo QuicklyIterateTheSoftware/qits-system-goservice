@@ -1989,6 +1989,25 @@ type TargetUsage struct {
 	SampledAt *time.Time `json:"sampledAt"`
 }
 
+// TargetDiskHistory is the document's schema.
+type TargetDiskHistory struct {
+	// The target's name
+	Name string `json:"name"`
+	// One for every five minutes in which the target sent its figures, oldest first
+	Points []TargetDiskPoint `json:"points"`
+}
+
+// TargetDiskPoint is the document's schema.
+type TargetDiskPoint struct {
+	// When the five minutes start
+	At time.Time `json:"at"`
+	// The fewest bytes free in them on the disk docker keeps its data on. The newest point may
+	// still say up to 1 GiB too much
+	LowestFreeBytes int64 `json:"lowestFreeBytes"`
+	// Bytes that disk has in all
+	TotalBytes int64 `json:"totalBytes"`
+}
+
 // TargetUsageBytes is the document's schema.
 type TargetUsageBytes struct {
 	// Bytes in use; null when unknown
@@ -4674,6 +4693,54 @@ func GreenlightTarget400(body ErrorBody) GreenlightTargetAnswer {
 	return GreenlightTargetAnswer{apicall.JSON(400, body)}
 }
 
+// OpGetTargetDiskHistory is the operation getTargetDiskHistory.
+var OpGetTargetDiskHistory = apicall.Operation{ID: "getTargetDiskHistory", Pattern: "GET /system/api/targets/{id}/disk-history"}
+
+// GetTargetDiskHistoryCall is a call of getTargetDiskHistory.
+type GetTargetDiskHistoryCall struct{ isGetTargetDiskHistoryCall apicall.Call }
+
+// ID is the path parameter id. The target's name.
+func (c GetTargetDiskHistoryCall) ID() string { return c.isGetTargetDiskHistoryCall.Text("path", "id") }
+
+// Hours is the query parameter hours. How many hours back, 1 to 240. Default 24.
+func (c GetTargetDiskHistoryCall) Hours() (*int32, error) {
+	return apicall.Optional(c.isGetTargetDiskHistoryCall, "query", "hours", apicall.Int32)
+}
+
+// GetTargetDiskHistoryAnswer is an answer of getTargetDiskHistory. Only the functions below make one.
+type GetTargetDiskHistoryAnswer struct{ isGetTargetDiskHistoryAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a GetTargetDiskHistoryAnswer) With(name, value string) GetTargetDiskHistoryAnswer {
+	return GetTargetDiskHistoryAnswer{a.isGetTargetDiskHistoryAnswer.With(name, value)}
+}
+
+// GetTargetDiskHistory200 answers 200. The target's points, oldest first; none when it sent
+// nothing in that time
+func GetTargetDiskHistory200(body TargetDiskHistory) GetTargetDiskHistoryAnswer {
+	return GetTargetDiskHistoryAnswer{apicall.JSON(200, body)}
+}
+
+// GetTargetDiskHistory400 answers 400. hours is no whole number from 1 to 240
+func GetTargetDiskHistory400(body ErrorBody) GetTargetDiskHistoryAnswer {
+	return GetTargetDiskHistoryAnswer{apicall.JSON(400, body)}
+}
+
+// GetTargetDiskHistory404 answers 404. No such target
+func GetTargetDiskHistory404(body ErrorBody) GetTargetDiskHistoryAnswer {
+	return GetTargetDiskHistoryAnswer{apicall.JSON(404, body)}
+}
+
+// GetTargetDiskHistory401 answers 401. Not Authorized
+func GetTargetDiskHistory401(body ErrorBody) GetTargetDiskHistoryAnswer {
+	return GetTargetDiskHistoryAnswer{apicall.JSON(401, body)}
+}
+
+// GetTargetDiskHistory403 answers 403. Not Allowed
+func GetTargetDiskHistory403(body ErrorBody) GetTargetDiskHistoryAnswer {
+	return GetTargetDiskHistoryAnswer{apicall.JSON(403, body)}
+}
+
 // OpGetTargetHealth is the operation getTargetHealth.
 var OpGetTargetHealth = apicall.Operation{ID: "getTargetHealth", Pattern: "GET /system/api/targets/{id}/health"}
 
@@ -6509,6 +6576,9 @@ type TargetControllerEndpoints interface {
 	// GreenlightTarget answers POST /system/api/targets/{id}/greenlight.
 	// Lift a target's quarantine
 	GreenlightTarget(ctx context.Context, call GreenlightTargetCall) (GreenlightTargetAnswer, error)
+	// GetTargetDiskHistory answers GET /system/api/targets/{id}/disk-history.
+	// The free disk of a target over the last hours, up to 10 days (qits-5566)
+	GetTargetDiskHistory(ctx context.Context, call GetTargetDiskHistoryCall) (GetTargetDiskHistoryAnswer, error)
 	// GetTargetHealth answers GET /system/api/targets/{id}/health.
 	// A target's newest settled health check
 	GetTargetHealth(ctx context.Context, call GetTargetHealthCall) (GetTargetHealthAnswer, error)
@@ -6607,6 +6677,10 @@ func RegisterTargetController(mux apicall.Mux, h TargetControllerEndpoints, gate
 	mux.Handle(OpGreenlightTarget.Pattern, gate(OpGreenlightTarget, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.GreenlightTarget(ctx, GreenlightTargetCall{c})
 		return a.isGreenlightTargetAnswer, err
+	}, options...)))
+	mux.Handle(OpGetTargetDiskHistory.Pattern, gate(OpGetTargetDiskHistory, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.GetTargetDiskHistory(ctx, GetTargetDiskHistoryCall{c})
+		return a.isGetTargetDiskHistoryAnswer, err
 	}, options...)))
 	mux.Handle(OpGetTargetHealth.Pattern, gate(OpGetTargetHealth, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.GetTargetHealth(ctx, GetTargetHealthCall{c})

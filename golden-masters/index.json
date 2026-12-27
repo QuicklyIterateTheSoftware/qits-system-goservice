@@ -3451,6 +3451,21 @@
       "dependsOn": [],
       "operations": [
         {
+          "operationId": "getTargetDiskHistory",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/disk-history",
+          "status": 200,
+          "file": "a-target-reporting-its-usage/getTargetDiskHistory.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.points[*].at"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
           "operationId": "getTargetsUsage",
           "method": "GET",
           "path": "/system/api/targets/usage",

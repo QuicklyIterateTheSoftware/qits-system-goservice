@@ -124,6 +124,9 @@ type Service struct {
 	publishedUsage map[string]publishedUsage
 	usageNames     map[string]string // target id -> name, as last read with a published usage
 
+	// disks is what the disk history takes in (qits-5566), behind its own lock.
+	disks diskHistory
+
 	// cpus is what each runner reported of its CPUs (qits-4386), behind its own lock: the usage
 	// view reads it while it holds usageMu.
 	cpuMu sync.Mutex
@@ -250,6 +253,7 @@ func (s *Service) ResetInMemory() {
 	s.publishedUsage = map[string]publishedUsage{}
 	s.usageNames = map[string]string{}
 	s.usageMu.Unlock()
+	s.disks.reset()
 	s.cpuMu.Lock()
 	s.cpus = nil
 	s.cpuMu.Unlock()
@@ -1371,6 +1375,7 @@ func (s *Service) RecordUsage(ctx context.Context, targetID string, u protocol.N
 		s.publishedUsage[targetID] = publishedUsage{sample: sample, at: now}
 	}
 	s.usageMu.Unlock()
+	s.recordDisk(ctx, targetID, sample.DiskUsedBytes, sample.DiskTotalBytes, now)
 
 	if shouldPublish {
 		t, err := s.q.GetTarget(ctx, targetID)

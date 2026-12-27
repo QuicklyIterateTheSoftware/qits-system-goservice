@@ -148,6 +148,10 @@ func (s *Server) GetTargetsUsage(ctx context.Context, call apigen.GetTargetsUsag
 	return refusals[apigen.GetTargetsUsageAnswer]{403: apigen.GetTargetsUsage403}.of(s.handleTargetsUsage(ctx, call))
 }
 
+func (s *Server) GetTargetDiskHistory(ctx context.Context, call apigen.GetTargetDiskHistoryCall) (apigen.GetTargetDiskHistoryAnswer, error) {
+	return refusals[apigen.GetTargetDiskHistoryAnswer]{400: apigen.GetTargetDiskHistory400, 403: apigen.GetTargetDiskHistory403, 404: apigen.GetTargetDiskHistory404}.of(s.handleTargetDiskHistory(ctx, call))
+}
+
 func (s *Server) ListWarmImages(ctx context.Context, call apigen.ListWarmImagesCall) (apigen.ListWarmImagesAnswer, error) {
 	return refusals[apigen.ListWarmImagesAnswer]{403: apigen.ListWarmImages403}.of(s.handleWarmImages(ctx, call))
 }

@@ -59,7 +59,7 @@ func TestPortTargetDeclareReadAndRoles(t *testing.T) {
 		if st, _, _ := s.call(agent, "GET", "/system/api/targets/no-such-target", ""); st != 404 {
 			t.Errorf("unknown target = %d, want 404", st)
 		}
-		for _, door := range []string{"/system/api/targets/usage", "/system/api/targets/warm-images", "/system/api/targets/" + s.lab + "/health"} {
+		for _, door := range []string{"/system/api/targets/usage", "/system/api/targets/warm-images", "/system/api/targets/" + s.lab + "/health", "/system/api/targets/lab/disk-history"} {
 			if st, _, _ := s.call(agent, "GET", door, ""); st != 200 {
 				t.Errorf("GET %s = %d, want 200", door, st)
 			}

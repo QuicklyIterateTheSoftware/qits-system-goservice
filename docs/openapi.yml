@@ -2439,6 +2439,35 @@ components:
           description: "When the runner sent the figures above (its usage frame, every\
             \ 5 s); null when it sent none since qits-system started. Figures of an\
             \ offline target are its last"
+    TargetDiskHistory:
+      type: object
+      required: [name, points]
+      properties:
+        name:
+          type: string
+          description: The target's name
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/TargetDiskPoint"
+          description: "One for every five minutes in which the target sent its figures, oldest first"
+    TargetDiskPoint:
+      type: object
+      required: [at, lowestFreeBytes, totalBytes]
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When the five minutes start
+        lowestFreeBytes:
+          type: integer
+          format: int64
+          description: "The fewest bytes free in them on the disk docker keeps its data on. The\
+            \ newest point may still say up to 1 GiB too much"
+        totalBytes:
+          type: integer
+          format: int64
+          description: Bytes that disk has in all
     TargetUsageBytes:
       type: object
       required: [usedBytes, totalBytes]
@@ -6726,6 +6755,68 @@ paths:
         - qits:admin-agent
         - qits:desk-admin
         - qits:system
+  /system/api/targets/{id}/disk-history:
+    get:
+      summary: "The free disk of a target over the last hours, up to 10 days (qits-5566)"
+      description: "The lowest free bytes in every five minutes, oldest first. Five minutes in which the\
+        \ target sent nothing are missing. GET /system/api/targets/usage has the disk as it is now"
+      operationId: getTargetDiskHistory
+      parameters:
+      - name: id
+        description: The target's name.
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: hours
+        description: "How many hours back, 1 to 240. Default 24."
+        in: query
+        schema:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 240
+          default: 24
+      responses:
+        "200":
+          description: "The target's points, oldest first; none when it sent nothing in that time"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TargetDiskHistory"
+        "400":
+          description: hours is no whole number from 1 to 240
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: No such target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Target Controller
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:system
+        - qits:agent
   /system/api/targets/{id}/health:
     get:
       summary: A target's newest settled health check

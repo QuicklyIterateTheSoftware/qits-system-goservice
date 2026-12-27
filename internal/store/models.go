@@ -194,6 +194,13 @@ type TargetAudit struct {
 	Detail    *string
 }
 
+type TargetDiskHistory struct {
+	TargetID        string
+	At              time.Time
+	LowestFreeBytes int64
+	TotalBytes      int64
+}
+
 type TargetImagesInUse struct {
 	TargetID string
 	Images   []string
