@@ -149,6 +149,16 @@ func (s *Server) handleListTerminals(ctx context.Context, call apigen.ListTermin
 	return apigen.ListTerminals200(s.deps.Terminals.List()), nil
 }
 
+// refuseProtected is the 403 of an operator who is no person with the admin role, for a terminal in a
+// container protected for this reason; nil when there is none.
+func refuseProtected(r *http.Request, protection string) error {
+	if protection == "" || !isOperator(r) || isAdminPerson(r) {
+		return nil
+	}
+	return syserr.Forbidden("", "this container is protected because "+protection+
+		"; only a person with the admin role can open a terminal in it")
+}
+
 // GetTerminal answers what a terminal is, and upgrades to its web socket.
 func (s *Server) GetTerminal(w http.ResponseWriter, r *http.Request) {
 	if isWebSocketRequest(r) {
@@ -156,6 +166,15 @@ func (s *Server) GetTerminal(w http.ResponseWriter, r *http.Request) {
 		if !s.hasAnyRole(r, rolesOperator) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
+		}
+		// Attaching replays the scrollback and lets the caller type, whoever opened the terminal.
+		if id, err := uuid.Parse(r.PathValue("id")); err == nil && s.deps.Terminals != nil {
+			if sess, ok := s.deps.Terminals.Get(id); ok {
+				if err := refuseProtected(r, sess.Protection()); err != nil {
+					syserr.WriteError(w, err)
+					return
+				}
+			}
 		}
 		if s.deps.TerminalSocket == nil {
 			http.Error(w, "terminal socket unavailable", http.StatusServiceUnavailable)
@@ -214,6 +233,10 @@ func (s *Server) handleOpenTerminal(ctx context.Context, call apigen.OpenTermina
 			ContainerID:   target.ID,
 			ContainerName: target.Name,
 			Shell:         sh,
+			Identity:      target.Identity,
+		}
+		if err := refuseProtected(requestOf(ctx), launch.Protection()); err != nil {
+			return none, err
 		}
 	default:
 		if kind == "" {

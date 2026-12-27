@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
 	"qits.wohlben.eu/qits-integrations-golib/apicall"
@@ -333,6 +334,23 @@ func isOperator(r *http.Request) bool {
 		}
 	}
 	return false
+}
+
+// isAdminPerson says whether the caller is a person with the admin role. The idp puts a context_kind
+// into every token it commissions for an agent or a desk, also into one exchanged for it, and into no
+// person's; roles alone do not tell the two apart. Without a token the ingress's roles are all there is,
+// and there an agent's role beside the admin's makes the caller an agent.
+func isAdminPerson(r *http.Request) bool {
+	roles := callerRoles(r)
+	if !slices.Contains(roles, roleAdmin) {
+		return false
+	}
+	claims := auth.ClaimsFrom(r.Context())
+	if claims == nil {
+		return !slices.Contains(roles, roleAdminAgent) && !slices.Contains(roles, roleDeskAdmin)
+	}
+	return claims.ContextKind == "" && !strings.HasPrefix(claims.Subject, auth.DynamicClientPrefix) &&
+		!strings.HasPrefix(claims.Subject, "tok-")
 }
 
 func callerRoles(r *http.Request) []string {

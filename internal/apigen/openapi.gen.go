@@ -1691,6 +1691,12 @@ type TargetMirrorReset struct {
 	Generation int64 `json:"generation"`
 	// When the latest reset was asked; null while never
 	RequestedAt *time.Time `json:"requestedAt"`
+	// The generation the runner has applied, by its last health check (qits-5511); lower than
+	// generation while a reset is not done. Absent while no health check said it
+	Applied *int64 `json:"applied,omitempty"`
+	// Why the reset is not done yet, by the runner's last health check (qits-5511): the
+	// containers it waits for or interrupts. Absent when it waits for nothing
+	Waits string `json:"waits,omitempty"`
 }
 
 // TargetRunnerPinSource: TARGET when it is the target's own runnerImage, SERVICE when it is

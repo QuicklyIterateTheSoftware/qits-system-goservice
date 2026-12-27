@@ -53,6 +53,35 @@ the one line it answers, as root, on the node:
   `https://onboarding.qits.<QITS_DOMAIN>/onboarding`) and `QITS_ONBOARDING_PUBLIC_BASE` (unset by
   default; set, it is the base every line pipes, whatever the token says).
 
+## Who gets a terminal where (qits-5540)
+
+`POST /system/api/terminals` with kind `EXEC` runs a shell in a container of this service's own node. A
+person with `qits:admin` gets one in every container. Admin agents (`qits:admin-agent`) and the desk
+(`qits:desk-admin`) get one everywhere but in the protected containers: there both opening a terminal and
+attaching to one that somebody else opened (its scrollback, typing) answer 403 with the reason.
+
+The protected services are `ProtectedServices` in `internal/terminal/protected.go`, the one list:
+
+- `qits-idp`: the identity provider, with its database password and its invitations
+- `qits-oci-postgresql`: the one database server of all services, the identity provider's too
+- `qits-deployments`: the deployer, with the admin password of the database server
+- `qits-certificates`: the platform's own certificate authority, with its private key
+- `qits-egress`: the way out for all agents, with the Claude login that they share
+- `qits-release`: the releases, with the key that seals the Android signing key
+
+Two more kinds of container are protected, because the list would mean nothing without them:
+
+- **One that reaches the others of its host**: it has the docker socket, docker's files or the host's
+  root, `/proc`, `/run` or `/var` mounted, shares the host's processes, or is privileged. Today that is
+  also this service, the runner, the image builder and the glances container.
+- **One its labels do not identify**: neither a swarm service, nor an application of the deployer, nor a
+  runner's or a node's container. The deployer's short-lived database containers are such ones, and they
+  hold the admin password.
+
+A container is judged by the labels and mounts `docker inspect` answers together with its full id, and the
+shell is started by that id: a short id, a name or a container that was replaced changes nothing. An agent
+is told from a person by the token's `context_kind`, so an agent that had the admin role would still be one.
+
 ## How long the events are kept (qits-5391)
 
 Each event declares it (`internal/targets/events.go`): `TargetDeleted` for good;
@@ -314,6 +343,16 @@ A target may carry its own mirror image instead, so a mirror is tried on one tar
   until it is there; then it sends the routing back to the platform, replaces the container once and
   keeps its volumes. An Ack that names the image that runs replaces nothing. A build that reads through
   the mirror at that moment may fail, so switch in a quiet one (`qits targets maintenance start`).
+
+## Resetting a node mirror (qits-5511)
+
+`qits targets reset-mirror` raises a generation, which the runner gets with the next Ack. The runner interrupts
+the releases that read the mirror, and waits for everything else (its README, "Resetting the node mirror").
+The build or push of a release image ends first, for 60 minutes at most, and a publishing step for 10.
+`mirrorResets.<git|artifacts|images>` of the Target says how far it is: `generation` is asked for, `applied` is
+done, `waits` is why it is not done, with the containers. The last two come from the runner's `nodeMirror`
+health check; while a reset is not done, the service asks for it every 30 seconds
+(`internal/targets/mirrorresets.go`). A runner that does not say `waits` yet leaves it out.
 
 ## The prefix of the platform's Go modules (qits-4823)
 
