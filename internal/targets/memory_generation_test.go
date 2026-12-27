@@ -156,47 +156,50 @@ func TestAWriteBackFromBeforeTheResizeKeepsTheMemoryGeneration(t *testing.T) {
 	}
 }
 
-// Applying a new memory limit in OnInventory publishes TargetLeaseChanged once so
-// waiting callers (qits-release) wake immediately instead of polling, while stale
-// or repeated inventory reports publish nothing.
-func TestApplyingMemoryLimitPublishesLeaseChangedOnce(t *testing.T) {
+// The limit of a lease that holds release memory is told once, when the runner has applied it and
+// qits-release's waiting command can start: not at the ask, the grant or a stale report (qits-5566).
+func TestTheLimitACommandWaitsForIsPublishedOnceItIsApplied(t *testing.T) {
 	f := newOfflineFleet(t)
 	id := runningReleaseAt6000(f, "limit-event")
 	g := f.leaseRow(id).MemoryGeneration
 	f.reportLimit(id, sixGB, &g)
 	before := len(f.outbox.leaseEvents(id))
-	if before != 1 {
-		t.Fatalf("events after initial limit report = %d, want 1", before)
-	}
 
-	// Repeated identical inventory heartbeat publishes nothing.
-	f.reportLimit(id, sixGB, &g)
-	if got := len(f.outbox.leaseEvents(id)); got != before {
-		t.Fatalf("events after repeated limit report = %d, want %d", got, before)
-	}
+	for round := 1; round <= 3; round++ {
+		f.shrinkAndGrowBack(id)
+		f.wantLeaseEvents(id, "after the grant", before+round-1)
+		f.reportLimit(id, sixGB, &g)
+		f.wantLeaseEvents(id, "after a stale report", before+round-1)
 
-	// Shrink and grow back: stale generation report publishes nothing.
-	f.shrinkAndGrowBack(id)
-	afterResize := len(f.outbox.leaseEvents(id))
-	f.reportLimit(id, sixGB, &g)
-	if got := len(f.outbox.leaseEvents(id)); got != afterResize {
-		t.Fatalf("events after stale generation report = %d, want %d", got, afterResize)
-	}
+		g = f.leaseRow(id).MemoryGeneration
+		f.reportLimit(id, sixGB, &g)
+		f.wantLeaseEvents(id, "after the limit was applied", before+round)
+		evs := f.outbox.leaseEvents(id)
+		last := evs[len(evs)-1].payload
+		if got, ok := last["memoryLimitBytes"].(float64); !ok || int64(got) != sixGB || last["state"] != "RUNNING" {
+			t.Fatalf("the event = %v, want RUNNING with %d", last, sixGB)
+		}
 
-	// Runner confirms the current generation's limit: publishes once immediately.
-	current := f.leaseRow(id).MemoryGeneration
-	f.reportLimit(id, sixGB, &current)
-	evs := f.outbox.leaseEvents(id)
-	if len(evs) != afterResize+1 {
-		t.Fatalf("events after applying new limit = %d, want %d", len(evs), afterResize+1)
+		f.reportLimit(id, sixGB, &g)
+		f.wantLeaseEvents(id, "after another heartbeat", before+round)
 	}
-	if got, ok := evs[len(evs)-1].payload["memoryLimitBytes"].(float64); !ok || int64(got) != sixGB {
-		t.Fatalf("memoryLimitBytes in event = %v, want %d", evs[len(evs)-1].payload["memoryLimitBytes"], sixGB)
-	}
+}
 
-	// Another heartbeat at the same generation publishes nothing.
-	f.reportLimit(id, sixGB, &current)
-	if got := len(f.outbox.leaseEvents(id)); got != afterResize+1 {
-		t.Fatalf("events after second current-generation heartbeat = %d, want %d", got, afterResize+1)
+// A lease cut to what its next command needs is waited for as well: the command starts under the
+// new limit. One cut to nothing is not: its next command asks for memory first.
+func TestALoweredLimitIsPublishedOnlyWhileTheLeaseHoldsMemory(t *testing.T) {
+	f := newOfflineFleet(t)
+	id := runningReleaseAt6000(f, "lowered")
+	before := len(f.outbox.leaseEvents(id))
+	for _, c := range []struct {
+		mb, want int
+		limit    int64
+	}{{3000, before + 1, 3000 << 20}, {0, before + 1, 128 << 20}} {
+		if _, err := f.svc.ResizeLease(f.ctx, id, admitRelease, &c.mb); err != nil {
+			t.Fatalf("resize to %d: %v", c.mb, err)
+		}
+		g := f.leaseRow(id).MemoryGeneration
+		f.reportLimit(id, c.limit, &g)
+		f.wantLeaseEvents(id, "after the lowered limit was applied", c.want)
 	}
 }

@@ -1638,27 +1638,7 @@
             ],
             "strings": [],
             "listFilteredTo": null
-          },
-          "publishes": [
-            "TargetLeaseChanged"
-          ],
-          "events": [
-            {
-              "name": "TargetLeaseChanged",
-              "file": "a-running-release-lease/resizeLeaseMemory.TargetLeaseChanged.json",
-              "frozen": {
-                "ids": [
-                  "$.eventId",
-                  "$.leaseId",
-                  "$.targetId"
-                ],
-                "instants": [
-                  "$.occurredAt"
-                ],
-                "strings": []
-              }
-            }
-          ]
+          }
         }
       ]
     },
