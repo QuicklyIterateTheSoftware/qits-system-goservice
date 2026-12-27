@@ -469,3 +469,16 @@ func TestNumericHelpersAcceptEveryNumberKind(t *testing.T) {
 		t.Errorf("stringList of a scalar = %v", got)
 	}
 }
+
+func TestDecodeImageBuildResult(t *testing.T) {
+	for _, bad := range []map[string]any{{}, {"requestId": "r"}, {"status": "OK"}} {
+		if _, err := DecodeImageBuildResult(bad); err == nil {
+			t.Errorf("%v decodes", bad)
+		}
+	}
+	// A blank address is none.
+	r, err := DecodeImageBuildResult(map[string]any{"requestId": "r", "status": "ok", "address": " ", "detail": "why"})
+	if err != nil || r.Status != "OK" || r.Address != nil || *r.Detail != "why" {
+		t.Errorf("result = %+v, %v", r, err)
+	}
+}

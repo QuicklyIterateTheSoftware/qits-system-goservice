@@ -106,6 +106,7 @@ type portSocket struct {
 	health   *HealthManager
 	docker   *DockerManager
 	execs    *ExecManager
+	builds   *ImageBuildManager
 	signIns  *SignInManager
 }
 
@@ -121,9 +122,10 @@ func startPortSocket(t *testing.T) *portSocket {
 		health:   NewHealthManager(reg, time.Second),
 		docker:   NewDockerManager(reg, time.Second),
 		execs:    NewExecManager(reg, time.Second),
+		builds:   NewImageBuildManager(reg, time.Second),
 		signIns:  NewSignInManager(reg, time.Minute),
 	}
-	h := NewSocketHandler(reg, p.health, p.docker, p.execs, p.signIns, cb, nil)
+	h := NewSocketHandler(reg, p.health, p.docker, p.execs, p.builds, p.signIns, cb, nil)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if sub, ok := r.Header["X-Sub"]; ok {
 			c := &auth.Claims{RegisteredClaims: jwt.RegisteredClaims{Subject: sub[0]}}
@@ -266,6 +268,7 @@ func TestSocketDispatchesEveryFrameType(t *testing.T) {
 		{"type": protocol.TypeSignInProgress},
 		{"type": protocol.TypeDockerResult},
 		{"type": protocol.TypeExecResult},
+		{"type": protocol.TypeImageBuildResult},
 		{"type": protocol.TypeExecExited},
 	} {
 		portSend(t, c, f)
@@ -316,6 +319,8 @@ func TestSocketDispatchesEveryFrameType(t *testing.T) {
 				reply(map[string]any{"type": protocol.TypeDockerResult, "requestId": f["requestId"], "status": "ok", "body": "[]"})
 			case protocol.TypeExec:
 				reply(map[string]any{"type": protocol.TypeExecResult, "requestId": f["requestId"], "status": "ok", "text": "hi"})
+			case protocol.TypeImageBuild:
+				reply(map[string]any{"type": protocol.TypeImageBuildResult, "requestId": f["requestId"], "status": "ok", "address": "tcp://b:1234", "detail": nil})
 			case protocol.TypeSignIn:
 				reply(map[string]any{"type": protocol.TypeSignInProgress, "signInId": f["signInId"], "state": "awaiting_code"})
 			}
@@ -327,6 +332,9 @@ func TestSocketDispatchesEveryFrameType(t *testing.T) {
 	}
 	if res, err := p.docker.Call(rctx, "t1", "PS", nil, nil, nil, nil, nil); err != nil || res.Status != "OK" || *res.Body != "[]" {
 		t.Fatalf("docker = %+v, %v", res, err)
+	}
+	if res, err := p.builds.Call(rctx, "t1", protocol.ImageBuildOpEnd, "l1", "b1", nil); err != nil || res.Status != "OK" || *res.Address != "tcp://b:1234" {
+		t.Fatalf("image build = %+v, %v", res, err)
 	}
 	if res, err := p.execs.Call(rctx, "t1", "LOG_PAGE", "l1", nil, nil, nil, nil, nil, nil, nil, nil, false, time.Second); err != nil || *res.Text != "hi" {
 		t.Fatalf("exec = %+v, %v", res, err)

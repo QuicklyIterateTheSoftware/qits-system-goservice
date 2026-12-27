@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
+	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
@@ -336,14 +337,13 @@ func MountPolicyOf(specBytes []byte) string {
 
 // SupportsReleaseIsolation checks whether target capabilities report releaseIsolation=true.
 func SupportsReleaseIsolation(capsBytes []byte) bool {
-	if len(capsBytes) == 0 {
-		return false
-	}
-	var m map[string]any
-	if err := json.Unmarshal(capsBytes, &m); err != nil {
-		return false
-	}
-	v, _ := m["releaseIsolation"].(bool)
+	v, _ := CapabilitiesOf(capsBytes)["releaseIsolation"].(bool)
+	return v
+}
+
+// SupportsSharedBuilder checks whether target capabilities report sharedBuilder=true (qits-5338).
+func SupportsSharedBuilder(capsBytes []byte) bool {
+	v, _ := CapabilitiesOf(capsBytes)[protocol.CapabilitySharedBuilder].(bool)
 	return v
 }
 

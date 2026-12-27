@@ -11,14 +11,15 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/testkit"
 )
 
-// Both ways (qits-4807): every docker and exec op this service asks a runner for has a golden frame,
+// Both ways (qits-4807): every docker, exec and image-build op this service asks a runner for has a golden frame,
 // and every op of the golden frames is asked for somewhere. The ops are read from the calls, for
 // most are named only there.
-func TestBothSidesKnowTheSameDockerAndExecOps(t *testing.T) {
+func TestBothSidesKnowTheSameOps(t *testing.T) {
 	consts := map[string]string{
 		"protocol.DockerOpDiskUsage": protocol.DockerOpDiskUsage, "protocol.DockerOpVolumeSizes": protocol.DockerOpVolumeSizes,
 		"protocol.DockerOpGCImages": protocol.DockerOpGCImages, "protocol.DockerOpGCVolumes": protocol.DockerOpGCVolumes,
 		"protocol.DockerOpGCBuildCache": protocol.DockerOpGCBuildCache,
+		"protocol.ImageBuildOpBegin":    protocol.ImageBuildOpBegin, "protocol.ImageBuildOpEnd": protocol.ImageBuildOpEnd,
 	}
 	asked := map[string][]string{}
 	for _, dir := range []string{".", "../targets", "../runner"} {
@@ -40,10 +41,11 @@ func TestBothSidesKnowTheSameDockerAndExecOps(t *testing.T) {
 			}
 		})
 	}
-	if got := testkit.StringConsts(t, "../protocol", "DockerOp"); len(got) != len(consts) {
-		t.Errorf("protocol's docker op constants are %v, and this test knows %d", got, len(consts))
+	got := append(testkit.StringConsts(t, "../protocol", "DockerOp"), testkit.StringConsts(t, "../protocol", "ImageBuildOp")...)
+	if len(got) != len(consts) {
+		t.Errorf("protocol's op constants are %v, and this test knows %d", got, len(consts))
 	}
-	for _, typ := range []string{protocol.TypeDocker, protocol.TypeExec} {
+	for _, typ := range []string{protocol.TypeDocker, protocol.TypeExec, protocol.TypeImageBuild} {
 		want := testkit.GoldenValues(t, func(f map[string]any) []any {
 			if f["type"] != typ {
 				return nil
@@ -68,6 +70,8 @@ func opOf(n ast.Node) (typ, where string, arg ast.Expr) {
 			return protocol.TypeDocker, fn, n.Args[2]
 		case strings.HasSuffix(fn, ".execs.Call"):
 			return protocol.TypeExec, fn, n.Args[2]
+		case strings.HasSuffix(fn, ".callImageBuild"):
+			return protocol.TypeImageBuild, fn, n.Args[2]
 		}
 	case *ast.CompositeLit:
 		if types.ExprString(n.Type) != "protocol.DockerRequest" {

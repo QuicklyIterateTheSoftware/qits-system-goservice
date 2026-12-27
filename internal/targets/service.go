@@ -82,6 +82,7 @@ type Service struct {
 	health       *runner.HealthManager
 	docker       *runner.DockerManager
 	execs        *runner.ExecManager
+	imageBuilds  *runner.ImageBuildManager
 	signIns      *runner.SignInManager
 	addresses    *runner.Addresses
 	pins         *runner.Pins
@@ -147,6 +148,7 @@ func NewService(
 	health *runner.HealthManager,
 	docker *runner.DockerManager,
 	execs *runner.ExecManager,
+	imageBuilds *runner.ImageBuildManager,
 	signIns *runner.SignInManager,
 	addresses *runner.Addresses,
 	pins *runner.Pins,
@@ -168,6 +170,7 @@ func NewService(
 		health:          health,
 		docker:          docker,
 		execs:           execs,
+		imageBuilds:     imageBuilds,
 		signIns:         signIns,
 		addresses:       addresses,
 		pins:            pins,

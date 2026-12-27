@@ -26,6 +26,12 @@ type AddTargetMaintenanceScheduleRequest struct {
 	Reason *string `json:"reason"`
 }
 
+// BeginLeaseImageBuildRequest is the document's schema.
+type BeginLeaseImageBuildRequest struct {
+	// The image the build makes. Not blank
+	Image string `json:"image"`
+}
+
 // ConfigDetail is the document's schema.
 type ConfigDetail struct {
 	ID        *string           `json:"id"`
@@ -654,6 +660,16 @@ type LeaseExecLogPage struct {
 	// More of the log is there now. False: the page reaches its end so far; a running command may
 	// write more
 	Truncated bool `json:"truncated"`
+}
+
+// LeaseImageBuild: Where an image build in a RELEASE lease finds its node's shared builder
+// (qits-5338)
+type LeaseImageBuild struct {
+	// The shared builder's address, tcp://…. Null: it cannot be had, so build with the
+	// request's own builder
+	Address *string `json:"address"`
+	// Why there is no address
+	Detail *string `json:"detail"`
 }
 
 // LeaseLogPage is the document's schema.
@@ -2825,6 +2841,150 @@ func LeaseExecLogPage401(body ErrorBody) LeaseExecLogPageAnswer {
 // lease's
 func LeaseExecLogPage403(body ErrorBody) LeaseExecLogPageAnswer {
 	return LeaseExecLogPageAnswer{apicall.JSON(403, body)}
+}
+
+// OpBeginLeaseImageBuild is the operation beginLeaseImageBuild.
+var OpBeginLeaseImageBuild = apicall.Operation{ID: "beginLeaseImageBuild", Pattern: "PUT /system/api/leases/{id}/image-builds/{buildId}"}
+
+// BeginLeaseImageBuildCall is a call of beginLeaseImageBuild.
+type BeginLeaseImageBuildCall struct{ isBeginLeaseImageBuildCall apicall.Call }
+
+// BuildID is the path parameter buildId. The caller's own id of the build, 1 to 128 of
+// [A-Za-z0-9._-], not . or ..
+func (c BeginLeaseImageBuildCall) BuildID() string {
+	return c.isBeginLeaseImageBuildCall.Text("path", "buildId")
+}
+
+// ID is the path parameter id.
+func (c BeginLeaseImageBuildCall) ID() string { return c.isBeginLeaseImageBuildCall.Text("path", "id") }
+
+// Body is the call's body, of at most limit bytes.
+func (c BeginLeaseImageBuildCall) Body(limit int64) (BeginLeaseImageBuildRequest, error) {
+	return apicall.Body[BeginLeaseImageBuildRequest](c.isBeginLeaseImageBuildCall, limit)
+}
+
+// ContentType is the header of that name.
+func (c BeginLeaseImageBuildCall) ContentType() string {
+	return c.isBeginLeaseImageBuildCall.ContentType()
+}
+
+// BeginLeaseImageBuildAnswer is an answer of beginLeaseImageBuild. Only the functions below make one.
+type BeginLeaseImageBuildAnswer struct{ isBeginLeaseImageBuildAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a BeginLeaseImageBuildAnswer) With(name, value string) BeginLeaseImageBuildAnswer {
+	return BeginLeaseImageBuildAnswer{a.isBeginLeaseImageBuildAnswer.With(name, value)}
+}
+
+// BeginLeaseImageBuild200 answers 200. The shared builder's address, or none and why
+func BeginLeaseImageBuild200(body LeaseImageBuild) BeginLeaseImageBuildAnswer {
+	return BeginLeaseImageBuildAnswer{apicall.JSON(200, body)}
+}
+
+// BeginLeaseImageBuild400 answers 400. A malformed buildId or a blank image
+func BeginLeaseImageBuild400(body ErrorBody) BeginLeaseImageBuildAnswer {
+	return BeginLeaseImageBuildAnswer{apicall.JSON(400, body)}
+}
+
+// BeginLeaseImageBuild403 answers 403. NOT_YOUR_LEASE: a qits:system caller's build in
+// another's lease
+func BeginLeaseImageBuild403(body ErrorBody) BeginLeaseImageBuildAnswer {
+	return BeginLeaseImageBuildAnswer{apicall.JSON(403, body)}
+}
+
+// BeginLeaseImageBuild404 answers 404. NO_SUCH_LEASE: no such lease
+func BeginLeaseImageBuild404(body ErrorBody) BeginLeaseImageBuildAnswer {
+	return BeginLeaseImageBuildAnswer{apicall.JSON(404, body)}
+}
+
+// BeginLeaseImageBuild409 answers 409. NOT_A_RELEASE_LEASE; LEASE_NOT_RUNNING;
+// IMAGE_BUILD_REFUSED: the runner cannot take the build now, wait and ask again;
+// SHARED_BUILDER_UNSUPPORTED: the lease's runner does not report sharedBuilder;
+// TARGET_UNAVAILABLE: the runner is not connected
+func BeginLeaseImageBuild409(body ErrorBody) BeginLeaseImageBuildAnswer {
+	return BeginLeaseImageBuildAnswer{apicall.JSON(409, body)}
+}
+
+// BeginLeaseImageBuild502 answers 502. DOCKER_FAILED: the runner could not begin it
+func BeginLeaseImageBuild502(body ErrorBody) BeginLeaseImageBuildAnswer {
+	return BeginLeaseImageBuildAnswer{apicall.JSON(502, body)}
+}
+
+// BeginLeaseImageBuild504 answers 504. RUNNER_TIMEOUT: the runner did not answer; the build
+// may have begun, ask again with the same buildId
+func BeginLeaseImageBuild504(body ErrorBody) BeginLeaseImageBuildAnswer {
+	return BeginLeaseImageBuildAnswer{apicall.JSON(504, body)}
+}
+
+// BeginLeaseImageBuild401 answers 401. Not Authorized
+func BeginLeaseImageBuild401(body ErrorBody) BeginLeaseImageBuildAnswer {
+	return BeginLeaseImageBuildAnswer{apicall.JSON(401, body)}
+}
+
+// OpEndLeaseImageBuild is the operation endLeaseImageBuild.
+var OpEndLeaseImageBuild = apicall.Operation{ID: "endLeaseImageBuild", Pattern: "DELETE /system/api/leases/{id}/image-builds/{buildId}"}
+
+// EndLeaseImageBuildCall is a call of endLeaseImageBuild.
+type EndLeaseImageBuildCall struct{ isEndLeaseImageBuildCall apicall.Call }
+
+// BuildID is the path parameter buildId. The caller's own id of the build, 1 to 128 of
+// [A-Za-z0-9._-], not . or ..
+func (c EndLeaseImageBuildCall) BuildID() string {
+	return c.isEndLeaseImageBuildCall.Text("path", "buildId")
+}
+
+// ID is the path parameter id.
+func (c EndLeaseImageBuildCall) ID() string { return c.isEndLeaseImageBuildCall.Text("path", "id") }
+
+// EndLeaseImageBuildAnswer is an answer of endLeaseImageBuild. Only the functions below make one.
+type EndLeaseImageBuildAnswer struct{ isEndLeaseImageBuildAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a EndLeaseImageBuildAnswer) With(name, value string) EndLeaseImageBuildAnswer {
+	return EndLeaseImageBuildAnswer{a.isEndLeaseImageBuildAnswer.With(name, value)}
+}
+
+// EndLeaseImageBuild204 answers 204. The build is over
+func EndLeaseImageBuild204() EndLeaseImageBuildAnswer {
+	return EndLeaseImageBuildAnswer{apicall.Empty(204)}
+}
+
+// EndLeaseImageBuild400 answers 400. A malformed buildId
+func EndLeaseImageBuild400(body ErrorBody) EndLeaseImageBuildAnswer {
+	return EndLeaseImageBuildAnswer{apicall.JSON(400, body)}
+}
+
+// EndLeaseImageBuild403 answers 403. NOT_YOUR_LEASE: a qits:system caller's build in
+// another's lease
+func EndLeaseImageBuild403(body ErrorBody) EndLeaseImageBuildAnswer {
+	return EndLeaseImageBuildAnswer{apicall.JSON(403, body)}
+}
+
+// EndLeaseImageBuild404 answers 404. NO_SUCH_LEASE: no such lease
+func EndLeaseImageBuild404(body ErrorBody) EndLeaseImageBuildAnswer {
+	return EndLeaseImageBuildAnswer{apicall.JSON(404, body)}
+}
+
+// EndLeaseImageBuild409 answers 409. NOT_A_RELEASE_LEASE; SHARED_BUILDER_UNSUPPORTED: the
+// lease's runner does not report sharedBuilder; TARGET_UNAVAILABLE: the runner is not
+// connected, ask again
+func EndLeaseImageBuild409(body ErrorBody) EndLeaseImageBuildAnswer {
+	return EndLeaseImageBuildAnswer{apicall.JSON(409, body)}
+}
+
+// EndLeaseImageBuild502 answers 502. DOCKER_FAILED: the runner could not end it, ask again
+func EndLeaseImageBuild502(body ErrorBody) EndLeaseImageBuildAnswer {
+	return EndLeaseImageBuildAnswer{apicall.JSON(502, body)}
+}
+
+// EndLeaseImageBuild504 answers 504. RUNNER_TIMEOUT: the runner did not answer, ask again
+func EndLeaseImageBuild504(body ErrorBody) EndLeaseImageBuildAnswer {
+	return EndLeaseImageBuildAnswer{apicall.JSON(504, body)}
+}
+
+// EndLeaseImageBuild401 answers 401. Not Authorized
+func EndLeaseImageBuild401(body ErrorBody) EndLeaseImageBuildAnswer {
+	return EndLeaseImageBuildAnswer{apicall.JSON(401, body)}
 }
 
 // OpLeaseLogPage is the operation leaseLogPage.
@@ -6554,6 +6714,30 @@ func RegisterLeaseExecController(mux apicall.Mux, h LeaseExecControllerEndpoints
 	mux.Handle(OpLeaseExecLogPage.Pattern, gate(OpLeaseExecLogPage, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.LeaseExecLogPage(ctx, LeaseExecLogPageCall{c})
 		return a.isLeaseExecLogPageAnswer, err
+	}, options...)))
+}
+
+// LeaseImageBuildControllerEndpoints are the operations of the tag Lease Image Build Controller.
+type LeaseImageBuildControllerEndpoints interface {
+	// BeginLeaseImageBuild answers PUT /system/api/leases/{id}/image-builds/{buildId}.
+	// Begin an image build in a RUNNING RELEASE lease: ask for its node's shared builder. A
+	// repeat for a build that has not ended answers the same
+	BeginLeaseImageBuild(ctx context.Context, call BeginLeaseImageBuildCall) (BeginLeaseImageBuildAnswer, error)
+	// EndLeaseImageBuild answers DELETE /system/api/leases/{id}/image-builds/{buildId}.
+	// End an image build. Idempotent, for a build nobody began and a lease that ENDED too
+	EndLeaseImageBuild(ctx context.Context, call EndLeaseImageBuildCall) (EndLeaseImageBuildAnswer, error)
+}
+
+// RegisterLeaseImageBuildController registers them on mux, each behind gate. fail is the body of a 500.
+// options, one at most, say how calls are read and answers written.
+func RegisterLeaseImageBuildController(mux apicall.Mux, h LeaseImageBuildControllerEndpoints, gate apicall.Gate, fail apicall.Failure, options ...apicall.Options) {
+	mux.Handle(OpBeginLeaseImageBuild.Pattern, gate(OpBeginLeaseImageBuild, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.BeginLeaseImageBuild(ctx, BeginLeaseImageBuildCall{c})
+		return a.isBeginLeaseImageBuildAnswer, err
+	}, options...)))
+	mux.Handle(OpEndLeaseImageBuild.Pattern, gate(OpEndLeaseImageBuild, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.EndLeaseImageBuild(ctx, EndLeaseImageBuildCall{c})
+		return a.isEndLeaseImageBuildAnswer, err
 	}, options...)))
 }
 

@@ -51,6 +51,8 @@ const (
 	ExecLogWithheld             = "EXEC_LOG_WITHHELD"
 	ExecLogGone                 = "EXEC_LOG_GONE"
 	ExecRefused                 = "EXEC_REFUSED"
+	ImageBuildRefused           = "IMAGE_BUILD_REFUSED"
+	SharedBuilderUnsupported    = "SHARED_BUILDER_UNSUPPORTED"
 	NoSuchExec                  = "NO_SUCH_EXEC"
 	NoSuchLease                 = "NO_SUCH_LEASE"
 	NoSuchWorkVolume            = "NO_SUCH_WORK_VOLUME"

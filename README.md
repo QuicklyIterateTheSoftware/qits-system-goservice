@@ -114,6 +114,25 @@ capable targets: while no connected target is, the lease stays `QUEUED` with the
 connects. A release work volume held with `?requires=kvm` goes only to a capable target. A
 target's view shows what its runner reported under `capabilities`.
 
+## An image build on the node's shared builder (qits-5338)
+
+A step that builds an image inside a RELEASE lease asks for the node's shared BuildKit first. The runner
+keeps the builds; nothing is stored here. Roles and ownership are those of the lease's commands
+(`/execs`): a service only its own leases, an operator any.
+
+- **Begin**: `PUT /system/api/leases/{id}/image-builds/{buildId}` `{"image": "<name>"}` answers
+  `{"address": "tcp://…", "detail": null}`. A null `address` says the shared builder cannot be had, and
+  `detail` why: build with the request's own builder. `buildId` is the caller's, 1 to 128 of
+  `[A-Za-z0-9._-]`. A repeat before the end answers the same, so ask again after a 504.
+- **End**: `DELETE` on the same path answers 204, also for a build nobody began and a lease that ENDED.
+  Repeat it until it answers 204.
+- **Refusals**, all 409: `NOT_A_RELEASE_LEASE`; `LEASE_NOT_RUNNING` (begin only);
+  `IMAGE_BUILD_REFUSED` (begin only: the runner cannot take the build now, wait and ask again);
+  `SHARED_BUILDER_UNSUPPORTED` (the target's runner did not report the capability `sharedBuilder`, so it
+  is not asked); `TARGET_UNAVAILABLE` (its runner is not connected). 502 `DOCKER_FAILED`: the runner failed.
+- **504 `RUNNER_TIMEOUT`** after `QITS_SYSTEM_TARGETS_EXEC_START_TIMEOUT` (default `15s`), which also
+  bounds the start of a command: a begin may have to start the builder.
+
 ## A project's own session files (qits-4739)
 
 A `WORKSPACE` lease names its project's id in `spec.project`. The runner gives the

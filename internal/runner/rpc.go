@@ -11,94 +11,99 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
+// inflight is the calls to runners that wait for their answer, by request id.
+type inflight[T any] struct {
+	registry *Registry
+
+	mu      sync.Mutex
+	pending map[string]chan T
+}
+
+func newInflight[T any](registry *Registry) inflight[T] {
+	return inflight[T]{registry: registry, pending: map[string]chan T{}}
+}
+
+// call sends the frame made for a new request id to the target's serving runner, a draining one
+// too, and waits for its answer: late is the error once wait is over.
+func (c *inflight[T]) call(ctx context.Context, targetID string, frame func(requestID string) map[string]any, wait time.Duration, late func() error) (none T, _ error) {
+	reqID := ids.New().String()
+	ch := make(chan T, 1)
+	c.mu.Lock()
+	c.pending[reqID] = ch
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.pending, reqID)
+		c.mu.Unlock()
+	}()
+
+	if !c.registry.SendToServing(targetID, frame(reqID), true) {
+		return none, syserr.Conflict(syserr.TargetOffline, "Target "+targetID+" is not connected")
+	}
+
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case res := <-ch:
+		return res, nil
+	case <-timer.C:
+		return none, late()
+	case <-ctx.Done():
+		return none, ctx.Err()
+	}
+}
+
+// complete hands res to the call that waits for it, and reports whether one does. It never blocks.
+func (c *inflight[T]) complete(requestID string, res T) bool {
+	c.mu.Lock()
+	ch, ok := c.pending[requestID]
+	delete(c.pending, requestID)
+	c.mu.Unlock()
+	if ok {
+		select {
+		case ch <- res:
+		default:
+		}
+	}
+	return ok
+}
+
 // --- HealthManager (in-flight health check RPCs) ---
 
 type HealthManager struct {
-	registry *Registry
-	timeout  time.Duration
-
-	mu      sync.Mutex
-	pending map[string]chan protocol.HealthReport
+	inflight[protocol.HealthReport]
+	timeout time.Duration
 }
 
 func NewHealthManager(registry *Registry, timeout time.Duration) *HealthManager {
 	if timeout <= 0 {
 		timeout = 45 * time.Second
 	}
-	return &HealthManager{
-		registry: registry,
-		timeout:  timeout,
-		pending:  map[string]chan protocol.HealthReport{},
-	}
+	return &HealthManager{inflight: newInflight[protocol.HealthReport](registry), timeout: timeout}
 }
 
 func (m *HealthManager) Check(ctx context.Context, targetID string) (protocol.HealthReport, error) {
-	reqID := ids.New().String()
-	ch := make(chan protocol.HealthReport, 1)
-	m.mu.Lock()
-	m.pending[reqID] = ch
-	m.mu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		delete(m.pending, reqID)
-		m.mu.Unlock()
-	}()
-
-	if !m.registry.SendToServing(targetID, protocol.BuildHealthCheck(reqID), true) {
-		return protocol.HealthReport{}, syserr.Conflict(syserr.TargetOffline, "Target "+targetID+" is not connected")
-	}
-
-	timer := time.NewTimer(m.timeout)
-	defer timer.Stop()
-	select {
-	case rep := <-ch:
-		return rep, nil
-	case <-timer.C:
-		return protocol.HealthReport{}, syserr.GatewayTimeout(syserr.RunnerTimeout, "health check timed out after "+m.timeout.String())
-	case <-ctx.Done():
-		return protocol.HealthReport{}, ctx.Err()
-	}
+	return m.call(ctx, targetID, protocol.BuildHealthCheck, m.timeout, func() error {
+		return syserr.GatewayTimeout(syserr.RunnerTimeout, "health check timed out after "+m.timeout.String())
+	})
 }
 
 func (m *HealthManager) Complete(rep protocol.HealthReport) bool {
-	if rep.RequestID == "" {
-		return false
-	}
-	m.mu.Lock()
-	ch, ok := m.pending[rep.RequestID]
-	if ok {
-		delete(m.pending, rep.RequestID)
-	}
-	m.mu.Unlock()
-	if ok {
-		select {
-		case ch <- rep:
-		default:
-		}
-		return true
-	}
-	return false
+	return m.complete(rep.RequestID, rep)
 }
 
 // --- DockerManager (in-flight docker RPCs to remote runners) ---
 
 type DockerManager struct {
-	registry *Registry
-	timeout  time.Duration
-
-	mu      sync.Mutex
-	pending map[string]chan protocol.DockerResult
+	inflight[protocol.DockerResult]
+	timeout time.Duration
 }
 
 func NewDockerManager(registry *Registry, timeout time.Duration) *DockerManager {
 	if timeout <= 0 {
 		timeout = 15 * time.Second
 	}
-	return &DockerManager{
-		registry: registry,
-		timeout:  timeout,
-		pending:  map[string]chan protocol.DockerResult{},
-	}
+	return &DockerManager{inflight: newInflight[protocol.DockerResult](registry), timeout: timeout}
 }
 
 func (m *DockerManager) Call(ctx context.Context, targetID, op string, name *string, tail *int, since *string, argv []string, timeoutSeconds *int) (protocol.DockerResult, error) {
@@ -130,33 +135,10 @@ func OpWait(op string) time.Duration {
 // manager's timeout, or longer for an op with a deadline of its own (OpWait) or an EXEC's
 // timeoutSeconds.
 func (m *DockerManager) Do(ctx context.Context, targetID string, req protocol.DockerRequest) (protocol.DockerResult, error) {
-	reqID := ids.New().String()
-	ch := make(chan protocol.DockerResult, 1)
-	m.mu.Lock()
-	m.pending[reqID] = ch
-	m.mu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		delete(m.pending, reqID)
-		m.mu.Unlock()
-	}()
-
-	frame := protocol.BuildDockerRequest(reqID, req)
-	if !m.registry.SendToServing(targetID, frame, true) {
-		return protocol.DockerResult{}, syserr.Conflict(syserr.TargetOffline, "Target "+targetID+" is not connected")
-	}
-
-	wait := m.waitFor(req)
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case res := <-ch:
-		return res, nil
-	case <-timer.C:
-		return protocol.DockerResult{}, syserr.GatewayTimeout(syserr.DockerTimeout, fmt.Sprintf("docker %s on target %s timed out", req.Op, targetID))
-	case <-ctx.Done():
-		return protocol.DockerResult{}, ctx.Err()
-	}
+	frame := func(requestID string) map[string]any { return protocol.BuildDockerRequest(requestID, req) }
+	return m.call(ctx, targetID, frame, m.waitFor(req), func() error {
+		return syserr.GatewayTimeout(syserr.DockerTimeout, fmt.Sprintf("docker %s on target %s timed out", req.Op, targetID))
+	})
 }
 
 func (m *DockerManager) waitFor(req protocol.DockerRequest) time.Duration {
@@ -172,20 +154,35 @@ func (m *DockerManager) waitFor(req protocol.DockerRequest) time.Duration {
 	return wait
 }
 
-func (m *DockerManager) Complete(res protocol.DockerResult) {
-	m.mu.Lock()
-	ch, ok := m.pending[res.RequestID]
-	if ok {
-		delete(m.pending, res.RequestID)
-	}
-	m.mu.Unlock()
-	if ok {
-		select {
-		case ch <- res:
-		default:
-		}
-	}
+func (m *DockerManager) Complete(res protocol.DockerResult) { m.complete(res.RequestID, res) }
+
+// --- ImageBuildManager (in-flight image build RPCs, qits-5338) ---
+
+type ImageBuildManager struct {
+	inflight[protocol.ImageBuildResult]
+	timeout time.Duration
 }
+
+// NewImageBuildManager waits timeout for each answer: a begin may have to start the node's builder.
+func NewImageBuildManager(registry *Registry, timeout time.Duration) *ImageBuildManager {
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	return &ImageBuildManager{inflight: newInflight[protocol.ImageBuildResult](registry), timeout: timeout}
+}
+
+// Call begins or ends (op) the build buildID of a lease on the target; image is nil for an END. A
+// late answer is a 504: the caller asks again, which the runner answers the same.
+func (m *ImageBuildManager) Call(ctx context.Context, targetID, op, leaseID, buildID string, image *string) (protocol.ImageBuildResult, error) {
+	frame := func(requestID string) map[string]any {
+		return protocol.BuildImageBuild(requestID, op, leaseID, buildID, image)
+	}
+	return m.call(ctx, targetID, frame, m.timeout, func() error {
+		return syserr.GatewayTimeout(syserr.RunnerTimeout, fmt.Sprintf("image build %s %s in lease %s timed out", op, buildID, leaseID))
+	})
+}
+
+func (m *ImageBuildManager) Complete(res protocol.ImageBuildResult) { m.complete(res.RequestID, res) }
 
 // --- ExecManager (in-flight lease exec RPCs) ---
 

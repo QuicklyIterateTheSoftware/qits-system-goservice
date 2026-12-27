@@ -256,6 +256,29 @@ func (s *Server) handleCancelLeaseExec(ctx context.Context, call apigen.CancelLe
 	return apigen.CancelLeaseExec200(v), nil
 }
 
+// --- Lease Image Builds ---
+
+func (s *Server) handleBeginLeaseImageBuild(ctx context.Context, call apigen.BeginLeaseImageBuildCall) (none apigen.BeginLeaseImageBuildAnswer, _ error) {
+	r := requestOf(ctx)
+	b, err := bodyOf(call.Body)
+	if err != nil {
+		return none, err
+	}
+	v, err := s.deps.Targets.BeginLeaseImageBuild(ctx, call.ID(), call.BuildID(), s.ownerApp(r), isOperator(r), b.Image)
+	if err != nil {
+		return none, err
+	}
+	return apigen.BeginLeaseImageBuild200(v), nil
+}
+
+func (s *Server) handleEndLeaseImageBuild(ctx context.Context, call apigen.EndLeaseImageBuildCall) (none apigen.EndLeaseImageBuildAnswer, _ error) {
+	r := requestOf(ctx)
+	if err := s.deps.Targets.EndLeaseImageBuild(ctx, call.ID(), call.BuildID(), s.ownerApp(r), isOperator(r)); err != nil {
+		return none, err
+	}
+	return apigen.EndLeaseImageBuild204(), nil
+}
+
 // --- Release Preparer ---
 
 func (s *Server) handleGetReleasePreparer(ctx context.Context, call apigen.GetReleasePreparerCall) (none apigen.GetReleasePreparerAnswer, _ error) {

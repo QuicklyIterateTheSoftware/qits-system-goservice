@@ -146,6 +146,49 @@ func TestExecRPC(t *testing.T) {
 	m.Complete(protocol.ExecResult{RequestID: "stray"})
 }
 
+func TestImageBuildRPC(t *testing.T) {
+	ctx := context.Background()
+	if m := NewImageBuildManager(nil, 0); m.timeout != 15*time.Second {
+		t.Fatalf("default timeout = %s", m.timeout)
+	}
+	r := NewRegistry(time.Minute, 0, 0, nil, nil)
+	m := NewImageBuildManager(r, 50*time.Millisecond)
+	image := "qits/x"
+	begin := func(ctx context.Context) (protocol.ImageBuildResult, error) {
+		return m.Call(ctx, "t1", protocol.ImageBuildOpBegin, "l1", "b1", &image)
+	}
+
+	_, err := begin(ctx)
+	wantSysErr(t, err, http.StatusConflict, syserr.TargetOffline)
+
+	s := portGreeted(r, "t1", "c", "c1", "v")
+	_, err = begin(ctx)
+	wantSysErr(t, err, http.StatusGatewayTimeout, syserr.RunnerTimeout)
+
+	address := "tcp://b:1234"
+	s.onSend = func(f map[string]any) {
+		go m.Complete(protocol.ImageBuildResult{RequestID: f["requestId"].(string), Status: "OK", Address: &address})
+	}
+	res, err := begin(ctx)
+	if err != nil || res.Status != "OK" || *res.Address != address {
+		t.Fatalf("call = %+v, %v", res, err)
+	}
+	if f := s.last(); f["type"] != protocol.TypeImageBuild || f["op"] != "BEGIN" || f["leaseId"] != "l1" || f["buildId"] != "b1" || *f["image"].(*string) != image {
+		t.Fatalf("frame = %v", f)
+	}
+
+	s.onSend = nil
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := begin(cctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled call err = %v", err)
+	}
+	if len(m.pending) != 0 {
+		t.Fatalf("%d calls still pending", len(m.pending))
+	}
+	m.Complete(protocol.ImageBuildResult{RequestID: "stray"})
+}
+
 // A result arriving after its caller gave up is dropped, and a duplicate never blocks the socket.
 func TestRPCCompleteIsNonBlockingForDuplicates(t *testing.T) {
 	d := NewDockerManager(nil, time.Second)

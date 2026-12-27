@@ -44,6 +44,9 @@ const (
 	TypeDockerResult   = "docker-result"
 	TypeExecResult     = "exec-result"
 	TypeExecExited     = "exec-exited"
+	// An image build inside a RELEASE lease on its node's shared builder (qits-5338).
+	TypeImageBuild       = "image-build"
+	TypeImageBuildResult = "image-build-result"
 	// TypeUpgradeReady: "I pulled this version and drain now; stop giving me work" (qits-4786).
 	TypeUpgradeReady = "upgradeReady"
 
@@ -140,6 +143,10 @@ func ProjectSessions(caps map[string]any) bool {
 	v, _ := caps[CapabilityProjectSessions].(bool)
 	return v
 }
+
+// CapabilitySharedBuilder is the Hello capability sharedBuilder (qits-5338): the runner answers
+// image-build frames. One without it writes none and would never answer.
+const CapabilitySharedBuilder = "sharedBuilder"
 
 // UpgradeReady is the runner's {"type":"upgradeReady","version":"<v>"} (qits-4786): it pulled v
 // and drains now. Version is always written and null when nil.
@@ -475,6 +482,33 @@ func DecodeExecExited(m map[string]any) (ExecExited, error) {
 	}, nil
 }
 
+// ImageBuildResult answers an image-build frame (qits-5338). A BEGIN answered OK without an Address
+// has no shared builder, and Detail says why; REFUSED says wait and ask again.
+type ImageBuildResult struct {
+	RequestID string
+	Status    string
+	Address   *string
+	Detail    *string
+}
+
+func DecodeImageBuildResult(m map[string]any) (ImageBuildResult, error) {
+	reqID := str(m, "requestId")
+	status := str(m, "status")
+	if reqID == "" || status == "" {
+		return ImageBuildResult{}, fmt.Errorf("image-build-result missing requestId or status")
+	}
+	res := ImageBuildResult{
+		RequestID: reqID,
+		Status:    strings.ToUpper(status),
+		Address:   strPtr(m, "address"),
+		Detail:    strPtr(m, "detail"),
+	}
+	if res.Address != nil && strings.TrimSpace(*res.Address) == "" {
+		res.Address = nil
+	}
+	return res, nil
+}
+
 // --- Outbound frame builders (qits-system -> runner) ---
 
 func BuildAck(slots int, adopted []string, extensions map[string]any) map[string]any {
@@ -648,6 +682,25 @@ func BuildExec(requestID, op, leaseID string, execID *string, argv []string, env
 		m["secretFiles"] = true
 	}
 	return m
+}
+
+// The ops of an image-build frame.
+const (
+	ImageBuildOpBegin = "BEGIN"
+	ImageBuildOpEnd   = "END"
+)
+
+// BuildImageBuild begins or ends an image build in a lease on its node's shared builder. image is
+// nil for an END.
+func BuildImageBuild(requestID, op, leaseID, buildID string, image *string) map[string]any {
+	return map[string]any{
+		"type":      TypeImageBuild,
+		"requestId": requestID,
+		"op":        op,
+		"leaseId":   leaseID,
+		"buildId":   buildID,
+		"image":     image,
+	}
 }
 
 // BuildEstate encodes the whole desired state of a target. hostCleanup is its host cleanup scope

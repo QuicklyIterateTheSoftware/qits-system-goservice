@@ -192,6 +192,18 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 			p.runner.OnExec(execAnswer)
 			return m
 		},
+		"a running release lease on a target with a shared builder": func() map[string]string {
+			return p.aReleaseLeaseBuildingImages(true, "OK", "tcp://qits-system-runner-buildkit:1234", "")
+		},
+		"a running release lease on a target whose shared builder cannot be had": func() map[string]string {
+			return p.aReleaseLeaseBuildingImages(true, "OK", "", "the shared builder did not start")
+		},
+		"a running release lease on a target that takes no image build now": func() map[string]string {
+			return p.aReleaseLeaseBuildingImages(true, "REFUSED", "", "the node's disk is short")
+		},
+		"a running release lease on a target without a shared builder": func() map[string]string {
+			return p.aReleaseLeaseBuildingImages(false, "", "", "")
+		},
 		"a running release lease with a read-only git store":   p.aRunningReleaseLeaseReadOnlyGit,
 		"a target offering release memory":                     func() map[string]string { return p.aTargetOfferingReleaseMemory(false) },
 		"a held release work volume":                           func() map[string]string { return p.aTargetOfferingReleaseMemory(true) },
@@ -610,6 +622,28 @@ func (p *providerStates) aRunningReleaseLeaseReadOnlyGit() map[string]string {
 		tenantReleases.image, gmReleaseLeaseMB)
 	p.execSQL(`update lease set spec=$2::jsonb where id=$1`, gmLeaseID, spec)
 	p.runner.OnExec(execAnswer)
+	return m
+}
+
+// aReleaseLeaseBuildingImages (qits-5338) is a running release lease whose runner reports the
+// capability sharedBuilder or not, and answers a begin with status, address and detail.
+func (p *providerStates) aReleaseLeaseBuildingImages(capable bool, status, address, detail string) map[string]string {
+	m := p.tenantLease(tenantReleases, "RUNNING")
+	if capable {
+		// After the Hello, which sets these.
+		p.execSQL(`update target set capabilities = capabilities || '{"sharedBuilder":true}'::jsonb where id=$1`, gmTargetID)
+	}
+	p.runner.OnImageBuild(func(req map[string]any) map[string]any {
+		res := map[string]any{"type": protocol.TypeImageBuildResult, "requestId": req["requestId"], "status": "OK", "address": nil, "detail": nil}
+		if req["op"] == protocol.ImageBuildOpBegin {
+			res["status"], res["address"] = status, address
+			if detail != "" {
+				res["detail"] = detail
+			}
+		}
+		return res
+	})
+	m["buildId"] = "image-qits-ci-service"
 	return m
 }
 

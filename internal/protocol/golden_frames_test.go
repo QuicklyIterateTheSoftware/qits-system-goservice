@@ -36,6 +36,9 @@ var received = map[string]func(m map[string]any) (any, error){
 	},
 	protocol.TypeDockerResult: func(m map[string]any) (any, error) { return protocol.DecodeDockerResult(m) },
 	protocol.TypeExecResult:   func(m map[string]any) (any, error) { return protocol.DecodeExecResult(m) },
+	protocol.TypeImageBuildResult: func(m map[string]any) (any, error) {
+		return protocol.DecodeImageBuildResult(m)
+	},
 	protocol.TypeExecExited: func(m map[string]any) (any, error) {
 		e, err := protocol.DecodeExecExited(m)
 		// The report's fields are flat on the wire.
@@ -277,6 +280,9 @@ var sent = map[string]sentFrame{
 	"exec-states":   {frame: protocol.BuildExec(goldenRequest, "STATES", goldenLease, nil, nil, nil, nil, nil, nil, nil, []string{"e1", "e2"}, false)},
 	"exec-log-page": {frame: protocol.BuildExec(goldenRequest, "LOG_PAGE", goldenLease, ptr("e1"), nil, nil, nil, ptr(int64(4096)), nil, nil, nil, false)},
 	"exec-cancel":   {frame: protocol.BuildExec(goldenRequest, "CANCEL", goldenLease, ptr("e1"), nil, nil, nil, nil, nil, nil, nil, false)},
+
+	"image-build-begin": {frame: protocol.BuildImageBuild(goldenRequest, protocol.ImageBuildOpBegin, goldenLease, "image-qits-ci-service", ptr("qits/qits-ci-service"))},
+	"image-build-end":   {frame: protocol.BuildImageBuild(goldenRequest, protocol.ImageBuildOpEnd, goldenLease, "image-qits-ci-service", nil)},
 }
 
 // notSent is the golden frames of a type this service sends, in a form it does not.

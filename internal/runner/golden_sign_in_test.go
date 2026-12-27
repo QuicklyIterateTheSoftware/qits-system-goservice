@@ -22,7 +22,7 @@ func TestTheGoldenExpiredSignInProgressSettlesTheSignIn(t *testing.T) {
 	reg := NewRegistry(time.Minute, 0, 0, nil, nil)
 	m := NewSignInManager(reg, time.Minute)
 	portGreeted(reg, "t1", "c", "c1", "v")
-	h := NewSocketHandler(reg, NewHealthManager(reg, 0), NewDockerManager(reg, 0), NewExecManager(reg, 0), m,
+	h := NewSocketHandler(reg, NewHealthManager(reg, 0), NewDockerManager(reg, 0), NewExecManager(reg, 0), NewImageBuildManager(reg, 0), m,
 		&portCallbacks{registry: reg}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 
 	v, err := m.Start("t1", "claude", false)

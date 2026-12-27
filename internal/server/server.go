@@ -113,6 +113,7 @@ func (s *Server) registerRoutesOn(m Mux) {
 
 	apigen.RegisterLeaseController(m, s, s.gate, failed, wire)
 	apigen.RegisterLeaseExecController(m, s, s.gate, failed, wire)
+	apigen.RegisterLeaseImageBuildController(m, s, s.gate, failed, wire)
 	apigen.RegisterLeaseLogPageController(m, s, s.gate, failed, wire)
 	apigen.RegisterLeaseLogsController(m, s, s.gate, failed, wire)
 	apigen.RegisterNodeController(m, s, s.gate, failed, wire)
@@ -153,6 +154,8 @@ var rules = map[apicall.Operation]rule{
 	apigen.OpGetLeaseExec:                    {rolesReadAll, false},
 	apigen.OpCancelLeaseExec:                 {rolesLeaseOwnerOrOp, false},
 	apigen.OpLeaseExecLogPage:                {rolesLeaseOwnerOrOp, false},
+	apigen.OpBeginLeaseImageBuild:            {rolesLeaseOwnerOrOp, false},
+	apigen.OpEndLeaseImageBuild:              {rolesLeaseOwnerOrOp, false},
 	apigen.OpLeaseLogPage:                    {rolesLeaseOwnerOrOp, false},
 	apigen.OpLeaseLogs:                       {rolesOperator, false},
 	apigen.OpResizeLeaseMemory:               {rolesLeaseOwnerOrOp, false},

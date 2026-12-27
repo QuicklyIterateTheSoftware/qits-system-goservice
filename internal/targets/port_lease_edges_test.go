@@ -173,7 +173,7 @@ func TestLeaseAServiceWithoutALoggerAndTheDroppedStore(t *testing.T) {
 	pool := testkit.OpenDB(t)
 	cfg := config.FromEnv()
 	reg := runner.NewRegistry(time.Minute, time.Minute, time.Minute, nil, slog.Default())
-	svc := targets.NewService(pool.Pool, cfg, reg, nil, nil, nil, nil, runner.NewAddresses(cfg), runner.NewPins(cfg),
+	svc := targets.NewService(pool.Pool, cfg, reg, nil, nil, nil, nil, nil, runner.NewAddresses(cfg), runner.NewPins(cfg),
 		nil, nil, nil, targets.NewEvents(nil, nil, nil), nil, nil)
 	t.Cleanup(svc.Close)
 	svc.ResetInMemory()

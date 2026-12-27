@@ -1,0 +1,4 @@
+{
+  "code": "SHARED_BUILDER_UNSUPPORTED",
+  "message": "The runner of target lab does not report sharedBuilder"
+}

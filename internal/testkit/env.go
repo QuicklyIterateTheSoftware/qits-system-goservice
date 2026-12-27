@@ -472,6 +472,7 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	healthMgr := runner.NewHealthManager(reg, cfg.Targets.HealthTimeout)
 	dockerMgr := runner.NewDockerManager(reg, cfg.Targets.DockerTimeout)
 	execMgr := runner.NewExecManager(reg, cfg.Targets.ExecTimeout)
+	imageBuildMgr := runner.NewImageBuildManager(reg, cfg.Targets.ExecStartTimeout)
 	signInMgr := runner.NewSignInManager(reg, cfg.Targets.SignInTimeout)
 	addresses := runner.NewAddresses(cfg)
 	pins := runner.NewPins(cfg)
@@ -485,7 +486,7 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	loginIssues := targets.NewLoginIssues(q, cfg.Targets, nil, nil, log)
 
 	targetSvc := targets.NewService(
-		pool.Pool, cfg, reg, healthMgr, dockerMgr, execMgr, signInMgr,
+		pool.Pool, cfg, reg, healthMgr, dockerMgr, execMgr, imageBuildMgr, signInMgr,
 		addresses, pins, installScript, comm, projectsClient, eventsPub, loginIssues, log,
 	)
 	targetSvc.SetOnboarding(peers.NewOnboardingClient(cfg.Targets.OnboardingURL,
@@ -493,7 +494,7 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 		&http.Client{Timeout: 5 * time.Second}, log))
 	arts := NewArtifacts()
 	targetSvc.SetImageTags(arts)
-	runnerSock := runner.NewSocketHandler(reg, healthMgr, dockerMgr, execMgr, signInMgr, targetSvc, log)
+	runnerSock := runner.NewSocketHandler(reg, healthMgr, dockerMgr, execMgr, imageBuildMgr, signInMgr, targetSvc, log)
 
 	baseHandler := server.New(server.Deps{
 		Config:         cfg,
@@ -587,6 +588,7 @@ type FakeRunner struct {
 	mu       sync.Mutex
 	onDocker func(map[string]any) map[string]any
 	onExec   func(map[string]any) map[string]any
+	onBuild  func(map[string]any) map[string]any
 	done     chan struct{}
 }
 
@@ -631,6 +633,7 @@ func (f *FakeRunner) readLoop() {
 		f.mu.Lock()
 		onDocker := f.onDocker
 		onExec := f.onExec
+		onBuild := f.onBuild
 		f.mu.Unlock()
 		switch env.Type {
 		case protocol.TypeDocker:
@@ -643,6 +646,11 @@ func (f *FakeRunner) readLoop() {
 			if onExec != nil {
 				res := onExec(env.Raw)
 				_ = f.Send(res)
+				continue
+			}
+		case protocol.TypeImageBuild:
+			if onBuild != nil {
+				_ = f.Send(onBuild(env.Raw))
 				continue
 			}
 		}
@@ -664,6 +672,13 @@ func (f *FakeRunner) OnDocker(fn func(map[string]any) map[string]any) {
 func (f *FakeRunner) OnExec(fn func(map[string]any) map[string]any) {
 	f.mu.Lock()
 	f.onExec = fn
+	f.mu.Unlock()
+}
+
+// OnImageBuild installs an auto-responder for incoming image-build frames.
+func (f *FakeRunner) OnImageBuild(fn func(map[string]any) map[string]any) {
+	f.mu.Lock()
+	f.onBuild = fn
 	f.mu.Unlock()
 }
 

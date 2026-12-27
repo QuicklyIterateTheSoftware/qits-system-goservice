@@ -33,6 +33,13 @@ components:
         reason:
           type: [string, "null"]
           description: "Why, at most 1024 characters"
+    BeginLeaseImageBuildRequest:
+      type: object
+      required: [image]
+      properties:
+        image:
+          type: string
+          description: The image the build makes. Not blank
     ConfigDetail:
       type: object
       required: [id, name, createdAt, updatedAt, labels, data, binary]
@@ -844,6 +851,19 @@ components:
           type: boolean
           description: "More of the log is there now. False: the page reaches its\
             \ end so far; a running command may write more"
+    LeaseImageBuild:
+      type: object
+      description: "Where an image build in a RELEASE lease finds its node's shared\
+        \ builder (qits-5338)"
+      required: [address, detail]
+      properties:
+        address:
+          type: [string, "null"]
+          description: "The shared builder's address, tcp://…. Null: it cannot be\
+            \ had, so build with the request's own builder"
+        detail:
+          type: [string, "null"]
+          description: Why there is no address
     LeaseLogPage:
       type: object
       required: [leaseId, text, truncated, next, cursor]
@@ -3451,6 +3471,163 @@ paths:
                 $ref: "#/components/schemas/ErrorBody"
       tags:
       - Lease Exec Controller
+      security:
+      - SecurityScheme:
+        - qits:system
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+  /system/api/leases/{id}/image-builds/{buildId}:
+    put:
+      summary: "Begin an image build in a RUNNING RELEASE lease: ask for its node's\
+        \ shared builder. A repeat for a build that has not ended answers the same"
+      operationId: beginLeaseImageBuild
+      parameters:
+      - name: buildId
+        in: path
+        required: true
+        description: "The caller's own id of the build, 1 to 128 of [A-Za-z0-9._-],\
+          \ not . or .."
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BeginLeaseImageBuildRequest"
+        required: true
+      responses:
+        "200":
+          description: "The shared builder's address, or none and why"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaseImageBuild"
+        "400":
+          description: A malformed buildId or a blank image
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: "NOT_YOUR_LEASE: a qits:system caller's build in another's lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "NO_SUCH_LEASE: no such lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "NOT_A_RELEASE_LEASE; LEASE_NOT_RUNNING; IMAGE_BUILD_REFUSED: the\
+            \ runner cannot take the build now, wait and ask again; SHARED_BUILDER_UNSUPPORTED:\
+            \ the lease's runner does not report sharedBuilder; TARGET_UNAVAILABLE:\
+            \ the runner is not connected"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "502":
+          description: "DOCKER_FAILED: the runner could not begin it"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "RUNNER_TIMEOUT: the runner did not answer; the build may have begun,\
+            \ ask again with the same buildId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Lease Image Build Controller
+      security:
+      - SecurityScheme:
+        - qits:system
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+    delete:
+      summary: "End an image build. Idempotent, for a build nobody began and a lease\
+        \ that ENDED too"
+      operationId: endLeaseImageBuild
+      parameters:
+      - name: buildId
+        in: path
+        required: true
+        description: "The caller's own id of the build, 1 to 128 of [A-Za-z0-9._-],\
+          \ not . or .."
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: The build is over
+        "400":
+          description: A malformed buildId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: "NOT_YOUR_LEASE: a qits:system caller's build in another's lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "NO_SUCH_LEASE: no such lease"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "NOT_A_RELEASE_LEASE; SHARED_BUILDER_UNSUPPORTED: the lease's runner\
+            \ does not report sharedBuilder; TARGET_UNAVAILABLE: the runner is not\
+            \ connected, ask again"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "502":
+          description: "DOCKER_FAILED: the runner could not end it, ask again"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "504":
+          description: "RUNNER_TIMEOUT: the runner did not answer, ask again"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Lease Image Build Controller
       security:
       - SecurityScheme:
         - qits:system

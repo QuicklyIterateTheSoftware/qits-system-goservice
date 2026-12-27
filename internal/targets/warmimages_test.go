@@ -26,6 +26,7 @@ func newWarmService(t *testing.T) (*targets.Service, *store.Queries) {
 		runner.NewHealthManager(reg, 5*time.Second),
 		runner.NewDockerManager(reg, 5*time.Second),
 		runner.NewExecManager(reg, 5*time.Second),
+		runner.NewImageBuildManager(reg, 5*time.Second),
 		runner.NewSignInManager(reg, 5*time.Second),
 		runner.NewAddresses(cfg), runner.NewPins(cfg),
 		runner.NewInstallScript(runner.NewAddresses(cfg), runner.NewPins(cfg)),

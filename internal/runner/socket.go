@@ -34,12 +34,13 @@ type SocketHandler struct {
 	health   *HealthManager
 	docker   *DockerManager
 	execs    *ExecManager
+	builds   *ImageBuildManager
 	signIns  *SignInManager
 	cb       TargetCallbacks
 	log      *slog.Logger
 }
 
-func NewSocketHandler(registry *Registry, health *HealthManager, docker *DockerManager, execs *ExecManager, signIns *SignInManager, cb TargetCallbacks, log *slog.Logger) *SocketHandler {
+func NewSocketHandler(registry *Registry, health *HealthManager, docker *DockerManager, execs *ExecManager, builds *ImageBuildManager, signIns *SignInManager, cb TargetCallbacks, log *slog.Logger) *SocketHandler {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -48,6 +49,7 @@ func NewSocketHandler(registry *Registry, health *HealthManager, docker *DockerM
 		health:   health,
 		docker:   docker,
 		execs:    execs,
+		builds:   builds,
 		signIns:  signIns,
 		cb:       cb,
 		log:      log,
@@ -166,6 +168,13 @@ func (h *SocketHandler) dispatch(ctx context.Context, targetID, connID string, e
 			return
 		}
 		h.execs.Complete(res)
+	case protocol.TypeImageBuildResult:
+		res, err := protocol.DecodeImageBuildResult(env.Raw)
+		if err != nil {
+			h.log.Warn("malformed image-build-result frame", "targetId", targetID, "error", err)
+			return
+		}
+		h.builds.Complete(res)
 	case protocol.TypeExecExited:
 		exited, err := protocol.DecodeExecExited(env.Raw)
 		if err != nil {
