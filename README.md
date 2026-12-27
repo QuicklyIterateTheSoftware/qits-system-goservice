@@ -68,6 +68,9 @@ The protected services are `ProtectedServices` in `internal/terminal/protected.g
 - `qits-certificates`: the platform's own certificate authority, with its private key
 - `qits-egress`: the way out for all agents, with the Claude login that they share
 - `qits-release`: the releases, with the key that seals the Android signing key
+- `qits-onboarding`: the installation of new computers, whose credential makes an admin account at the identity provider
+- `qits-githost`: all source code, with the token that pushes to protected branches
+- `qits-gateway`: the way into the private network, with its key
 
 Two more kinds of container are protected, because the list would mean nothing without them:
 
