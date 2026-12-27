@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"maps"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -300,21 +299,7 @@ func (i *Idp) MintSub(t testing.TB, sub string, roles ...string) string {
 	return s
 }
 
-// MintCommissioned signs a JWT as the idp does for an agent or a desk: with its context_kind.
-func (i *Idp) MintCommissioned(t testing.TB, sub, contextKind string, roles ...string) string {
-	t.Helper()
-	s, err := i.signClaims(jwt.MapClaims{"context_kind": contextKind}, sub, roles...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
 func (i *Idp) signJWT(sub string, roles ...string) (string, error) {
-	return i.signClaims(nil, sub, roles...)
-}
-
-func (i *Idp) signClaims(extra jwt.MapClaims, sub string, roles ...string) (string, error) {
 	c := jwt.MapClaims{
 		"iss":    i.URL,
 		"aud":    auth.Audience,
@@ -323,7 +308,6 @@ func (i *Idp) signClaims(extra jwt.MapClaims, sub string, roles ...string) (stri
 		"iat":    time.Now().Unix(),
 		"groups": roles,
 	}
-	maps.Copy(c, extra)
 	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, c)
 	tok.Header["kid"] = "k1"
 	return tok.SignedString(i.key)
