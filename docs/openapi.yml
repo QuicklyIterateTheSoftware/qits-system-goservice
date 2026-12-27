@@ -7686,11 +7686,14 @@ paths:
         - "It interrupts releases: the node's release containers that read the mirror, the release
           preparer among them, are made anew. Their steps start again by themselves once the
           reset is done, which costs each one of its three attempts."
-        - "A push of a release image, a publishing step and an image build end first, for 10
-          minutes at most; an image push that is still cut off fails its release's publish
-          phase, which a person reruns."
+        - "The build or push of a release image ends first, for 60 minutes at most: one that is
+          cut off may fail its release's publish phase, which a person reruns. A step that
+          publishes artifacts ends first for 10 minutes at most. Other releases go on until 10
+          minutes before the interruption."
         - "Workspaces are never interrupted, nor is anything else that is not a release. When
           such a container mounts the git mirror, the reset waits for its end, without a limit."
+        - "A reset that fails, as when docker does not remove the cache, interrupts no release
+          again for an hour; asking for a new one does."
         - "`qits targets show` reads mirrorResets.<mirror>: generation is the reset asked for,
           applied the one that is done, and waits says why it is not done yet, and for which
           containers. The runner's word on it is up to 30 seconds old."

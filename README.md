@@ -320,6 +320,7 @@ A target may carry its own mirror image instead, so a mirror is tried on one tar
 
 `qits targets reset-mirror` raises a generation, which the runner gets with the next Ack. The runner interrupts
 the releases that read the mirror, and waits for everything else (its README, "Resetting the node mirror").
+The build or push of a release image ends first, for 60 minutes at most, and a publishing step for 10.
 `mirrorResets.<git|artifacts|images>` of the Target says how far it is: `generation` is asked for, `applied` is
 done, `waits` is why it is not done, with the containers. The last two come from the runner's `nodeMirror`
 health check; while a reset is not done, the service asks for it every 30 seconds
