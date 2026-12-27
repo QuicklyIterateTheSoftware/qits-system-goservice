@@ -65,6 +65,9 @@ The protected services are `ProtectedServices` in `internal/terminal/protected.g
 - `qits-idp`: the identity provider, with its database password and its invitations
 - `qits-oci-postgresql`: the one database server of all services, the identity provider's too
 - `qits-deployments`: the deployer, with the admin password of the database server
+- `qits-certificates`: the platform's own certificate authority, with its private key
+- `qits-egress`: the way out for all agents, with the Claude login that they share
+- `qits-release`: the releases, with the key that seals the Android signing key
 
 Two more kinds of container are protected, because the list would mean nothing without them:
 
