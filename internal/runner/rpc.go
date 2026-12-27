@@ -19,22 +19,32 @@ type inflight[T any] struct {
 	pending map[string]chan T
 }
 
+// lateWait is how long an answer that somebody still wants may come after its call has ended.
+const lateWait = 10 * time.Minute
+
 func newInflight[T any](registry *Registry) inflight[T] {
 	return inflight[T]{registry: registry, pending: map[string]chan T{}}
 }
 
 // call sends the frame made for a new request id to the target's serving runner, a draining one
-// too, and waits for its answer: late is the error once wait is over.
-func (c *inflight[T]) call(ctx context.Context, targetID string, frame func(requestID string) map[string]any, wait time.Duration, late func() error) (none T, _ error) {
+// too, and waits for its answer: late is the error once wait is over. An answer that comes within
+// lateWait after that goes to answered, unless that is nil.
+func (c *inflight[T]) call(ctx context.Context, targetID string, frame func(requestID string) map[string]any, wait time.Duration, late func() error, answered func(T)) (none T, _ error) {
 	reqID := ids.New().String()
 	ch := make(chan T, 1)
 	c.mu.Lock()
 	c.pending[reqID] = ch
 	c.mu.Unlock()
-	defer func() {
+	forget := func() {
 		c.mu.Lock()
 		delete(c.pending, reqID)
 		c.mu.Unlock()
+	}
+	kept := false
+	defer func() {
+		if !kept {
+			forget()
+		}
 	}()
 
 	if !c.registry.SendToServing(targetID, frame(reqID), true) {
@@ -47,6 +57,17 @@ func (c *inflight[T]) call(ctx context.Context, targetID string, frame func(requ
 	case res := <-ch:
 		return res, nil
 	case <-timer.C:
+		if answered != nil {
+			kept = true
+			go func() {
+				defer forget()
+				select {
+				case res := <-ch:
+					answered(res)
+				case <-time.After(lateWait):
+				}
+			}()
+		}
 		return none, late()
 	case <-ctx.Done():
 		return none, ctx.Err()
@@ -85,7 +106,7 @@ func NewHealthManager(registry *Registry, timeout time.Duration) *HealthManager 
 func (m *HealthManager) Check(ctx context.Context, targetID string) (protocol.HealthReport, error) {
 	return m.call(ctx, targetID, protocol.BuildHealthCheck, m.timeout, func() error {
 		return syserr.GatewayTimeout(syserr.RunnerTimeout, "health check timed out after "+m.timeout.String())
-	})
+	}, nil)
 }
 
 func (m *HealthManager) Complete(rep protocol.HealthReport) bool {
@@ -97,13 +118,15 @@ func (m *HealthManager) Complete(rep protocol.HealthReport) bool {
 type DockerManager struct {
 	inflight[protocol.DockerResult]
 	timeout time.Duration
+	// NodeModeWait is how long the relay waits for a TUNNEL_PAUSE or USE_OFF; a test shortens it.
+	NodeModeWait time.Duration
 }
 
 func NewDockerManager(registry *Registry, timeout time.Duration) *DockerManager {
 	if timeout <= 0 {
 		timeout = 15 * time.Second
 	}
-	return &DockerManager{inflight: newInflight[protocol.DockerResult](registry), timeout: timeout}
+	return &DockerManager{inflight: newInflight[protocol.DockerResult](registry), timeout: timeout, NodeModeWait: NodeModeWait}
 }
 
 func (m *DockerManager) Call(ctx context.Context, targetID, op string, name *string, tail *int, since *string, argv []string, timeoutSeconds *int) (protocol.DockerResult, error) {
@@ -117,7 +140,8 @@ const (
 	DiskUsageWait = 135 * time.Second
 	// HostCleanupWait covers the GC_* ops (qits-4262): a prune of a large node (runner: up to 600 s).
 	HostCleanupWait = 615 * time.Second
-	// NodeModeWait covers TUNNEL_PAUSE and USE_OFF (nodes-15): a helper on the machine (runner: 120 s).
+	// NodeModeWait covers TUNNEL_PAUSE and USE_OFF (nodes-15): a helper on the machine (runner: 120 s). The runner begins no
+	// pause later than a minute after it was asked.
 	NodeModeWait = 135 * time.Second
 )
 
@@ -128,8 +152,6 @@ func OpWait(op string) time.Duration {
 		return DiskUsageWait
 	case protocol.DockerOpGCImages, protocol.DockerOpGCVolumes, protocol.DockerOpGCBuildCache:
 		return HostCleanupWait
-	case protocol.DockerOpTunnelPause, protocol.DockerOpUseOff:
-		return NodeModeWait
 	default:
 		return 0
 	}
@@ -142,10 +164,13 @@ func (m *DockerManager) Do(ctx context.Context, targetID string, req protocol.Do
 	frame := func(requestID string) map[string]any { return protocol.BuildDockerRequest(requestID, req) }
 	return m.call(ctx, targetID, frame, m.waitFor(req), func() error {
 		return syserr.GatewayTimeout(syserr.DockerTimeout, fmt.Sprintf("docker %s on target %s timed out", req.Op, targetID))
-	})
+	}, req.Late)
 }
 
 func (m *DockerManager) waitFor(req protocol.DockerRequest) time.Duration {
+	if req.Op == protocol.DockerOpTunnelPause || req.Op == protocol.DockerOpUseOff {
+		return m.NodeModeWait
+	}
 	wait := m.timeout
 	if d := OpWait(req.Op); d > wait {
 		wait = d
@@ -183,7 +208,7 @@ func (m *ImageBuildManager) Call(ctx context.Context, targetID, op, leaseID, bui
 	}
 	return m.call(ctx, targetID, frame, m.timeout, func() error {
 		return syserr.GatewayTimeout(syserr.RunnerTimeout, fmt.Sprintf("image build %s %s in lease %s timed out", op, buildID, leaseID))
-	})
+	}, nil)
 }
 
 func (m *ImageBuildManager) Complete(res protocol.ImageBuildResult) { m.complete(res.RequestID, res) }

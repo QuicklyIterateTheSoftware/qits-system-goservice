@@ -215,14 +215,14 @@ func (s *maintenanceSuite) pass() {
 }
 
 type auditRow struct {
-	actor, outcome, args string
-	resource             *string
+	actor, outcome, args, detail string
+	resource                     *string
 }
 
 func (s *maintenanceSuite) audit(operation string) []auditRow {
 	s.t.Helper()
 	rows, err := s.env.Pool.Query(context.Background(),
-		`select actor, outcome, coalesce(args::text, ''), resource from target_audit
+		`select actor, outcome, coalesce(args::text, ''), coalesce(detail, ''), resource from target_audit
 		 where target_id = $1 and operation = $2 order by at, id`, s.lab, operation)
 	if err != nil {
 		s.t.Fatalf("read audit: %v", err)
@@ -231,7 +231,7 @@ func (s *maintenanceSuite) audit(operation string) []auditRow {
 	var out []auditRow
 	for rows.Next() {
 		var r auditRow
-		if err := rows.Scan(&r.actor, &r.outcome, &r.args, &r.resource); err != nil {
+		if err := rows.Scan(&r.actor, &r.outcome, &r.args, &r.detail, &r.resource); err != nil {
 			s.t.Fatalf("scan audit: %v", err)
 		}
 		out = append(out, r)
@@ -242,7 +242,7 @@ func (s *maintenanceSuite) audit(operation string) []auditRow {
 func (s *maintenanceSuite) auditOf(leaseID string) []auditRow {
 	s.t.Helper()
 	rows, err := s.env.Pool.Query(context.Background(),
-		`select actor, outcome || ':' || operation, coalesce(args::text, ''), resource from target_audit
+		`select actor, outcome || ':' || operation, coalesce(args::text, ''), coalesce(detail, ''), resource from target_audit
 		 where lease_id = $1 order by at, id`, leaseID)
 	if err != nil {
 		s.t.Fatalf("read audit: %v", err)
@@ -251,7 +251,7 @@ func (s *maintenanceSuite) auditOf(leaseID string) []auditRow {
 	var out []auditRow
 	for rows.Next() {
 		var r auditRow
-		if err := rows.Scan(&r.actor, &r.outcome, &r.args, &r.resource); err != nil {
+		if err := rows.Scan(&r.actor, &r.outcome, &r.args, &r.detail, &r.resource); err != nil {
 			s.t.Fatalf("scan audit: %v", err)
 		}
 		out = append(out, r)

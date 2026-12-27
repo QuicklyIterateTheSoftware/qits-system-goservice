@@ -601,6 +601,8 @@ type DockerRequest struct {
 	Minutes *int
 	// Asked is what the audit says of the request beside its op. It is not sent.
 	Asked map[string]any
+	// Late takes an answer that comes after the caller was told that none did; nil: nobody wants it. It is not sent.
+	Late func(DockerResult)
 }
 
 // BuildDockerRequest encodes req as a docker frame. Every frame carries gc, null unless the op is

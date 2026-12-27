@@ -1279,6 +1279,13 @@ func (s *Service) ListWarmImages(ctx context.Context) ([]WarmImageView, error) {
 // --- Audit Log ---
 
 func (s *Service) RecordAudit(ctx context.Context, actor, roles string, targetID, leaseID *string, op string, resource *string, args any, outcome, detail string) {
+	if err := s.InsertAudit(ctx, actor, roles, targetID, leaseID, op, resource, args, outcome, detail); err != nil {
+		s.log.Warn("failed to insert target_audit row", "op", op, "error", err)
+	}
+}
+
+// InsertAudit is RecordAudit for a caller that does nothing without the row.
+func (s *Service) InsertAudit(ctx context.Context, actor, roles string, targetID, leaseID *string, op string, resource *string, args any, outcome, detail string) error {
 	var argsBytes []byte
 	if args != nil {
 		argsBytes, _ = json.Marshal(args)
@@ -1287,7 +1294,7 @@ func (s *Service) RecordAudit(ctx context.Context, actor, roles string, targetID
 	if detail != "" {
 		det = &detail
 	}
-	if err := s.q.InsertTargetAudit(ctx, store.InsertTargetAuditParams{
+	return s.q.InsertTargetAudit(ctx, store.InsertTargetAuditParams{
 		ID:        ids.New().String(),
 		At:        time.Now().UTC(),
 		Actor:     actor,
@@ -1299,9 +1306,7 @@ func (s *Service) RecordAudit(ctx context.Context, actor, roles string, targetID
 		Args:      argsBytes,
 		Outcome:   outcome,
 		Detail:    det,
-	}); err != nil {
-		s.log.Warn("failed to insert target_audit row", "op", op, "error", err)
-	}
+	})
 }
 
 func (s *Service) ListAudit(ctx context.Context, targetID, leaseID *string, limit int) ([]TargetAuditView, error) {

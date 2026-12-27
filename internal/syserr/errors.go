@@ -56,6 +56,7 @@ const (
 	RunnerTimeout               = "RUNNER_TIMEOUT"
 	RunnerTooOld                = "RUNNER_TOO_OLD"
 	NodeRefused                 = "NODE_REFUSED"
+	NotInMaintenance            = "NOT_IN_MAINTENANCE"
 	RunnerCannotRenew           = "RUNNER_CANNOT_RENEW"
 	HealthCheckFailed           = "HEALTH_CHECK_FAILED"
 	TerminalLimitReached        = "TERMINAL_LIMIT_REACHED"

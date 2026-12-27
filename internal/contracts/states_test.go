@@ -726,6 +726,7 @@ const gmMaintenanceScheduleID = "00000000-0000-4000-8000-000000000020"
 // and already announced. No schedule.
 func (p *providerStates) aTargetInMaintenance() map[string]string {
 	params := p.aConnectedTarget()
+	p.runner.OnDocker(dockerAnswer)
 	p.execSQL(`update target set
 			maintenance_starts_at = $2, maintenance_reason = 'kernel upgrade', maintenance_leases = 'DRAIN',
 			maintenance_set_by = 'an-operator', maintenance_set_at = $2, maintenance_announced_at = $2

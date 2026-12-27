@@ -244,12 +244,17 @@ the runner's liveness probe between two removals), and its `stopped` says why a 
 For the trials of the nodes' shared networks. Both are fixed modes of the runner's helper on the machine, and take no command:
 
 - `POST /system/api/targets/{id}/tunnel-pause` `{"minutes": 15, "reason": "…"}` takes qits-node-tunnel away for 1 to 15 minutes. The machine has its
-  own timer to bring it back before it goes. The answer has `backAt`.
+  own timer to bring it back before it goes. The answer has `backAt`, and in `cutOff` who loses the tunnel meanwhile, such as workspaces.
+  The target is offline in a pause, and one that is offline for 5 minutes loses its releases (`OFFLINE_GRACE`, `ABSENT_DEADLINE`). So this service allows it only for a
+  target that is in maintenance until 5 minutes after the pause, 409 `NOT_IN_MAINTENANCE`, and that holds no work of a release and no lease that starts or ends, 409 `TARGET_BUSY` with
+  their names.
 - `POST /system/api/targets/{id}/use-off` `{"reason": "…"}` runs `nodes-agent use off`: the machine uses no shared network any more.
 
 Roles: `qits:admin`, `qits:admin-agent` and `qits:desk-admin`. Only a runner whose Hello says `nodeModes` is asked, any other is a 409 `RUNNER_TOO_OLD`. What the
-machine refuses is a 409 `NODE_REFUSED`, for example a second pause while one runs; 504 after 135 s without an answer, when it may have done it all the same. The
-docker audit has two rows, `DOCKER_TUNNEL_PAUSE` or `DOCKER_USE_OFF`: `ASKED` with the caller and the reason before the machine is asked, and the outcome.
+machine refuses is a 409 `NODE_REFUSED`, for example a second pause while one runs, or either while the runner updates the tunnel or nodes-agent; 504 after 135 s without
+an answer, when it may have done it all the same. No pause begins later than a minute after the runner was asked. The docker audit has two rows, `DOCKER_TUNNEL_PAUSE` or
+`DOCKER_USE_OFF`: `ASKED` with the caller and the reason before the machine is asked, without which it is not asked, and the outcome. After a 504 a third one has the late answer, if one comes
+within 10 minutes and this service was not restarted.
 
 ## Target disk: gauges, history and the alert (qits-4266)
 

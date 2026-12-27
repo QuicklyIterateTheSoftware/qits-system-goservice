@@ -2530,8 +2530,13 @@ components:
           description: The scope the runner applied
     TargetTunnelPause:
       type: object
-      required: [backAt]
+      required: [backAt, cutOff]
       properties:
+        cutOff:
+          type: array
+          items:
+            type: string
+          description: "The owners' references of the leases, workspaces for example, that run on without the tunnel meanwhile"
         backAt:
           type: string
           format: date-time
@@ -6806,8 +6811,10 @@ paths:
         summary: "Take the old VPN of a machine (qits-node-tunnel) away for 1 to 15 minutes. The machine brings it back by itself."
         notes:
         - "The machine's own systemd has the way back before the tunnel goes, 5 seconds after the answer. It needs neither the runner nor the network for it, and a restart of the machine brings the tunnel back too."
-        - "Nothing ends a pause early. Meanwhile the runner neither updates nor installs the tunnel."
-        - "HTTP 409 NODE_REFUSED: a pause runs, the tunnel does not run or is not installed. RUNNER_TOO_OLD: the runner does not know this. TARGET_OFFLINE: the target is not connected."
+        - "Nothing ends a pause early. Meanwhile the runner updates neither the tunnel nor nodes-agent."
+        - "The target has to be in maintenance until 5 minutes after the pause, and hold no work of a release: it is offline meanwhile, which ends releases after 5 minutes. Begin with `qits targets maintenance start`, and wait until its releases are through."
+        - "Workspaces on the machine run on, but lose the old VPN meanwhile. The answer names them in cutOff."
+        - "HTTP 409 NOT_IN_MAINTENANCE, or TARGET_BUSY with the work that is still there. NODE_REFUSED: a pause or an update runs, the tunnel does not run or is not installed. RUNNER_TOO_OLD: the runner does not know this. TARGET_OFFLINE: the target is not connected."
         - "Who asked, when and why is in `qits targets docker audit`, written before the machine is asked."
         examples:
         - qits targets tunnel-pause --target buildbox --minutes 15 --reason nodes-15
@@ -6817,7 +6824,7 @@ paths:
           body.reason: {}
         timeout: "140s"
         output:
-          columns: [backAt]
+          columns: [backAt, cutOff]
       parameters:
       - name: id
         description: The target's name.
@@ -6863,7 +6870,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
         "409":
-          description: "NODE_REFUSED, RUNNER_TOO_OLD or TARGET_OFFLINE"
+          description: "NOT_IN_MAINTENANCE, TARGET_BUSY, NODE_REFUSED, RUNNER_TOO_OLD or TARGET_OFFLINE"
           content:
             application/json:
               schema:
@@ -6875,7 +6882,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
         "504":
-          description: "DOCKER_TIMEOUT: no answer within 135 s. The machine may have done it"
+          description: "DOCKER_TIMEOUT: no answer within 135 s. The machine may have done it; it begins no pause later than a minute after it was asked"
           content:
             application/json:
               schema:
@@ -6898,7 +6905,7 @@ paths:
         notes:
         - "It runs `nodes-agent use off` there, which takes away only what the agent of the nodes has set. The setting at the nodes' control service stays: set it to off as well."
         - "It arrives only while the runner reaches this service. Only on the machine of the platform is that way independent of the shared networks."
-        - "HTTP 409 NODE_REFUSED: there is no nodes-agent. RUNNER_TOO_OLD: the runner does not know this. TARGET_OFFLINE: the target is not connected."
+        - "HTTP 409 NODE_REFUSED: there is no nodes-agent, or the runner updates it or the tunnel right now: try again. RUNNER_TOO_OLD: the runner does not know this. TARGET_OFFLINE: the target is not connected."
         - "Who asked, when and why is in `qits targets docker audit`, written before the machine is asked."
         examples:
         - qits targets use-off --target buildbox --reason nodes-15

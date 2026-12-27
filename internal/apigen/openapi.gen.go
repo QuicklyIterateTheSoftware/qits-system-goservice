@@ -2043,6 +2043,9 @@ type TargetVolumeGcReport struct {
 
 // TargetTunnelPause is the document's schema.
 type TargetTunnelPause struct {
+	// The owners' references of the leases, workspaces for example, that run on without the
+	// tunnel meanwhile
+	CutOff []string `json:"cutOff"`
 	// When the machine brings the tunnel back
 	BackAt time.Time `json:"backAt"`
 }
@@ -4830,7 +4833,8 @@ func PauseTargetTunnel404(body ErrorBody) PauseTargetTunnelAnswer {
 	return PauseTargetTunnelAnswer{apicall.JSON(404, body)}
 }
 
-// PauseTargetTunnel409 answers 409. NODE_REFUSED, RUNNER_TOO_OLD or TARGET_OFFLINE
+// PauseTargetTunnel409 answers 409. NOT_IN_MAINTENANCE, TARGET_BUSY, NODE_REFUSED,
+// RUNNER_TOO_OLD or TARGET_OFFLINE
 func PauseTargetTunnel409(body ErrorBody) PauseTargetTunnelAnswer {
 	return PauseTargetTunnelAnswer{apicall.JSON(409, body)}
 }
@@ -4842,7 +4846,7 @@ func PauseTargetTunnel502(body ErrorBody) PauseTargetTunnelAnswer {
 }
 
 // PauseTargetTunnel504 answers 504. DOCKER_TIMEOUT: no answer within 135 s. The machine may
-// have done it
+// have done it; it begins no pause later than a minute after it was asked
 func PauseTargetTunnel504(body ErrorBody) PauseTargetTunnelAnswer {
 	return PauseTargetTunnelAnswer{apicall.JSON(504, body)}
 }
