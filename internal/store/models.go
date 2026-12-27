@@ -217,6 +217,7 @@ type TargetImagesInUse struct {
 	Images   []string
 	Unnamed  int32
 	ReadAt   time.Time
+	Digests  []string
 }
 
 type TargetMaintenanceSchedule struct {

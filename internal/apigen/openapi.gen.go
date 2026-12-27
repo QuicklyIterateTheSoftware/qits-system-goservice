@@ -1056,6 +1056,10 @@ type ImagesInUse struct {
 	GeneratedAt time.Time `json:"generatedAt"`
 	// One entry per image and tag, by image then version
 	Pins []ImageInUse `json:"pins"`
+	// The same images by digest, by image then digest: what a container was started from by
+	// digest, and what a tag named when the target pulled it. The registry may hold no manifest
+	// of some. A runner from before the digests names none
+	Digests []ImageDigestInUse `json:"digests"`
 	// Every target and where its list comes from, by name
 	Targets []ImagesInUseTarget `json:"targets"`
 }
@@ -1066,6 +1070,16 @@ type ImageInUse struct {
 	Image string `json:"image"`
 	// The tag
 	Version string `json:"version"`
+	// The names of the targets with a container of it, running or stopped
+	Targets []string `json:"targets"`
+}
+
+// ImageDigestInUse is the document's schema.
+type ImageDigestInUse struct {
+	// <repo>/<image> without the registry host, e.g. qits/build-images/release-tools
+	Image string `json:"image"`
+	// The digest of a manifest or an index, sha256:<64 hex>
+	Digest string `json:"digest"`
 	// The names of the targets with a container of it, running or stopped
 	Targets []string `json:"targets"`
 }
@@ -1125,8 +1139,9 @@ type ImagesInUseTarget struct {
 	Reading ImagesInUseTargetReading `json:"reading"`
 	// When the list was read; absent for NEVER
 	ReadAt *time.Time `json:"readAt,omitempty"`
-	// How many images its containers use that have no tag on the target. No pin can name one, so
-	// the registry does not keep it for this target
+	// How many images its containers use that have neither a tag nor a digest of a registry on
+	// the target, or whose digest its runner is too old to name. No pin can name one, so the
+	// registry does not keep it for this target
 	Unnamed int32 `json:"unnamed"`
 }
 
@@ -3931,7 +3946,7 @@ func (a ListImagesInUseAnswer) With(name, value string) ListImagesInUseAnswer {
 	return ListImagesInUseAnswer{a.isListImagesInUseAnswer.With(name, value)}
 }
 
-// ListImagesInUse200 answers 200. The tags to keep, by image then version
+// ListImagesInUse200 answers 200. The tags and digests to keep
 func ListImagesInUse200(body ImagesInUse) ListImagesInUseAnswer {
 	return ListImagesInUseAnswer{apicall.JSON(200, body)}
 }

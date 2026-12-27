@@ -90,6 +90,10 @@ func (s *Service) OnHello(ctx context.Context, targetID, connID string, hello pr
 	if sess == nil {
 		return
 	}
+	select {
+	case s.runnerConnected <- targetID:
+	default: // full: the next interval reads it
+	}
 	if upgradingTo != "" && drainingTo == "" {
 		s.registry.SetPendingUpgrade(connID, upgradingTo)
 	}

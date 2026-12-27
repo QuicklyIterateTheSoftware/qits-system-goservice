@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -23,9 +26,13 @@ import (
 //
 // A runner lists its own containers only (LIST_CONTAINERS), but a dry run of its image cleanup
 // (GC_IMAGES) looks at every container of the node and marks each image one uses IN_USE, by reference
-// and by image id, with all its tags. That is asked here, so no runner has to change. A stopped
-// container counts like a running one: it can be started again, and the host cleanup keeps its image
-// too.
+// and by image id, with all its tags and, when asked, the digests it has in a registry. A runner from
+// before the digests leaves them out. A stopped container counts like a running one: it can be started
+// again, and the host cleanup keeps its image too.
+//
+// The digests are named beside the tags, for every image: one started by digest has no tag on the
+// target (qits-release starts its lease containers so), and a tag may name another image in the
+// registry by now.
 //
 // They are not in GET /system/api/pins, whose versions qits-maintenance counts as deployed: every
 // provider would then have to satisfy the pacts of each old image some container still uses.
@@ -34,6 +41,7 @@ import (
 type (
 	ImagesInUse       = apigen.ImagesInUse
 	ImageInUse        = apigen.ImageInUse
+	ImageDigestInUse  = apigen.ImageDigestInUse
 	ImagesInUseTarget = apigen.ImagesInUseTarget
 )
 
@@ -43,11 +51,14 @@ type (
 const NeverReadGrace = 24 * time.Hour
 
 // imagesInUseRequest is a dry run: the runner removes nothing and reports what it would keep.
-const imagesInUseRequest = `{"dryRun":true,"minAge":null,"keep":[],"keepPrefixes":[]}`
+const imagesInUseRequest = `{"dryRun":true,"minAge":null,"keep":[],"keepPrefixes":[],"digests":true}`
+
+var imageDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // imagesInUseReading is one target's list.
 type imagesInUseReading struct {
 	images  []string // <repo>/<image>:<tag>
+	digests []string // <repo>/<image>@sha256:<hex>
 	unnamed int
 	at      time.Time
 }
@@ -68,12 +79,12 @@ func (s *Service) ImagesInUse(ctx context.Context) (ImagesInUse, error) {
 	}
 	known := make(map[string]imagesInUseReading, len(stored))
 	for _, r := range stored {
-		known[r.TargetID] = imagesInUseReading{images: r.Images, unnamed: int(r.Unnamed), at: r.ReadAt}
+		known[r.TargetID] = imagesInUseReading{images: r.Images, digests: r.Digests, unnamed: int(r.Unnamed), at: r.ReadAt}
 	}
 
 	var problems []string
-	users := map[string][]string{}
-	out := ImagesInUse{GeneratedAt: now, Pins: []ImageInUse{}, Targets: make([]ImagesInUseTarget, 0, len(rows))}
+	users, digestUsers := map[string][]string{}, map[string][]string{}
+	out := ImagesInUse{GeneratedAt: now, Pins: []ImageInUse{}, Digests: []ImageDigestInUse{}, Targets: make([]ImagesInUseTarget, 0, len(rows))}
 	for _, t := range rows {
 		if err := failed[t.ID]; err != nil {
 			problems = append(problems, t.Name+" is connected, but "+syserr.MessageOf(err))
@@ -100,6 +111,9 @@ func (s *Service) ImagesInUse(ctx context.Context) (ImagesInUse, error) {
 		for _, ref := range reading.images {
 			users[ref] = append(users[ref], t.Name)
 		}
+		for _, ref := range reading.digests {
+			digestUsers[ref] = append(digestUsers[ref], t.Name)
+		}
 	}
 	if len(problems) > 0 {
 		sort.Strings(problems)
@@ -112,6 +126,12 @@ func (s *Service) ImagesInUse(ctx context.Context) (ImagesInUse, error) {
 		sort.Strings(names)
 		out.Pins = append(out.Pins, ImageInUse{Image: ref[:i], Version: ref[i+1:], Targets: names})
 	}
+	for _, ref := range slices.Sorted(maps.Keys(digestUsers)) {
+		image, digest, _ := strings.Cut(ref, "@")
+		names := digestUsers[ref]
+		sort.Strings(names)
+		out.Digests = append(out.Digests, ImageDigestInUse{Image: image, Digest: digest, Targets: names})
+	}
 	sort.Slice(out.Pins, func(i, j int) bool {
 		if out.Pins[i].Image != out.Pins[j].Image {
 			return out.Pins[i].Image < out.Pins[j].Image
@@ -122,12 +142,39 @@ func (s *Service) ImagesInUse(ctx context.Context) (ImagesInUse, error) {
 	return out, nil
 }
 
+// RunImagesInUse keeps the stored lists fresh until ctx ends: of every connected target each interval,
+// and of one at once when its runner connects, which after a start of this service is every runner. An
+// interval of zero or less keeps none.
+func (s *Service) RunImagesInUse(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		return
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.ImagesInUseTick(ctx)
+		case id := <-s.runnerConnected:
+			s.imagesInUseTick(ctx, id)
+		}
+	}
+}
+
 // ImagesInUseTick stores what every connected target uses now, for the time it is not connected.
-func (s *Service) ImagesInUseTick(ctx context.Context) {
+func (s *Service) ImagesInUseTick(ctx context.Context) { s.imagesInUseTick(ctx, "") }
+
+// imagesInUseTick is ImagesInUseTick for one target, or for all when only is empty.
+func (s *Service) imagesInUseTick(ctx context.Context, only string) {
 	rows, err := s.q.ListTargets(ctx)
 	if err != nil {
 		s.log.Warn("could not list the targets to read the images in use", "error", err)
 		return
+	}
+	if only != "" {
+		rows = slices.DeleteFunc(rows, func(t store.Target) bool { return t.ID != only })
 	}
 	names := make(map[string]string, len(rows))
 	for _, t := range rows {
@@ -155,7 +202,7 @@ func (s *Service) readImagesInUse(ctx context.Context, rows []store.Target) (map
 			reading, err := s.askImagesInUse(ctx, t)
 			if err == nil {
 				err = s.q.UpsertTargetImagesInUse(ctx, store.UpsertTargetImagesInUseParams{
-					TargetID: t.ID, Images: reading.images, Unnamed: int32(reading.unnamed), ReadAt: reading.at,
+					TargetID: t.ID, Images: reading.images, Digests: reading.digests, Unnamed: int32(reading.unnamed), ReadAt: reading.at,
 				})
 			}
 			var se *syserr.Error
@@ -177,7 +224,7 @@ func (s *Service) readImagesInUse(ctx context.Context, rows []store.Target) (map
 
 func (s *Service) askImagesInUse(ctx context.Context, t store.Target) (imagesInUseReading, error) {
 	// The time of the question: a container started after it may be missing.
-	reading := imagesInUseReading{images: []string{}, at: time.Now().UTC()}
+	reading := imagesInUseReading{images: []string{}, digests: []string{}, at: time.Now().UTC()}
 	within := s.cfg.Targets.ImagesInUseTimeout
 	if within <= 0 {
 		within = time.Minute
@@ -206,9 +253,10 @@ func (s *Service) askImagesInUse(ctx context.Context, t store.Target) (imagesInU
 	var report struct {
 		DryRun bool `json:"dryRun"`
 		Kept   *[]struct {
-			ID     string   `json:"id"`
-			Tags   []string `json:"tags"`
-			Reason string   `json:"reason"`
+			ID      string   `json:"id"`
+			Tags    []string `json:"tags"`
+			Digests []string `json:"digests"`
+			Reason  string   `json:"reason"`
 		} `json:"kept"`
 	}
 	if err := json.Unmarshal([]byte(*res.Body), &report); err != nil || !report.DryRun || report.Kept == nil {
@@ -219,9 +267,20 @@ func (s *Service) askImagesInUse(ctx context.Context, t store.Target) (imagesInU
 		if image.Reason != "IN_USE" {
 			continue
 		}
-		if len(image.Tags) == 0 {
+		if len(image.Tags) == 0 && len(image.Digests) == 0 {
 			reading.unnamed++
 			continue
+		}
+		for _, ref := range image.Digests {
+			if !s.onOwnRegistry(ref) {
+				continue
+			}
+			pin, ok := s.digestPin(ref)
+			if !ok {
+				s.log.Warn("an image in use is not one the registry gc can keep", "target", t.Name, "image", ref)
+				continue
+			}
+			reading.digests = append(reading.digests, pin)
 		}
 		for _, ref := range image.Tags {
 			if !s.onOwnRegistry(ref) {
@@ -240,7 +299,20 @@ func (s *Service) askImagesInUse(ctx context.Context, t store.Target) (imagesInU
 		}
 	}
 	sort.Strings(reading.images)
+	slices.Sort(reading.digests)
+	reading.digests = slices.Compact(reading.digests)
 	return reading, nil
+}
+
+// digestPin is an image reference with a digest as "<repo>/<image>@sha256:<hex>", without the registry host.
+func (s *Service) digestPin(ref string) (string, bool) {
+	name, digest, _ := strings.Cut(ref, "@")
+	// The rules for the name are those of a tagged reference: the same readers refuse a malformed one.
+	repo, _, err := s.pins.Coordinates(name + ":any")
+	if err != nil || !imageDigest.MatchString(digest) {
+		return "", false
+	}
+	return repo + "@" + digest, true
 }
 
 // onOwnRegistry says whether ref is an image the platform publishes: on its registry, and not under

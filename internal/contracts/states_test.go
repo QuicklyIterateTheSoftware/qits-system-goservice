@@ -428,8 +428,9 @@ func (p *providerStates) targetsWithImagesInUse() map[string]string {
 	p.aConnectedTarget()
 	p.runner.OnDocker(dockerAnswer)
 	p.seedTarget(gmPinnedTargetID, "workstation", 2, "", false)
-	p.execSQL(`insert into target_images_in_use (target_id, images, unnamed, read_at) values ($1,
-		'{qits/qits-network-access-goservice:2026.1222.185546,qits/workspace:2026.1}', 2, $2)`, gmPinnedTargetID, gmT0)
+	p.execSQL(`insert into target_images_in_use (target_id, images, digests, unnamed, read_at) values ($1,
+		'{qits/qits-network-access-goservice:2026.1222.185546,qits/workspace:2026.1}',
+		'{qits/build-images/release-tools@sha256:c72a09fad6e69c2220e61bb2c087722adfc090110961c6a47712221aaf702cce}', 2, $2)`, gmPinnedTargetID, gmT0)
 	p.seedTarget(gmServicePinTargetID, "never-installed", 2, "", false)
 	return map[string]string{}
 }

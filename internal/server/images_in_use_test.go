@@ -32,7 +32,11 @@ const inUseReport = `{"scope":"OWN","targetId":"t","dryRun":true,"examined":9,"b
 type inUseAnswer struct {
 	Code    string
 	Message string
-	Pins    []struct {
+	Digests []struct {
+		Image, Digest string
+		Targets       []string
+	}
+	Pins []struct {
 		Image, Version string
 		Targets        []string
 	}
@@ -61,6 +65,14 @@ func (a inUseAnswer) refs() []string {
 	out := []string{}
 	for _, p := range a.Pins {
 		out = append(out, p.Image+":"+p.Version+" "+strings.Join(p.Targets, ","))
+	}
+	return out
+}
+
+func (a inUseAnswer) digests() []string {
+	out := []string{}
+	for _, p := range a.Digests {
+		out = append(out, p.Image+"@"+p.Digest+" "+strings.Join(p.Targets, ","))
 	}
 	return out
 }
@@ -101,6 +113,10 @@ func TestImagesInUseOfAConnectedTarget(t *testing.T) {
 	if !slices.Equal(a.refs(), labUses) {
 		t.Errorf("pins = %q, want %q", a.refs(), labUses)
 	}
+	// This runner is from before the digests: it names none, and its image without a tag is only counted.
+	if len(a.Digests) != 0 {
+		t.Errorf("digests = %q, want none", a.digests())
+	}
 	if len(a.Targets) != 1 || a.Targets[0].Reading != "NOW" || a.Targets[0].Unnamed != 1 || a.Targets[0].ReadAt == nil {
 		t.Errorf("targets = %+v, want lab read now with 1 image without a name", a.Targets)
 	}
@@ -120,6 +136,68 @@ func TestImagesInUseOfAConnectedTarget(t *testing.T) {
 	for _, role := range []string{"qits:desk", "qits:target-runner"} {
 		if st, _ := s.rawCall("Bearer "+s.env.Idp.MintSub(t, "someone", role), "GET", imagesInUsePath, ""); st != 403 {
 			t.Errorf("%s = %d, want 403", role, st)
+		}
+	}
+}
+
+// A lease container started by digest has no tag, and a tag may have moved in the registry since: the
+// registry has to keep both by digest. A digest no registry of ours has is not one to keep, and
+// neither is an image without a name.
+func TestImagesInUseByDigest(t *testing.T) {
+	const own = "registry.qits.wohlben.eu/"
+	index, manifest := "@sha256:"+strings.Repeat("a", 64), "@sha256:"+strings.Repeat("b", 64)
+	s := connectedLab(t)
+	g := &gcRunner{}
+	g.install(s, func(req map[string]any) map[string]any {
+		return dockerResult(req, "OK", `{"dryRun":true,"kept":[
+		 {"id":"1","tags":[],"digests":["`+own+`qits/build-images/release-tools`+index+`"],"reason":"IN_USE"},
+		 {"id":"2","tags":["`+own+`qits/workspace:1"],"digests":["`+own+`qits/workspace`+index+`","`+own+`qits/workspace`+manifest+`","`+own+`qits/workspace`+index+`"],"reason":"IN_USE"},
+		 {"id":"3","tags":[],"digests":["quay.io/moby/buildkit`+index+`","`+own+`hub/library/busybox`+index+`"],"reason":"IN_USE"},
+		 {"id":"4","tags":["`+own+`qits/odd:1"],"digests":["`+own+`unnested`+index+`","`+own+`qits/odd@sha256:short"],"reason":"IN_USE"},
+		 {"id":"5","tags":[],"reason":"IN_USE"},
+		 {"id":"6","tags":[],"digests":["`+own+`qits/gone`+index+`"],"reason":"OUT_OF_SCOPE"}]}`)
+	})
+	want := []string{
+		"qits/build-images/release-tools" + index + " lab",
+		"qits/workspace" + index + " lab",
+		"qits/workspace" + manifest + " lab",
+	}
+	a := s.imagesInUse(200)
+	if !slices.Equal(a.digests(), want) || a.Targets[0].Unnamed != 1 {
+		t.Errorf("digests = %q, unnamed = %d; want %q and 1", a.digests(), a.Targets[0].Unnamed, want)
+	}
+	if !slices.Equal(a.refs(), []string{"qits/odd:1 lab", "qits/workspace:1 lab"}) {
+		t.Errorf("pins = %q: a digest is no tag", a.refs())
+	}
+	if gcOf(t, g.sent()[0])["digests"] != true {
+		t.Error("the runner was not asked for the digests")
+	}
+
+	s.goAway()
+	if a = s.imagesInUse(200); !slices.Equal(a.digests(), want) || !slices.Equal(a.readings(), []string{"lab LAST_KNOWN"}) {
+		t.Errorf("digests = %q, targets = %q; want the last known list", a.digests(), a.readings())
+	}
+}
+
+// The stored list is read when a runner connects, not only at the next interval.
+func TestImagesInUseAreReadWhenARunnerConnects(t *testing.T) {
+	s := connectedLab(t)
+	(&gcRunner{}).install(s, func(req map[string]any) map[string]any { return dockerResult(req, "OK", inUseReport) })
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); s.env.Targets.RunImagesInUse(ctx, time.Hour) }()
+	defer func() { stop(); <-done }()
+
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		var stored int
+		if err := s.env.Pool.QueryRow(ctx, `select count(*) from target_images_in_use where target_id=$1`, s.lab).Scan(&stored); err != nil {
+			t.Fatal(err)
+		}
+		if stored == 1 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the list was not read after the runner connected")
 		}
 	}
 }

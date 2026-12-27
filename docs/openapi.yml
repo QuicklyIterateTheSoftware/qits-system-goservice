@@ -1470,7 +1470,7 @@ components:
       type: object
       description: "The images of the platform's own registry that containers on the targets use\
         \ (qits-5448). It is complete: a target whose list is missing makes the call answer 503"
-      required: [generatedAt, pins, targets]
+      required: [generatedAt, pins, digests, targets]
       properties:
         generatedAt:
           type: string
@@ -1480,6 +1480,13 @@ components:
           description: "One entry per image and tag, by image then version"
           items:
             $ref: "#/components/schemas/ImageInUse"
+        digests:
+          type: array
+          description: "The same images by digest, by image then digest: what a container was started from\
+            \ by digest, and what a tag named when the target pulled it. The registry may hold no manifest\
+            \ of some. A runner from before the digests names none"
+          items:
+            $ref: "#/components/schemas/ImageDigestInUse"
         targets:
           type: array
           description: "Every target and where its list comes from, by name"
@@ -1495,6 +1502,21 @@ components:
         version:
           type: string
           description: The tag
+        targets:
+          type: array
+          description: "The names of the targets with a container of it, running or stopped"
+          items:
+            type: string
+    ImageDigestInUse:
+      type: object
+      required: [image, digest, targets]
+      properties:
+        image:
+          type: string
+          description: "<repo>/<image> without the registry host, e.g. qits/build-images/release-tools"
+        digest:
+          type: string
+          description: "The digest of a manifest or an index, sha256:<64 hex>"
         targets:
           type: array
           description: "The names of the targets with a container of it, running or stopped"
@@ -1523,8 +1545,9 @@ components:
         unnamed:
           type: integer
           format: int32
-          description: "How many images its containers use that have no tag on the target. No pin can\
-            \ name one, so the registry does not keep it for this target"
+          description: "How many images its containers use that have neither a tag nor a digest of a\
+            \ registry on the target, or whose digest its runner is too old to name. No pin can name one,\
+            \ so the registry does not keep it for this target"
     SetTargetRunnerImageRequest:
       type: object
       required: [runnerImage]
@@ -5014,14 +5037,14 @@ paths:
   /system/api/pins/images-in-use:
     get:
       summary: "The images containers on the targets use, for the registry gc (qits-5448)"
-      description: "Every tag of the platform's own registry that a container on a target uses, whoever\
+      description: "Every tag and digest of the platform's own registry that a container on a target uses, whoever\
         \ started the container and whether it runs or is stopped. Every connected target is asked now;\
         \ one that is not connected counts with the last list it gave. qits-orchestrator's registry gc\
-        \ keeps every tag listed. These are no deployed versions: GET /system/api/pins has those"
+        \ keeps all of them. These are no deployed versions: GET /system/api/pins has those"
       operationId: listImagesInUse
       responses:
         "200":
-          description: "The tags to keep, by image then version"
+          description: "The tags and digests to keep"
           content:
             application/json:
               schema:
