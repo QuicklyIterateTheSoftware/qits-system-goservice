@@ -815,6 +815,78 @@ func (q *Queries) ListGrowingLeases(ctx context.Context) ([]Lease, error) {
 	return items, nil
 }
 
+const listLeasesEndedSince = `-- name: ListLeasesEndedSince :many
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest, memory_generation, memory_limit_generation, holder, host, claimant, claimed_at, last_report_at, reserved from lease
+where state = 'ENDED' and ended_at >= $1::timestamptz
+`
+
+func (q *Queries) ListLeasesEndedSince(ctx context.Context, since time.Time) ([]Lease, error) {
+	rows, err := q.db.Query(ctx, listLeasesEndedSince, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Lease
+	for rows.Next() {
+		var i Lease
+		if err := rows.Scan(
+			&i.ID,
+			&i.SlotType,
+			&i.OwnerApp,
+			&i.OwnerRef,
+			&i.ProjectID,
+			&i.WorkKey,
+			&i.PinTargetID,
+			&i.AvoidTargetID,
+			&i.TargetID,
+			&i.Priority,
+			&i.State,
+			&i.Spec,
+			&i.SpecHash,
+			&i.Adopt,
+			&i.ExitCode,
+			&i.Detail,
+			&i.RequestedAt,
+			&i.GrantedAt,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.EndingSince,
+			&i.EndingNudgedAt,
+			&i.CausationID,
+			&i.OomKills,
+			&i.OomEvents,
+			&i.MemoryPeakBytes,
+			&i.OomKilled,
+			&i.Resolvers,
+			&i.ResolversStale,
+			&i.Generation,
+			&i.ReleaseMemory,
+			&i.ReleaseMemoryRequested,
+			&i.ReleaseMemoryRequestedAt,
+			&i.MemoryLimitBytes,
+			&i.Role,
+			&i.Repository,
+			&i.ImageBuild,
+			&i.Digest,
+			&i.MemoryGeneration,
+			&i.MemoryLimitGeneration,
+			&i.Holder,
+			&i.Host,
+			&i.Claimant,
+			&i.ClaimedAt,
+			&i.LastReportAt,
+			&i.Reserved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLeasesFiltered = `-- name: ListLeasesFiltered :many
 select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest, memory_generation, memory_limit_generation, holder, host, claimant, claimed_at, last_report_at, reserved from lease
 where (
@@ -841,6 +913,81 @@ func (q *Queries) ListLeasesFiltered(ctx context.Context, arg ListLeasesFiltered
 		arg.TargetID,
 		arg.OwnerApp,
 	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Lease
+	for rows.Next() {
+		var i Lease
+		if err := rows.Scan(
+			&i.ID,
+			&i.SlotType,
+			&i.OwnerApp,
+			&i.OwnerRef,
+			&i.ProjectID,
+			&i.WorkKey,
+			&i.PinTargetID,
+			&i.AvoidTargetID,
+			&i.TargetID,
+			&i.Priority,
+			&i.State,
+			&i.Spec,
+			&i.SpecHash,
+			&i.Adopt,
+			&i.ExitCode,
+			&i.Detail,
+			&i.RequestedAt,
+			&i.GrantedAt,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.EndingSince,
+			&i.EndingNudgedAt,
+			&i.CausationID,
+			&i.OomKills,
+			&i.OomEvents,
+			&i.MemoryPeakBytes,
+			&i.OomKilled,
+			&i.Resolvers,
+			&i.ResolversStale,
+			&i.Generation,
+			&i.ReleaseMemory,
+			&i.ReleaseMemoryRequested,
+			&i.ReleaseMemoryRequestedAt,
+			&i.MemoryLimitBytes,
+			&i.Role,
+			&i.Repository,
+			&i.ImageBuild,
+			&i.Digest,
+			&i.MemoryGeneration,
+			&i.MemoryLimitGeneration,
+			&i.Holder,
+			&i.Host,
+			&i.Claimant,
+			&i.ClaimedAt,
+			&i.LastReportAt,
+			&i.Reserved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLeasesLiveOrWithID = `-- name: ListLeasesLiveOrWithID :many
+select id, slot_type, owner_app, owner_ref, project_id, work_key, pin_target_id, avoid_target_id, target_id, priority, state, spec, spec_hash, adopt, exit_code, detail, requested_at, granted_at, started_at, ended_at, ending_since, ending_nudged_at, causation_id, oom_kills, oom_events, memory_peak_bytes, oom_killed, resolvers, resolvers_stale, generation, release_memory, release_memory_requested, release_memory_requested_at, memory_limit_bytes, role, repository, image_build, digest, memory_generation, memory_limit_generation, holder, host, claimant, claimed_at, last_report_at, reserved from lease
+where state in ('QUEUED', 'GRANTED', 'RUNNING', 'EXITED', 'FAILED', 'ENDING')
+   or id = any($1::uuid[])
+`
+
+// The next two are what the live stream reads after a change (qits-5566). The first comes with every
+// commit while somebody listens, so it goes by indexes only, past the thousands of ENDED leases.
+func (q *Queries) ListLeasesLiveOrWithID(ctx context.Context, ids []string) ([]Lease, error) {
+	rows, err := q.db.Query(ctx, listLeasesLiveOrWithID, ids)
 	if err != nil {
 		return nil, err
 	}

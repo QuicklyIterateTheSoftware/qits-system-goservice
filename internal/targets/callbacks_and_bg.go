@@ -998,13 +998,14 @@ func (s *Service) abandonLease(ctx context.Context, targetLease store.Lease, now
 	}
 }
 
-// RetentionTick deletes expired ENDED leases in bounded batches.
+// RetentionTick deletes expired ENDED leases in bounded batches, and the disk history past its time.
 func (s *Service) RetentionTick(ctx context.Context, now time.Time) {
 	_, _ = s.q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{
 		AgentCutoff: now.Add(-s.cfg.Targets.AgentLeaseRetention),
 		Cutoff:      now.Add(-s.cfg.Targets.LeaseRetention),
 		Batch:       int32(maxInt(1, s.cfg.Targets.LeaseRetentionBatch)),
 	})
+	_ = s.q.DeleteOldTargetDiskHistory(ctx, now.Add(-DiskHistoryKeep))
 }
 
 // HealthTick runs periodic health checks against all connected targets.

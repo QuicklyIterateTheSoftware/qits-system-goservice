@@ -30,6 +30,17 @@ where (
   and (sqlc.narg('owner_app')::text is null or owner_app = sqlc.narg('owner_app')::text)
 order by requested_at, id;
 
+-- The next two are what the live stream reads after a change (qits-5566). The first comes with every
+-- commit while somebody listens, so it goes by indexes only, past the thousands of ENDED leases.
+-- name: ListLeasesLiveOrWithID :many
+select * from lease
+where state in ('QUEUED', 'GRANTED', 'RUNNING', 'EXITED', 'FAILED', 'ENDING')
+   or id = any(sqlc.arg('ids')::uuid[]);
+
+-- name: ListLeasesEndedSince :many
+select * from lease
+where state = 'ENDED' and ended_at >= sqlc.arg('since')::timestamptz;
+
 -- name: ListQueuedLeases :many
 select * from lease
 where state = 'QUEUED'

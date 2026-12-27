@@ -3486,6 +3486,21 @@
       "dependsOn": [],
       "operations": [
         {
+          "operationId": "getTargetDiskHistory",
+          "method": "GET",
+          "path": "/system/api/targets/{targetId}/disk-history",
+          "status": 200,
+          "file": "a-target-reporting-its-usage/getTargetDiskHistory.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.points[*].at"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
           "operationId": "getTargetsUsage",
           "method": "GET",
           "path": "/system/api/targets/usage",
@@ -5298,26 +5313,6 @@
               "$.occurredAt",
               "$.startedAt",
               "$.until"
-            ],
-            "strings": []
-          }
-        }
-      ]
-    },
-    {
-      "name": "usage-reported",
-      "events": [
-        {
-          "name": "TargetUsageChanged",
-          "file": "events/usage-reported.TargetUsageChanged.json",
-          "frozen": {
-            "ids": [
-              "$.eventId",
-              "$.targetId"
-            ],
-            "instants": [
-              "$.occurredAt",
-              "$.sampledAt"
             ],
             "strings": []
           }

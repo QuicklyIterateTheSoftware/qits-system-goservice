@@ -719,6 +719,25 @@
       ]
     },
     {
+      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.TargetDiskHistory",
+      "table": "target_disk_history",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "getTargetDiskHistory",
+          "method": "GET",
+          "path": "/system/api/targets/{id}/disk-history",
+          "dto": "TargetDiskHistory",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
       "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.TargetImagesInUse",
       "table": "target_images_in_use",
       "marking": "domain",

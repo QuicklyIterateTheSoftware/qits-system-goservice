@@ -56,7 +56,7 @@ the one line it answers, as root, on the node:
 ## How long the events are kept (qits-5391)
 
 Each event declares it (`internal/targets/events.go`): `TargetDeleted` for good;
-`TargetLeaseChanged` and `TargetUsageChanged` 10 days; `TargetLoginChanged`,
+`TargetLeaseChanged` 10 days; `TargetLoginChanged`,
 `TargetConnectionChanged`, `TargetRenamed`, `TargetOomKilled`, `TargetMaintenanceStarted` and
 `TargetMaintenanceEnded` 30 days.
 
@@ -72,6 +72,21 @@ and settings are none: they are read from the lease. So a `TargetLeaseChanged` i
 
 A resize, a growth's grant, a limit dropped to idle, and a new `detail` (why it waits, an image
 pull) send none.
+
+## The live stream of the leases (qits-5566)
+
+`GET /system/api/live` sends every change of a lease after its commit, as server-sent events (package
+`live` of qits-integrations-golib): first the leases that `listLeases` answers for the caller, then
+`ready`, then the changes. Roles, scope and the filters `slotType`, `targetId` and `ownerApp` are those of
+`listLeases` (`leaseScope`). qits-system-golib has the client (`leases.Client.FollowLeases`).
+
+`internal/targets/live.go`: a commit only wakes one reader, which reads the leases by index and
+publishes them; the hub sends each connection what is new to it. So a write of a lease cannot be
+forgotten as long as it goes through `withTx`, and the allocation pass waits for nothing. Every 5 s a
+second read finds what another instance changed. Nobody connected: nothing is read.
+
+An ended lease sends `ENDED` with its exit code, and never `gone` behind it. One that ended while a
+reader was away is not in the state it gets, and it reads that lease by its id.
 
 ## A target is named by its name (qits-4393)
 
@@ -279,12 +294,24 @@ with nothing to warn beforehand and no history to read afterwards. Now:
   leaves CRIT. `qits observe rules list` shows them. A rule pools every series of its metric, which
   is why it reads the lowest-target gauges rather than the per-target ones.
 - **History.** qits-observability's telemetry buffer keeps about an hour of qits-system-go's
-  metrics (a per-source byte quota and 120 points per series), so the day-long history is the
-  events log: each target's `TargetUsageChanged` carries `diskUsedBytes` and `diskTotalBytes`, and
-  qits-events keeps it for 10 days (`qits events query --filter=TargetUsageChanged --since 1d --limit 1000`).
-  It is published at most every `QITS_SYSTEM_TARGETS_USAGE_PUBLISH_INTERVAL` (5 s) when a figure
-  moved, and now also at least every `QITS_SYSTEM_TARGETS_USAGE_HEARTBEAT_INTERVAL` (5 min, `0`
-  turns it off) when none did, so a quiet target leaves no gap longer than that either.
+  metrics (a per-source byte quota and 120 points per series), so qits-system keeps the longer
+  history itself (qits-5566, `internal/targets/disk_history.go`, table `target_disk_history`): per
+  target and five minutes the lowest free bytes and the size of the disk, for 10 days.
+  `GET /system/api/targets/{id}/disk-history?hours=24` answers it, oldest first; `{id}` is the
+  target's name, `hours` is 1 to 240 (24 when absent), and every role that may read
+  `targets/usage` may call it, `qits:agent` included:
+
+      {"name": "ws-proof", "points": [
+        {"at": "2026-12-27T14:00:00Z", "lowestFreeBytes": 492565823488, "totalBytes": 649296347136}]}
+
+  Five minutes without a report have no point. A row is written with the first report of its five
+  minutes, again when the free disk fell by 1 GiB more, and once more, exact, with the first report
+  after them. While the database takes no writes, up to a day waits in memory. The rows older than 10
+  days go with the hourly clean-up of the leases (`QITS_SYSTEM_LEASES_RETENTION_INTERVAL`).
+  The days before the release of this table are only in the events log, in `TargetUsageChanged`
+  (`diskUsedBytes`, `diskTotalBytes`). It is no longer sent, as measurements are no events, and
+  qits-events keeps each one for 10 days, so 10 days after that release the last is gone:
+  `qits events query --filter=TargetUsageChanged --since 1d --limit 1000`.
 
 ## A runner image per target (qits-4294)
 
