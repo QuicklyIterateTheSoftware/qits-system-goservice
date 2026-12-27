@@ -14,9 +14,6 @@ func TestAFailedReadIsNotAMissingThing(t *testing.T) {
 	scriptRunner(s)
 	rel := "Bearer " + s.env.Idp.MintSub(t, "dev-qits-release", "qits:system")
 	lease := s.releaseOnLab("rr-failed-read")
-	exec := ids.New().String()
-	s.sql(`insert into lease_exec (id, lease_id, argv, env_keys, secret_env, state, exit_code, created_at, started_at, ended_at)
-		values ($1, $2, '["make"]'::jsonb, '[]'::jsonb, false, 'EXITED', 1, now(), now(), now())`, exec, lease)
 	leases := "/system/api/leases/"
 
 	for name, c := range map[string]struct{ table, bearer, method, path, missing string }{
@@ -24,9 +21,6 @@ func TestAFailedReadIsNotAMissingThing(t *testing.T) {
 		"a lease":            {"lease", rel, "GET", leases + lease, leases + ids.New().String()},
 		"the end of a lease": {"lease", rel, "DELETE", leases + lease, leases + ids.New().String()},
 		"a lease's log":      {"lease", s.alice, "GET", leases + lease + "/logs", leases + ids.New().String() + "/logs"},
-		"a command":          {"lease_exec", rel, "GET", leases + lease + "/execs/" + exec, leases + lease + "/execs/" + ids.New().String()},
-		"the end of a command": {"lease_exec", rel, "POST", leases + lease + "/execs/" + exec + "/cancel",
-			leases + lease + "/execs/" + ids.New().String() + "/cancel"},
 		"a target's containers": {"target", s.alice, "GET", "/system/api/targets/" + s.lab + "/docker/containers",
 			"/system/api/targets/nowhere/docker/containers"},
 	} {

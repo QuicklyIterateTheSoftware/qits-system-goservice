@@ -257,54 +257,6 @@ func TestDecodeDockerResult(t *testing.T) {
 	}
 }
 
-func TestDecodeExecResult(t *testing.T) {
-	env := roundTrip(t, map[string]any{
-		"type": TypeExecResult, "requestId": "r1", "status": "ok", "detail": "d", "text": "hi", "offset": 16, "more": true,
-		"execs": []any{
-			map[string]any{"execId": "e1", "state": "exited", "exitCode": 0, "oomKilled": false, "detail": "done"},
-			42,
-		},
-	})
-	r, err := DecodeExecResult(env.Raw)
-	if err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if r.RequestID != "r1" || r.Status != "OK" || *r.Detail != "d" || *r.Text != "hi" || *r.Offset != 16 || !r.More {
-		t.Fatalf("result = %+v", r)
-	}
-	if len(r.Execs) != 1 || r.Execs[0].ExecID != "e1" || r.Execs[0].State != "EXITED" || *r.Execs[0].ExitCode != 0 || *r.Execs[0].OomKilled || *r.Execs[0].Detail != "done" {
-		t.Fatalf("execs = %+v", r.Execs)
-	}
-	if bare, err := DecodeExecResult(map[string]any{"requestId": "r", "status": "OK"}); err != nil || bare.Execs == nil || len(bare.Execs) != 0 {
-		t.Fatalf("bare = %+v, %v", bare, err)
-	}
-	for _, m := range []map[string]any{{"status": "OK"}, {"requestId": "r1"}} {
-		if _, err := DecodeExecResult(m); err == nil || !strings.Contains(err.Error(), "missing requestId or status") {
-			t.Errorf("DecodeExecResult(%v) err = %v", m, err)
-		}
-	}
-}
-
-func TestDecodeExecExited(t *testing.T) {
-	env := roundTrip(t, map[string]any{
-		"type": TypeExecExited, "leaseId": "l1", "execId": "e1", "state": "exited", "exitCode": 137, "oomKilled": true, "detail": "oom",
-	})
-	e, err := DecodeExecExited(env.Raw)
-	if err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if e.LeaseID != "l1" || e.Report.ExecID != "e1" || e.Report.State != "EXITED" || *e.Report.ExitCode != 137 || !*e.Report.OomKilled || *e.Report.Detail != "oom" {
-		t.Fatalf("exited = %+v", e)
-	}
-	for _, m := range []map[string]any{
-		{"execId": "e", "state": "s"}, {"leaseId": "l", "state": "s"}, {"leaseId": "l", "execId": "e"},
-	} {
-		if _, err := DecodeExecExited(m); err == nil || !strings.Contains(err.Error(), "missing leaseId, execId or state") {
-			t.Errorf("DecodeExecExited(%v) err = %v", m, err)
-		}
-	}
-}
-
 func TestBuildAck(t *testing.T) {
 	ack := roundTrip(t, BuildAck(4, []string{"l1"}, map[string]any{"slotImages": map[string]any{"workspace": "img"}}))
 	if ack.Type != TypeAck || ack.Raw["capabilityVersion"] != float64(CapabilityVersion) || ack.Raw["slots"] != float64(4) {
@@ -364,29 +316,6 @@ func TestBuildDockerCarriesEveryArgument(t *testing.T) {
 	// A nil argv is null on the wire, never an empty list.
 	if raw, _ := Encode(BuildDocker("r2", "PS", nil, nil, nil, nil, nil)); !strings.Contains(string(raw), `"argv":null`) {
 		t.Fatalf("nil argv encoded as %s", raw)
-	}
-}
-
-func TestBuildExec(t *testing.T) {
-	execID, workdir, workKey := "e1", "/w", "wk"
-	offset := int64(9)
-	secret := true
-	got := roundTrip(t, BuildExec("r1", "START", "l1", &execID, []string{"sh"}, map[string]string{"A": "b"}, &workdir, &offset, &workKey, &secret, []string{"e1", "e2"}, true)).Raw
-	want := map[string]any{
-		"type": "exec", "requestId": "r1", "op": "START", "leaseId": "l1", "execId": "e1", "argv": []any{"sh"},
-		"env": map[string]any{"A": "b"}, "workdir": "/w", "offset": float64(9), "workVolume": "wk", "secretEnv": true,
-		"execIds": []any{"e1", "e2"}, "secretFiles": true,
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("exec = %v\nwant %v", got, want)
-	}
-	// Defaults: env is an empty object, argv and execIds null, secretFiles absent.
-	bare := roundTrip(t, BuildExec("r2", "LIST", "l1", nil, nil, nil, nil, nil, nil, nil, []string{}, false)).Raw
-	if !reflect.DeepEqual(bare["env"], map[string]any{}) || bare["argv"] != nil || bare["execIds"] != nil || bare["execId"] != nil {
-		t.Fatalf("bare exec = %v", bare)
-	}
-	if _, has := bare["secretFiles"]; has {
-		t.Fatalf("secretFiles sent when false: %v", bare)
 	}
 }
 

@@ -166,8 +166,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	)
 	healthMgr := runner.NewHealthManager(registry, cfg.Targets.HealthTimeout)
 	dockerMgr := runner.NewDockerManager(registry, cfg.Targets.DockerTimeout)
-	execMgr := runner.NewExecManager(registry, cfg.Targets.ExecTimeout)
-	imageBuildMgr := runner.NewImageBuildManager(registry, cfg.Targets.ExecStartTimeout)
+	imageBuildMgr := runner.NewImageBuildManager(registry, cfg.Targets.ImageBuildTimeout)
 	signInMgr := runner.NewSignInManager(registry, cfg.Targets.SignInTimeout)
 	addresses := runner.NewAddresses(cfg)
 	installScript := runner.NewInstallScript(addresses, pins)
@@ -179,7 +178,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 
 	// Wire eventstream bus after targets service so listeners can invoke targetSvc.
 	targetSvc := targets.NewService(
-		pool.Pool, cfg, registry, healthMgr, dockerMgr, execMgr, imageBuildMgr, signInMgr,
+		pool.Pool, cfg, registry, healthMgr, dockerMgr, imageBuildMgr, signInMgr,
 		addresses, pins, installScript, commissioner, projectsClient, eventsPub, loginIssues, log,
 	)
 	defer targetSvc.Close()
@@ -221,7 +220,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 		}
 	}
 
-	runnerSocket := runner.NewSocketHandler(registry, healthMgr, dockerMgr, execMgr, imageBuildMgr, signInMgr, targetSvc, log)
+	runnerSocket := runner.NewSocketHandler(registry, healthMgr, dockerMgr, imageBuildMgr, signInMgr, targetSvc, log)
 
 	// Startup tasks.
 	termSessions.BootSweep(ctx)

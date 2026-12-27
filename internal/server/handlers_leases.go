@@ -189,73 +189,6 @@ func (s *Server) handleRefreshLease(ctx context.Context, call apigen.RefreshLeas
 	return apigen.RefreshLease200(v), nil
 }
 
-// --- Lease Execs ---
-
-func (s *Server) handleListLeaseExecs(ctx context.Context, call apigen.ListLeaseExecsCall) (none apigen.ListLeaseExecsAnswer, _ error) {
-	var keyPtr *string
-	if k := strings.TrimSpace(call.Key()); k != "" {
-		keyPtr = &k
-	}
-	rows, err := s.deps.Targets.ListLeaseExecs(ctx, call.ID(), keyPtr)
-	if err != nil {
-		return none, err
-	}
-	return apigen.ListLeaseExecs200(rows), nil
-}
-
-func (s *Server) handleStartLeaseExec(ctx context.Context, call apigen.StartLeaseExecCall) (none apigen.StartLeaseExecAnswer, _ error) {
-	r := requestOf(ctx)
-	b, err := bodyOf(call.Body)
-	if err != nil {
-		return none, err
-	}
-	in := targets.StartExecInput{Argv: b.Argv, Script: b.Script, Env: b.Env, Workdir: b.Workdir, WorkKey: b.WorkKey, Key: b.Key,
-		SecretEnv: orZero(b.SecretEnv), SecretFiles: orZero(b.SecretFiles),
-	}
-	v, created, err := s.deps.Targets.StartLeaseExec(ctx, call.ID(), s.ownerApp(r), isOperator(r), in)
-	if err != nil {
-		return none, err
-	}
-	if created {
-		return apigen.StartLeaseExec201(v), nil
-	}
-	return apigen.StartLeaseExec200(v), nil
-}
-
-func (s *Server) handleGetLeaseExec(ctx context.Context, call apigen.GetLeaseExecCall) (none apigen.GetLeaseExecAnswer, _ error) {
-	v, err := s.deps.Targets.GetLeaseExecView(ctx, call.ID(), call.ExecID())
-	if err != nil {
-		return none, err
-	}
-	return apigen.GetLeaseExec200(v), nil
-}
-
-func (s *Server) handleLeaseExecLogPage(ctx context.Context, call apigen.LeaseExecLogPageCall) (none apigen.LeaseExecLogPageAnswer, _ error) {
-	r := requestOf(ctx)
-	var cursor int64
-	if raw := strings.TrimSpace(call.Cursor()); raw != "" {
-		n, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || n < 0 {
-			return none, syserr.BadRequest("cursor must be a non-negative integer")
-		}
-		cursor = n
-	}
-	page, err := s.deps.Targets.ReadLeaseExecLog(ctx, call.ID(), call.ExecID(), s.ownerApp(r), isOperator(r), cursor)
-	if err != nil {
-		return none, err
-	}
-	return apigen.LeaseExecLogPage200(page), nil
-}
-
-func (s *Server) handleCancelLeaseExec(ctx context.Context, call apigen.CancelLeaseExecCall) (none apigen.CancelLeaseExecAnswer, _ error) {
-	r := requestOf(ctx)
-	v, err := s.deps.Targets.CancelLeaseExec(ctx, call.ID(), call.ExecID(), s.ownerApp(r), isOperator(r))
-	if err != nil {
-		return none, err
-	}
-	return apigen.CancelLeaseExec200(v), nil
-}
-
 // --- Lease Image Builds ---
 
 func (s *Server) handleBeginLeaseImageBuild(ctx context.Context, call apigen.BeginLeaseImageBuildCall) (none apigen.BeginLeaseImageBuildAnswer, _ error) {
@@ -642,7 +575,7 @@ func parseLineStamp(line string) *time.Time {
 }
 
 // logPageCallRefusal is the refusal of a log page the runner did not answer: 409 TARGET_UNAVAILABLE
-// while the target is not connected, as for a command's log (qits-3969).
+// while the target is not connected (qits-3969).
 func logPageCallRefusal(err error, leaseID string) error {
 	var se *syserr.Error
 	if errors.As(err, &se) && se.Code == syserr.TargetOffline {

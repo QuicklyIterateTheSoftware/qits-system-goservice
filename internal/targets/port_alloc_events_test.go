@@ -88,7 +88,6 @@ func TestAllocANilOrUnwiredEventsPublishNothing(t *testing.T) {
 	nilEvents.ConnectionChanged(ctx, "t", "n", true, apigen.TargetConnectionStateConnected, nil, nil)
 	nilEvents.TargetDeleted(ctx, "t", "n")
 	nilEvents.OomKilled(ctx, store.Target{}, 1, nil, nil)
-	nilEvents.ExecChanged(ctx, store.Lease{}, store.LeaseExec{})
 	nilEvents.UsageChanged(ctx, "t", "n", nil, nil, nil, nil, nil, nil, time.Time{})
 	nilEvents.MaintenanceStarted(ctx, "t", "n", MaintenanceStatus{})
 	nilEvents.MaintenanceEnded(ctx, "t", "n", nil, time.Time{}, "")
@@ -147,16 +146,6 @@ func TestAllocEveryEventCarriesWhatItsJavaRecordCarried(t *testing.T) {
 	}
 	if l := oom[0]["leaseIds"].([]any); len(l) != 0 {
 		t.Fatalf("lease ids default to empty: %v", l)
-	}
-
-	wk := "rel-qits-rr-1"
-	exit := int32(1)
-	e.ExecChanged(ctx, store.Lease{ID: "l1", OwnerApp: "qits-release", OwnerRef: "r", WorkKey: &wk}, store.LeaseExec{ID: "x1", State: "FAILED", ExitCode: &exit})
-	own := "own-key"
-	e.ExecChanged(ctx, store.Lease{ID: "l1", WorkKey: &wk}, store.LeaseExec{ID: "x2", WorkKey: &own, State: "RUNNING"})
-	ex := o.named("TargetExecChanged")
-	if len(ex) != 2 || ex[0]["workKey"] != wk || ex[0]["exitCode"] != float64(1) || ex[1]["workKey"] != own {
-		t.Fatalf("exec %v", ex)
 	}
 
 	busy, cores := 12.5, 8
@@ -257,11 +246,10 @@ func TestAllocAFailedPublishOfEveryOtherEventIsLoggedNotRaised(t *testing.T) {
 	e.ConnectionChanged(ctx, "t", "n", true, apigen.TargetConnectionStateConnected, nil, nil)
 	e.TargetDeleted(ctx, "t", "n")
 	e.OomKilled(ctx, store.Target{ID: "t"}, 1, nil, []string{"l"})
-	e.ExecChanged(ctx, store.Lease{}, store.LeaseExec{ID: "x"})
 	e.UsageChanged(ctx, "t", "n", nil, nil, nil, nil, nil, nil, time.Now())
 	e.MaintenanceStarted(ctx, "t", "n", MaintenanceStatus{})
 	e.MaintenanceEnded(ctx, "t", "n", nil, time.Now(), "ops")
-	for _, name := range []string{"TargetLoginChanged", "TargetConnectionChanged", "TargetDeleted", "TargetOomKilled", "TargetExecChanged", "TargetUsageChanged", "TargetMaintenanceStarted", "TargetMaintenanceEnded"} {
+	for _, name := range []string{"TargetLoginChanged", "TargetConnectionChanged", "TargetDeleted", "TargetOomKilled", "TargetUsageChanged", "TargetMaintenanceStarted", "TargetMaintenanceEnded"} {
 		if !strings.Contains(buf.String(), "failed to publish "+name) {
 			t.Errorf("%s: not logged", name)
 		}

@@ -31,15 +31,6 @@ func TestNonUUIDLookupsReturnNotFoundOrBadRequest(t *testing.T) {
 		}
 	}
 
-	if _, err := svc.GetLeaseExecView(ctx, "01a28489-bcd2-75ac-bbe3-6f20d705958d", "not-a-uuid"); err == nil {
-		t.Fatal("expected error for non-UUID exec id")
-	} else {
-		var se *syserr.Error
-		if !errors.As(err, &se) || se.Status != http.StatusNotFound {
-			t.Fatalf("GetLeaseExecView(non-UUID) = %v, want 404 NotFound", err)
-		}
-	}
-
 	badTarget := "not-a-uuid"
 	if _, err := svc.ListLeases(ctx, LeaseFilter{TargetID: &badTarget}); err == nil {
 		t.Fatal("expected error for non-UUID targetId filter")

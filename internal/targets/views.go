@@ -32,8 +32,6 @@ type (
 	HealthCheckRequestedView      = apigen.TargetHealthCheckRequested
 	RegistrationCheckView         = apigen.TargetRegistrationCheck
 	LeaseView                     = apigen.Lease
-	LeaseExecView                 = apigen.LeaseExec
-	LeaseExecLogPageView          = apigen.LeaseExecLogPage
 	ReleasePreparerView           = apigen.ReleasePreparer
 	WorkVolumeView                = apigen.WorkVolume
 	WarmImageView                 = apigen.WarmImage
@@ -239,33 +237,6 @@ func AppliedMemoryLimitBytes(l store.Lease) *int64 {
 		return nil
 	}
 	return l.MemoryLimitBytes
-}
-
-func LeaseExecToView(e store.LeaseExec) LeaseExecView {
-	argv := []string{}
-	if len(e.Argv) > 0 {
-		_ = json.Unmarshal(e.Argv, &argv)
-	}
-	envKeys := []string{}
-	if len(e.EnvKeys) > 0 {
-		_ = json.Unmarshal(e.EnvKeys, &envKeys)
-	}
-	return LeaseExecView{
-		ID:        e.ID,
-		LeaseID:   e.LeaseID,
-		WorkKey:   e.WorkKey,
-		Argv:      argv,
-		EnvKeys:   envKeys,
-		Workdir:   e.Workdir,
-		Key:       e.StartKey,
-		State:     enum(apigen.ParseLeaseExecState, e.State),
-		ExitCode:  e.ExitCode,
-		OomKilled: e.OomKilled,
-		Detail:    e.Detail,
-		CreatedAt: e.CreatedAt,
-		StartedAt: e.StartedAt,
-		EndedAt:   e.EndedAt,
-	}
 }
 
 func WorkVolumeToView(v store.WorkVolume) WorkVolumeView {

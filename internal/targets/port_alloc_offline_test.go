@@ -10,7 +10,7 @@ import (
 
 // OfflineTargetsTest, its failures: the sweep of a target offline past the grace, when the database
 // refuses one of its steps. A step that fails takes nothing with it that it could not finish: the
-// volumes stay held when they could not be lost, and a lease or command it could not end stays live.
+// volumes stay held when they could not be lost, and a lease it could not end stays live.
 
 type allocOfflineCase struct {
 	name         string
@@ -18,7 +18,6 @@ type allocOfflineCase struct {
 	breakSQL     func(f *offlineFleet)
 	restoreSQL   func(f *offlineFleet)
 	lost, ended  int
-	failedExecs  int
 	volumeIsLost bool
 }
 
@@ -44,17 +43,7 @@ func TestAllocWhatTheOfflineSweepDoesWhenTheDatabaseFailsAStep(t *testing.T) {
 			name:       "the lease cannot be ended",
 			breakSQL:   func(f *offlineFleet) { f.allocRefuse("lease", "update") },
 			restoreSQL: func(f *offlineFleet) { f.allocAllow("lease") },
-			lost:       1, ended: 0, failedExecs: 1, volumeIsLost: true,
-		},
-		{
-			name:       "the command cannot be failed",
-			breakSQL:   func(f *offlineFleet) { f.allocRefuse("lease_exec", "update") },
-			restoreSQL: func(f *offlineFleet) { f.allocAllow("lease_exec") },
-			lost:       1, ended: 1, failedExecs: 0, volumeIsLost: true,
-		},
-		{
-			name: "the commands cannot be read", breakSQL: rename("lease_exec", "lease_exec_x"), restoreSQL: rename("lease_exec_x", "lease_exec"),
-			lost: 1, ended: 1, failedExecs: 0, volumeIsLost: true,
+			lost:       1, ended: 0, volumeIsLost: true,
 		},
 	}
 	for _, c := range cases {
@@ -66,16 +55,15 @@ func TestAllocWhatTheOfflineSweepDoesWhenTheDatabaseFailsAStep(t *testing.T) {
 				f.allocExec("update work_volume set purge_requested_at=now() where work_key=$1", wk)
 			}
 			id := f.allocLease(allocLeaseSpec{slot: "RELEASE", owner: admitRelease, ownerRef: "c1", state: "RUNNING", target: &f.lab, workKey: &wk, releaseMB: allocI32(0)})
-			exec := f.command(id, wk)
 			since := f.drop(f.lab)
 
 			c.breakSQL(f)
 			swept := f.svc.OfflineTargetsTick(f.ctx, since.Add(offlineGrace+time.Second))
 			c.restoreSQL(f)
 
-			if len(swept.Lost) != c.lost || len(swept.Ended) != c.ended || len(swept.FailedExecs) != c.failedExecs {
-				t.Fatalf("swept %d lost, %d ended, %d commands failed; want %d, %d, %d",
-					len(swept.Lost), len(swept.Ended), len(swept.FailedExecs), c.lost, c.ended, c.failedExecs)
+			if len(swept.Lost) != c.lost || len(swept.Ended) != c.ended {
+				t.Fatalf("swept %d lost, %d ended; want %d, %d",
+					len(swept.Lost), len(swept.Ended), c.lost, c.ended)
 			}
 			if c.lost == 0 && !swept.Empty() {
 				t.Fatal("an empty sweep says so")
@@ -86,9 +74,6 @@ func TestAllocWhatTheOfflineSweepDoesWhenTheDatabaseFailsAStep(t *testing.T) {
 			}
 			if wantEnded := c.ended == 1; (f.leaseRow(id).State == apigen.ListLeasesStateEnded.String()) != wantEnded {
 				t.Fatalf("lease %s, want ended=%v", f.leaseRow(id).State, wantEnded)
-			}
-			if wantFailed := c.failedExecs == 1; (f.execRow(exec).State == "FAILED") != wantFailed {
-				t.Fatalf("command %s, want failed=%v", f.execRow(exec).State, wantFailed)
 			}
 		})
 	}

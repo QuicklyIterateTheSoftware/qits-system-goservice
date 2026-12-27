@@ -24,7 +24,6 @@ const (
 	NameTargetDeleted            = "TargetDeleted"
 	NameTargetRenamed            = "TargetRenamed"
 	NameTargetOomKilled          = "TargetOomKilled"
-	NameTargetExecChanged        = "TargetExecChanged"
 	NameTargetUsageChanged       = "TargetUsageChanged"
 	NameTargetMaintenanceStarted = "TargetMaintenanceStarted"
 	NameTargetMaintenanceEnded   = "TargetMaintenanceEnded"
@@ -37,7 +36,6 @@ var keeps = map[string]eventstream.Keep{
 	NameTargetDeleted: eventstream.KeepForever,
 
 	NameTargetLeaseChanged: eventstream.KeepDays(10),
-	NameTargetExecChanged:  eventstream.KeepDays(10),
 	NameTargetUsageChanged: eventstream.KeepDays(10),
 
 	NameTargetLoginChanged:       eventstream.KeepDays(30),
@@ -199,20 +197,6 @@ type targetOomKilledEvent struct {
 	ProjectIDs     []string  `json:"projectIds"`
 	LeaseIDs       []string  `json:"leaseIds"`
 	OccurredAt     time.Time `json:"occurredAt"`
-}
-
-type targetExecChangedEvent struct {
-	EventID    string    `json:"eventId"`
-	LeaseID    string    `json:"leaseId"`
-	ExecID     string    `json:"execId"`
-	OwnerApp   string    `json:"ownerApp"`
-	OwnerRef   string    `json:"ownerRef"`
-	WorkKey    *string   `json:"workKey"`
-	State      string    `json:"state"`
-	ExitCode   *int32    `json:"exitCode"`
-	OomKilled  *bool     `json:"oomKilled"`
-	Detail     *string   `json:"detail"`
-	OccurredAt time.Time `json:"occurredAt"`
 }
 
 type targetUsageChangedEvent struct {
@@ -421,32 +405,6 @@ func (e *Events) OomKilled(ctx context.Context, target store.Target, delta int64
 	}
 	if err := e.outbox.Publish(ctx, NameTargetOomKilled, ev); err != nil {
 		e.log.Warn("failed to publish TargetOomKilled", "targetId", target.ID, "error", err)
-	}
-}
-
-func (e *Events) ExecChanged(ctx context.Context, lease store.Lease, exec store.LeaseExec) {
-	if e == nil || e.outbox == nil {
-		return
-	}
-	wk := exec.WorkKey
-	if wk == nil {
-		wk = lease.WorkKey
-	}
-	ev := targetExecChangedEvent{
-		EventID:    ids.New().String(),
-		LeaseID:    lease.ID,
-		ExecID:     exec.ID,
-		OwnerApp:   lease.OwnerApp,
-		OwnerRef:   lease.OwnerRef,
-		WorkKey:    wk,
-		State:      exec.State,
-		ExitCode:   exec.ExitCode,
-		OomKilled:  exec.OomKilled,
-		Detail:     exec.Detail,
-		OccurredAt: time.Now().UTC(),
-	}
-	if err := e.outbox.Publish(ctx, NameTargetExecChanged, ev); err != nil {
-		e.log.Warn("failed to publish TargetExecChanged", "execId", exec.ID, "error", err)
 	}
 }
 

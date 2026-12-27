@@ -112,7 +112,6 @@ func (s *Server) registerRoutesOn(m Mux) {
 	m.Handle("/system/q/", http.StripPrefix("/system", qMux))
 
 	apigen.RegisterLeaseController(m, s, s.gate, failed, wire)
-	apigen.RegisterLeaseExecController(m, s, s.gate, failed, wire)
 	apigen.RegisterLeaseImageBuildController(m, s, s.gate, failed, wire)
 	apigen.RegisterLeaseLogPageController(m, s, s.gate, failed, wire)
 	apigen.RegisterLeaseLogsController(m, s, s.gate, failed, wire)
@@ -149,11 +148,6 @@ var rules = map[apicall.Operation]rule{
 	apigen.OpCreateLease:                     {rolesLeaseOwnerOrOp, false},
 	apigen.OpEndLease:                        {rolesLeaseOwnerOrOp, false},
 	apigen.OpGetLease:                        {rolesReadAll, false},
-	apigen.OpListLeaseExecs:                  {rolesReadAll, false},
-	apigen.OpStartLeaseExec:                  {rolesLeaseOwnerOrOp, false},
-	apigen.OpGetLeaseExec:                    {rolesReadAll, false},
-	apigen.OpCancelLeaseExec:                 {rolesLeaseOwnerOrOp, false},
-	apigen.OpLeaseExecLogPage:                {rolesLeaseOwnerOrOp, false},
 	apigen.OpBeginLeaseImageBuild:            {rolesLeaseOwnerOrOp, false},
 	apigen.OpEndLeaseImageBuild:              {rolesLeaseOwnerOrOp, false},
 	apigen.OpLeaseLogPage:                    {rolesLeaseOwnerOrOp, false},

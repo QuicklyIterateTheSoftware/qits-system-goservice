@@ -35,8 +35,6 @@ const (
 	gmDeskLeaseID        = "00000000-0000-4000-8000-000000000003"
 	gmWorkspaceLeaseID   = "00000000-0000-4000-8000-000000000004"
 	gmQueuedReleaseID    = "00000000-0000-4000-8000-000000000005"
-	gmExecID             = "00000000-0000-4000-8000-000000000006"
-	gmEarlierExecID      = "00000000-0000-4000-8000-000000000007"
 	gmProjectID          = "00000000-0000-4000-8000-000000000010"
 	gmProjectSlug        = "qits"
 	gmSizingLeaseID      = "00000000-0000-4000-8000-0000000000c1"
@@ -61,13 +59,9 @@ const (
 	gmReleaseImage   = "registry.qits.wohlben.eu/qits/build-images/maven:2026.1"
 	gmWarmVersion    = "2026.1"
 
-	gmExecKey        = "verify-1"
-	gmEarlierExecKey = "verify-0"
-	gmExecLog        = "[INFO] Building qits-system-service\nlogin with ***\n"
-	gmStepLog        = "2026-01-01T00:00:00.000000001Z [INFO] Building qits-system-service\n2026-01-01T00:01:30.000000000Z Killed\n"
+	gmStepLog = "2026-01-01T00:00:00.000000001Z [INFO] Building qits-system-service\n2026-01-01T00:01:30.000000000Z Killed\n"
 
 	gmReleasePool        = 8000
-	gmCommandReleasePool = 16000
 	gmReleaseLeaseMB     = 4000
 	gmQueuedReleaseMB    = 6000
 	gmOwnMemReserveBytes = int64(9) << 30
@@ -187,11 +181,7 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"a running workspace lease":       func() map[string]string { return p.tenantLease(tenantWorkspaces, "RUNNING") },
 		"an unused workspace work volume": func() map[string]string { return p.tenantLease(tenantWorkspaces, "ENDED") },
 		"a queued release lease":          func() map[string]string { return p.tenantLease(tenantReleases, "QUEUED") },
-		"a running release lease": func() map[string]string {
-			m := p.tenantLease(tenantReleases, "RUNNING")
-			p.runner.OnExec(execAnswer)
-			return m
-		},
+		"a running release lease":         func() map[string]string { return p.tenantLease(tenantReleases, "RUNNING") },
 		"a running release lease on a target with a shared builder": func() map[string]string {
 			return p.aReleaseLeaseBuildingImages(true, "OK", "tcp://qits-system-runner-buildkit:1234", "")
 		},
@@ -204,16 +194,14 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"a running release lease on a target without a shared builder": func() map[string]string {
 			return p.aReleaseLeaseBuildingImages(false, "", "", "")
 		},
-		"a running release lease with a read-only git store":   p.aRunningReleaseLeaseReadOnlyGit,
-		"a target offering release memory":                     func() map[string]string { return p.aTargetOfferingReleaseMemory(false) },
-		"a held release work volume":                           func() map[string]string { return p.aTargetOfferingReleaseMemory(true) },
-		"an exited release lease":                              p.anExitedReleaseLease,
-		"a release lease running a command":                    p.aReleaseLeaseRunningCommand,
-		"a release lease running a command after an ended one": p.aReleaseLeaseRunningCommandAfterEnded,
-		"a standing release preparer":                          p.aStandingReleasePreparer,
-		"a target with a release lease":                        p.aTargetWithReleaseLease,
-		"a target reporting its usage":                         p.aTargetReportingUsage,
-		"a target with little memory":                          p.aTargetWithLittleMemory,
+		"a running release lease with a read-only git store": p.aRunningReleaseLeaseReadOnlyGit,
+		"a target offering release memory":                   func() map[string]string { return p.aTargetOfferingReleaseMemory(false) },
+		"a held release work volume":                         func() map[string]string { return p.aTargetOfferingReleaseMemory(true) },
+		"an exited release lease":                            p.anExitedReleaseLease,
+		"a standing release preparer":                        p.aStandingReleasePreparer,
+		"a target with a release lease":                      p.aTargetWithReleaseLease,
+		"a target reporting its usage":                       p.aTargetReportingUsage,
+		"a target with little memory":                        p.aTargetWithLittleMemory,
 
 		"a target asked for by its name":                             p.aTargetAskedForByItsName,
 		"no target of that name":                                     func() map[string]string { return map[string]string{"target": "nowhere"} },
@@ -591,37 +579,11 @@ func (p *providerStates) anExitedReleaseLease() map[string]string {
 	return m
 }
 
-func (p *providerStates) aReleaseLeaseRunningCommand() map[string]string {
-	m := p.tenantLease(tenantReleases, "RUNNING")
-	p.execSQL(`update target set max_release_memory=$2 where id=$1`, gmTargetID, gmCommandReleasePool)
-	p.execSQL(`
-		insert into lease_exec (
-			id, lease_id, work_key, argv, env_keys, secret_env,
-			start_key, state, created_at, started_at
-		) values ($1,$2,$3,'["mvn","-B","verify"]'::jsonb,'["MAVEN_OPTS","QITS_TOKEN"]'::jsonb,true,$4,'RUNNING',$5,$5)
-	`, gmExecID, gmLeaseID, tenantReleases.workKey, gmExecKey, gmT0)
-	p.runner.OnExec(execAnswer)
-	m["execId"] = gmExecID
-	return m
-}
-
-func (p *providerStates) aReleaseLeaseRunningCommandAfterEnded() map[string]string {
-	m := p.aReleaseLeaseRunningCommand()
-	p.execSQL(`
-		insert into lease_exec (
-			id, lease_id, work_key, argv, env_keys, secret_env,
-			start_key, state, exit_code, created_at, started_at, ended_at
-		) values ($1,$2,$3,'["true"]'::jsonb,'[]'::jsonb,false,$4,'EXITED',0,$5,$5,$6)
-	`, gmEarlierExecID, gmLeaseID, tenantReleases.workKey, gmEarlierExecKey, gmT0.Add(-60*time.Second), gmT0.Add(-30*time.Second))
-	return m
-}
-
 func (p *providerStates) aRunningReleaseLeaseReadOnlyGit() map[string]string {
 	m := p.tenantLease(tenantReleases, "RUNNING")
 	spec := fmt.Sprintf(`{"env":{"QITS_TOKEN":"qits_tok_lease"},"image":"%s","limits":{"memory":"%dm"},"mountPolicy":"GIT_READ_ONLY","user":"1000"}`,
 		tenantReleases.image, gmReleaseLeaseMB)
 	p.execSQL(`update lease set spec=$2::jsonb where id=$1`, gmLeaseID, spec)
-	p.runner.OnExec(execAnswer)
 	return m
 }
 
@@ -885,39 +847,6 @@ func (p *providerStates) anOpenExecTerminal() map[string]string {
 	idStr := created.Session.View().ID
 	_ = p.env.Terminals.Attach(uuid.MustParse(idStr), noopSink{}, func(int) {})
 	return map[string]string{"terminalId": idStr}
-}
-
-func execAnswer(req map[string]any) map[string]any {
-	op, _ := req["op"].(string)
-	reqID, _ := req["requestId"].(string)
-	switch op {
-	case "START":
-		return map[string]any{"type": protocol.TypeExecResult, "requestId": reqID, "status": "OK", "text": "", "more": false, "execs": []any{}}
-	case "STATES":
-		execs := []map[string]any{}
-		if arr, ok := req["execIds"].([]any); ok {
-			for _, id := range arr {
-				execs = append(execs, map[string]any{"execId": id, "state": "RUNNING"})
-			}
-		}
-		return map[string]any{"type": protocol.TypeExecResult, "requestId": reqID, "status": "OK", "text": "", "more": false, "execs": execs}
-	case "CANCEL":
-		return map[string]any{
-			"type": protocol.TypeExecResult, "requestId": reqID, "status": "OK", "text": "", "more": false,
-			"execs": []map[string]any{{"execId": req["execId"], "state": "CANCELLED", "exitCode": 143, "oomKilled": false, "detail": "cancelled"}},
-		}
-	case "LOG_PAGE":
-		var off int64
-		if f, ok := req["offset"].(float64); ok {
-			off = int64(f)
-		}
-		return map[string]any{
-			"type": protocol.TypeExecResult, "requestId": reqID, "status": "OK",
-			"text": gmExecLog, "offset": off + int64(len(gmExecLog)), "more": false, "execs": []any{},
-		}
-	default:
-		return map[string]any{"type": protocol.TypeExecResult, "requestId": reqID, "status": "ERROR", "detail": "unknown op"}
-	}
 }
 
 func dockerAnswer(req map[string]any) map[string]any {

@@ -17,7 +17,7 @@ func TestMain(m *testing.M) { testkit.Main(m) }
 
 // TestRunnerWebSocketProtocol verifies the full live runner WebSocket handshake,
 // heartbeat, inventory (lease state transition + OOM kills + node memory), usage,
-// loginState, healthcheck RPC, docker RPC, exec RPC, and sign-in flow.
+// loginState, healthcheck RPC, docker RPC, and sign-in flow.
 func TestRunnerWebSocketProtocol(t *testing.T) {
 	ctx := context.Background()
 	env := testkit.Start(t)
@@ -186,26 +186,7 @@ func TestRunnerWebSocketProtocol(t *testing.T) {
 		t.Fatalf("unexpected docker result: %+v", dRes)
 	}
 
-	// 7. Exec RPC round-trip
-	fr.OnExec(func(req map[string]any) map[string]any {
-		return map[string]any{
-			"type":      protocol.TypeExecResult,
-			"requestId": req["requestId"],
-			"status":    "OK",
-			"text":      "hello from exec\n",
-			"offset":    16,
-		}
-	})
-	execID := "e1"
-	eRes, err := env.ExecRPC.Call(ctx, targetID, "LOG_PAGE", leaseID, &execID, nil, nil, nil, nil, nil, nil, nil, false, 3*time.Second)
-	if err != nil {
-		t.Fatalf("exec rpc: %v", err)
-	}
-	if eRes.Status != "OK" || eRes.Text == nil || *eRes.Text != "hello from exec\n" {
-		t.Fatalf("unexpected exec result: %+v", eRes)
-	}
-
-	// 8. HealthCheck RPC round-trip
+	// 7. HealthCheck RPC round-trip
 	hcDone := make(chan error, 1)
 	go func() {
 		_, err := env.Health.Check(ctx, targetID)

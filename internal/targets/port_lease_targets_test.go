@@ -788,7 +788,7 @@ func TestLeaseUsageIsPublishedWhenItMovesAndReadPerTarget(t *testing.T) {
 
 func TestLeaseServiceHandsOutItsParts(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
-	if r.svc.Registry() != r.reg || r.svc.ExecManager() != r.execs || r.svc.Queries() == nil || r.svc.Events() == nil ||
+	if r.svc.Registry() != r.reg || r.svc.Queries() == nil || r.svc.Events() == nil ||
 		r.svc.HealthManager() == nil || r.svc.DockerManager() == nil || r.svc.SignInManager() == nil ||
 		r.svc.InstallScript() == nil || r.svc.Addresses() == nil || r.svc.Pins() == nil || r.svc.LoginIssues() != nil {
 		t.Fatal("the service does not hand out the parts it was built with")

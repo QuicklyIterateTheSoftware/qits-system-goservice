@@ -617,29 +617,6 @@ func (s *Service) OnHealthChecked(ctx context.Context, targetID string, rep prot
 	}
 }
 
-func (s *Service) OnExecExited(ctx context.Context, targetID string, exited protocol.ExecExited) {
-	row, err := s.q.GetLeaseExec(ctx, exited.Report.ExecID)
-	if err != nil || row.State != "RUNNING" {
-		return
-	}
-	now := time.Now().UTC()
-	updated, err := s.q.UpdateLeaseExec(ctx, store.UpdateLeaseExecParams{
-		ID:        row.ID,
-		State:     exited.Report.State,
-		ExitCode:  intPtrToInt32Ptr(exited.Report.ExitCode),
-		OomKilled: exited.Report.OomKilled,
-		Detail:    exited.Report.Detail,
-		StartedAt: row.StartedAt,
-		EndedAt:   &now,
-	})
-	if err != nil {
-		return
-	}
-	if lease, lerr := s.q.GetLease(ctx, exited.LeaseID); lerr == nil {
-		s.events.ExecChanged(ctx, lease, updated)
-	}
-}
-
 func (s *Service) OnDisconnected(ctx context.Context, targetID string) {
 	s.RequestPass()
 }
@@ -1021,22 +998,13 @@ func (s *Service) abandonLease(ctx context.Context, targetLease store.Lease, now
 	}
 }
 
-// RetentionTick deletes expired ENDED leases and ended lease_execs in bounded batches.
+// RetentionTick deletes expired ENDED leases in bounded batches.
 func (s *Service) RetentionTick(ctx context.Context, now time.Time) {
 	_, _ = s.q.DeleteEndedLeasesBatch(ctx, store.DeleteEndedLeasesBatchParams{
 		AgentCutoff: now.Add(-s.cfg.Targets.AgentLeaseRetention),
 		Cutoff:      now.Add(-s.cfg.Targets.LeaseRetention),
 		Batch:       int32(maxInt(1, s.cfg.Targets.LeaseRetentionBatch)),
 	})
-
-	execCutoff := now.Add(-s.cfg.Targets.LeaseExecRetention)
-	if idsBatch, err := s.q.ListEndedLeaseExecIDsBatch(ctx, store.ListEndedLeaseExecIDsBatchParams{
-		EndedAt: &execCutoff,
-		Limit:   int32(maxInt(1, s.cfg.Targets.LeaseExecBatch)),
-		Column2: int64(maxInt(0, s.cfg.Targets.LeaseExecKeepPerLease)),
-	}); err == nil && len(idsBatch) > 0 {
-		_, _ = s.q.DeleteLeaseExecsByIDs(ctx, idsBatch)
-	}
 }
 
 // HealthTick runs periodic health checks against all connected targets.

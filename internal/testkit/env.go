@@ -399,7 +399,6 @@ type Env struct {
 	Registry   *runner.Registry
 	Health     *runner.HealthManager
 	DockerRPC  *runner.DockerManager
-	ExecRPC    *runner.ExecManager
 	SignIns    *runner.SignInManager
 	Targets    *targets.Service
 	Server     *httptest.Server
@@ -444,7 +443,6 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	}
 	cfg.Targets.ProbeImageFallback = "registry.qits.wohlben.eu/qits/workspace:2026.1"
 	cfg.Targets.DockerTimeout = 3 * time.Second
-	cfg.Targets.ExecTimeout = 3 * time.Second
 	cfg.Targets.SignInTimeout = 5 * time.Second
 	cfg.Targets.HealthTimeout = 5 * time.Second
 	cfg.Targets.LoginIssuesEnabled = false
@@ -471,8 +469,7 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	)
 	healthMgr := runner.NewHealthManager(reg, cfg.Targets.HealthTimeout)
 	dockerMgr := runner.NewDockerManager(reg, cfg.Targets.DockerTimeout)
-	execMgr := runner.NewExecManager(reg, cfg.Targets.ExecTimeout)
-	imageBuildMgr := runner.NewImageBuildManager(reg, cfg.Targets.ExecStartTimeout)
+	imageBuildMgr := runner.NewImageBuildManager(reg, cfg.Targets.ImageBuildTimeout)
 	signInMgr := runner.NewSignInManager(reg, cfg.Targets.SignInTimeout)
 	addresses := runner.NewAddresses(cfg)
 	pins := runner.NewPins(cfg)
@@ -486,7 +483,7 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	loginIssues := targets.NewLoginIssues(q, cfg.Targets, nil, nil, log)
 
 	targetSvc := targets.NewService(
-		pool.Pool, cfg, reg, healthMgr, dockerMgr, execMgr, imageBuildMgr, signInMgr,
+		pool.Pool, cfg, reg, healthMgr, dockerMgr, imageBuildMgr, signInMgr,
 		addresses, pins, installScript, comm, projectsClient, eventsPub, loginIssues, log,
 	)
 	targetSvc.SetOnboarding(peers.NewOnboardingClient(cfg.Targets.OnboardingURL,
@@ -494,7 +491,7 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 		&http.Client{Timeout: 5 * time.Second}, log))
 	arts := NewArtifacts()
 	targetSvc.SetImageTags(arts)
-	runnerSock := runner.NewSocketHandler(reg, healthMgr, dockerMgr, execMgr, imageBuildMgr, signInMgr, targetSvc, log)
+	runnerSock := runner.NewSocketHandler(reg, healthMgr, dockerMgr, imageBuildMgr, signInMgr, targetSvc, log)
 
 	baseHandler := server.New(server.Deps{
 		Config:         cfg,
@@ -540,7 +537,6 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 		Registry:   reg,
 		Health:     healthMgr,
 		DockerRPC:  dockerMgr,
-		ExecRPC:    execMgr,
 		SignIns:    signInMgr,
 		Targets:    targetSvc,
 		Server:     srv,
@@ -559,7 +555,6 @@ func (e *Env) Reset(t testing.TB) {
 	e.Targets.ResetInMemory()
 	_, err := e.Pool.Exec(context.Background(), `
 		TRUNCATE TABLE
-			lease_exec,
 			lease,
 			work_volume,
 			lost_work_volume,
@@ -587,7 +582,6 @@ type FakeRunner struct {
 	inbox    chan protocol.Envelope
 	mu       sync.Mutex
 	onDocker func(map[string]any) map[string]any
-	onExec   func(map[string]any) map[string]any
 	onBuild  func(map[string]any) map[string]any
 	done     chan struct{}
 }
@@ -632,19 +626,12 @@ func (f *FakeRunner) readLoop() {
 		}
 		f.mu.Lock()
 		onDocker := f.onDocker
-		onExec := f.onExec
 		onBuild := f.onBuild
 		f.mu.Unlock()
 		switch env.Type {
 		case protocol.TypeDocker:
 			if onDocker != nil {
 				res := onDocker(env.Raw)
-				_ = f.Send(res)
-				continue
-			}
-		case protocol.TypeExec:
-			if onExec != nil {
-				res := onExec(env.Raw)
 				_ = f.Send(res)
 				continue
 			}
@@ -665,13 +652,6 @@ func (f *FakeRunner) readLoop() {
 func (f *FakeRunner) OnDocker(fn func(map[string]any) map[string]any) {
 	f.mu.Lock()
 	f.onDocker = fn
-	f.mu.Unlock()
-}
-
-// OnExec installs an auto-responder for incoming exec frames.
-func (f *FakeRunner) OnExec(fn func(map[string]any) map[string]any) {
-	f.mu.Lock()
-	f.onExec = fn
 	f.mu.Unlock()
 }
 

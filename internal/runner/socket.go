@@ -22,7 +22,6 @@ type TargetCallbacks interface {
 	OnUsage(ctx context.Context, targetID string, usage protocol.NodeUsage)
 	OnLoginState(ctx context.Context, targetID string, login protocol.LoginState)
 	OnHealthChecked(ctx context.Context, targetID string, rep protocol.HealthReport)
-	OnExecExited(ctx context.Context, targetID string, exited protocol.ExecExited)
 	// OnUpgradeReady: a runner that pulls before it drains pulled the version it names (qits-4786).
 	OnUpgradeReady(ctx context.Context, targetID, connID string, ready protocol.UpgradeReady)
 	OnDisconnected(ctx context.Context, targetID string)
@@ -33,14 +32,13 @@ type SocketHandler struct {
 	registry *Registry
 	health   *HealthManager
 	docker   *DockerManager
-	execs    *ExecManager
 	builds   *ImageBuildManager
 	signIns  *SignInManager
 	cb       TargetCallbacks
 	log      *slog.Logger
 }
 
-func NewSocketHandler(registry *Registry, health *HealthManager, docker *DockerManager, execs *ExecManager, builds *ImageBuildManager, signIns *SignInManager, cb TargetCallbacks, log *slog.Logger) *SocketHandler {
+func NewSocketHandler(registry *Registry, health *HealthManager, docker *DockerManager, builds *ImageBuildManager, signIns *SignInManager, cb TargetCallbacks, log *slog.Logger) *SocketHandler {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -48,7 +46,6 @@ func NewSocketHandler(registry *Registry, health *HealthManager, docker *DockerM
 		registry: registry,
 		health:   health,
 		docker:   docker,
-		execs:    execs,
 		builds:   builds,
 		signIns:  signIns,
 		cb:       cb,
@@ -161,13 +158,6 @@ func (h *SocketHandler) dispatch(ctx context.Context, targetID, connID string, e
 			return
 		}
 		h.docker.Complete(res)
-	case protocol.TypeExecResult:
-		res, err := protocol.DecodeExecResult(env.Raw)
-		if err != nil {
-			h.log.Warn("malformed exec-result frame", "targetId", targetID, "error", err)
-			return
-		}
-		h.execs.Complete(res)
 	case protocol.TypeImageBuildResult:
 		res, err := protocol.DecodeImageBuildResult(env.Raw)
 		if err != nil {
@@ -175,13 +165,6 @@ func (h *SocketHandler) dispatch(ctx context.Context, targetID, connID string, e
 			return
 		}
 		h.builds.Complete(res)
-	case protocol.TypeExecExited:
-		exited, err := protocol.DecodeExecExited(env.Raw)
-		if err != nil {
-			h.log.Warn("malformed exec-exited frame", "targetId", targetID, "error", err)
-			return
-		}
-		h.cb.OnExecExited(ctx, targetID, exited)
 	default:
 		h.log.Debug("ignoring unknown runner frame type", "targetId", targetID, "type", env.Type)
 	}

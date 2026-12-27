@@ -14,10 +14,25 @@ import (
 
 const buildImage = "qits/qits-ci-service"
 
-// buildingRelease is a RUNNING release lease on a connected target with a shared builder.
-func buildingRelease(t *testing.T) *leaseExecFixture {
+type buildFixture struct {
+	r     *leaseRig
+	lab   string
+	lease string
+	s     *leaseSender
+}
+
+func runningRelease(t *testing.T) *buildFixture {
 	t.Helper()
-	f := leaseRunningRelease(t)
+	r := leaseNewRig(t, nil, nil)
+	lab := r.target("lab", 8000)
+	id := r.lease("RELEASE", leaseRelease, "rel-rr-1-step", leasePtr("rel-rr-1"), &lab, "RUNNING")
+	return &buildFixture{r: r, lab: lab, lease: id}
+}
+
+// buildingRelease is a RUNNING release lease on a connected target with a shared builder.
+func buildingRelease(t *testing.T) *buildFixture {
+	t.Helper()
+	f := runningRelease(t)
 	f.s = f.r.connectWith(f.lab, protocol.Hello{
 		RunnerVersion: leasePin, CapabilityVersion: protocol.CapabilityVersion, Slots: 4,
 		Capabilities: map[string]any{"docker": true, "releaseIsolation": true, "sharedBuilder": true},
@@ -25,11 +40,11 @@ func buildingRelease(t *testing.T) *leaseExecFixture {
 	return f
 }
 
-func (f *leaseExecFixture) begin(buildID string) (targets.LeaseImageBuildView, error) {
+func (f *buildFixture) begin(buildID string) (targets.LeaseImageBuildView, error) {
 	return f.r.svc.BeginLeaseImageBuild(f.r.ctx, f.lease, buildID, leaseRelease, false, buildImage)
 }
 
-func (f *leaseExecFixture) end(buildID string) error {
+func (f *buildFixture) end(buildID string) error {
 	return f.r.svc.EndLeaseImageBuild(f.r.ctx, f.lease, buildID, leaseRelease, false)
 }
 
@@ -175,7 +190,7 @@ func TestImageBuildRunnerRefusals(t *testing.T) {
 
 // A runner that does not report sharedBuilder would never answer, so it is not asked.
 func TestImageBuildNeedsARunnerWithASharedBuilder(t *testing.T) {
-	f := leaseRunningRelease(t)
+	f := runningRelease(t)
 	f.s = f.r.connect(f.lab)
 	_, err := f.begin("b1")
 	leaseWant(t, err, 409, syserr.SharedBuilderUnsupported)

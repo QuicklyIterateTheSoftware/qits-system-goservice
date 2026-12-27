@@ -35,15 +35,12 @@ const (
 	TypeSignInCode     = "signInCode"
 	TypeSignInCancel   = "signInCancel"
 	TypeDocker         = "docker"
-	TypeExec           = "exec"
 	TypeInventory      = "inventory"
 	TypeUsage          = "usage"
 	TypeLoginState     = "loginState"
 	TypeHealthChecked  = "healthChecked"
 	TypeSignInProgress = "signInProgress"
 	TypeDockerResult   = "docker-result"
-	TypeExecResult     = "exec-result"
-	TypeExecExited     = "exec-exited"
 	// An image build inside a RELEASE lease on its node's shared builder (qits-5338).
 	TypeImageBuild       = "image-build"
 	TypeImageBuildResult = "image-build-result"
@@ -442,79 +439,6 @@ func DecodeDockerResult(m map[string]any) (DockerResult, error) {
 	}, nil
 }
 
-type ExecReport struct {
-	ExecID    string  `json:"execId"`
-	State     string  `json:"state"`
-	ExitCode  *int    `json:"exitCode"`
-	OomKilled *bool   `json:"oomKilled"`
-	Detail    *string `json:"detail"`
-}
-
-type ExecResult struct {
-	RequestID string       `json:"requestId"`
-	Status    string       `json:"status"`
-	Detail    *string      `json:"detail"`
-	Text      *string      `json:"text"`
-	Offset    *int64       `json:"offset"`
-	More      bool         `json:"more"`
-	Execs     []ExecReport `json:"execs"`
-}
-
-func DecodeExecResult(m map[string]any) (ExecResult, error) {
-	reqID := str(m, "requestId")
-	status := str(m, "status")
-	if reqID == "" || status == "" {
-		return ExecResult{}, fmt.Errorf("exec-result missing requestId or status")
-	}
-	res := ExecResult{
-		RequestID: reqID,
-		Status:    strings.ToUpper(status),
-		Detail:    strPtr(m, "detail"),
-		Text:      strPtr(m, "text"),
-		Offset:    int64Ptr(m, "offset"),
-		More:      boolVal(m, "more"),
-		Execs:     []ExecReport{},
-	}
-	if arr, ok := m["execs"].([]any); ok {
-		for _, el := range arr {
-			if em, ok := el.(map[string]any); ok {
-				res.Execs = append(res.Execs, ExecReport{
-					ExecID:    str(em, "execId"),
-					State:     strings.ToUpper(str(em, "state")),
-					ExitCode:  intPtr(em, "exitCode"),
-					OomKilled: boolPtr(em, "oomKilled"),
-					Detail:    strPtr(em, "detail"),
-				})
-			}
-		}
-	}
-	return res, nil
-}
-
-type ExecExited struct {
-	LeaseID string
-	Report  ExecReport
-}
-
-func DecodeExecExited(m map[string]any) (ExecExited, error) {
-	lid := str(m, "leaseId")
-	eid := str(m, "execId")
-	st := str(m, "state")
-	if lid == "" || eid == "" || st == "" {
-		return ExecExited{}, fmt.Errorf("exec-exited missing leaseId, execId or state")
-	}
-	return ExecExited{
-		LeaseID: lid,
-		Report: ExecReport{
-			ExecID:    eid,
-			State:     strings.ToUpper(st),
-			ExitCode:  intPtr(m, "exitCode"),
-			OomKilled: boolPtr(m, "oomKilled"),
-			Detail:    strPtr(m, "detail"),
-		},
-	}, nil
-}
-
 // ImageBuildResult answers an image-build frame (qits-5338). A BEGIN answered OK without an Address
 // has no shared builder, and Detail says why; REFUSED says wait and ask again.
 type ImageBuildResult struct {
@@ -683,38 +607,6 @@ func BuildDockerRequest(requestID string, req DockerRequest) map[string]any {
 		"timeoutSeconds": req.TimeoutSeconds,
 		"gc":             req.GC,
 	}
-}
-
-func BuildExec(requestID, op, leaseID string, execID *string, argv []string, env map[string]string, workdir *string, offset *int64, workKey *string, secretEnv *bool, execIDs []string, secretFiles bool) map[string]any {
-	if env == nil {
-		env = map[string]string{}
-	}
-	var argvVal any
-	if argv != nil {
-		argvVal = argv
-	}
-	var execIDsVal any
-	if len(execIDs) > 0 {
-		execIDsVal = execIDs
-	}
-	m := map[string]any{
-		"type":       TypeExec,
-		"requestId":  requestID,
-		"op":         op,
-		"leaseId":    leaseID,
-		"execId":     execID,
-		"argv":       argvVal,
-		"env":        env,
-		"workdir":    workdir,
-		"offset":     offset,
-		"workVolume": workKey,
-		"secretEnv":  secretEnv,
-		"execIds":    execIDsVal,
-	}
-	if secretFiles {
-		m["secretFiles"] = true
-	}
-	return m
 }
 
 // The ops of an image-build frame.

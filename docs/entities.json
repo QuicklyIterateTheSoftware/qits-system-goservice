@@ -76,14 +76,6 @@
           "cardinality": "single"
         },
         {
-          "operationId": "leaseExecLogPage",
-          "method": "GET",
-          "path": "/system/api/leases/{id}/execs/{execId}/log-page",
-          "dto": "LeaseExecLogPage",
-          "kind": "schema",
-          "cardinality": "single"
-        },
-        {
           "operationId": "leaseLogPage",
           "method": "GET",
           "path": "/system/api/leases/{id}/log-page",
@@ -156,14 +148,6 @@
           "cardinality": "single"
         },
         {
-          "operationId": "startLeaseExec",
-          "method": "POST",
-          "path": "/system/api/leases/{id}/execs",
-          "dto": "LeaseExec",
-          "kind": "schema",
-          "cardinality": "single"
-        },
-        {
           "operationId": "stopTargetContainer",
           "method": "POST",
           "path": "/system/api/targets/{id}/docker/containers/{name}/stop",
@@ -200,53 +184,12 @@
     {
       "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.LeaseExec",
       "table": "lease_exec",
-      "marking": "domain",
-      "reason": null,
+      "marking": "technical",
+      "reason": "The commands qits-release ran in its leases until qits-5338. Nothing reads or writes it: it stands for a rollback to the release before, and the next release drops it.",
       "projectionOf": null,
       "knownGap": null,
       "dtos": [],
-      "operations": [
-        {
-          "operationId": "cancelLeaseExec",
-          "method": "POST",
-          "path": "/system/api/leases/{id}/execs/{execId}/cancel",
-          "dto": "LeaseExec",
-          "kind": "schema",
-          "cardinality": "single"
-        },
-        {
-          "operationId": "getLeaseExec",
-          "method": "GET",
-          "path": "/system/api/leases/{id}/execs/{execId}",
-          "dto": "LeaseExec",
-          "kind": "schema",
-          "cardinality": "single"
-        },
-        {
-          "operationId": "leaseExecLogPage",
-          "method": "GET",
-          "path": "/system/api/leases/{id}/execs/{execId}/log-page",
-          "dto": "LeaseExecLogPage",
-          "kind": "schema",
-          "cardinality": "single"
-        },
-        {
-          "operationId": "listLeaseExecs",
-          "method": "GET",
-          "path": "/system/api/leases/{id}/execs",
-          "dto": "LeaseExec",
-          "kind": "schema",
-          "cardinality": "list"
-        },
-        {
-          "operationId": "startLeaseExec",
-          "method": "POST",
-          "path": "/system/api/leases/{id}/execs",
-          "dto": "LeaseExec",
-          "kind": "schema",
-          "cardinality": "single"
-        }
-      ]
+      "operations": []
     },
     {
       "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.LoginIssue",
@@ -689,14 +632,6 @@
           "method": "POST",
           "path": "/system/api/targets/{id}/maintenance",
           "dto": "Target",
-          "kind": "schema",
-          "cardinality": "single"
-        },
-        {
-          "operationId": "startLeaseExec",
-          "method": "POST",
-          "path": "/system/api/leases/{id}/execs",
-          "dto": "LeaseExec",
           "kind": "schema",
           "cardinality": "single"
         },

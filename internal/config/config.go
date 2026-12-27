@@ -149,8 +149,7 @@ type TargetsConfig struct {
 	HealthStartupDelay   time.Duration
 	EstateInterval       time.Duration
 	DockerTimeout        time.Duration
-	ExecTimeout          time.Duration
-	ExecStartTimeout     time.Duration
+	ImageBuildTimeout    time.Duration // for a runner to begin or end an image build in a lease (qits-5338)
 	SignInTimeout        time.Duration
 	CommissionInterval   time.Duration
 	HeartbeatInterval    time.Duration
@@ -174,10 +173,6 @@ type TargetsConfig struct {
 	AgentLeaseRetention    time.Duration
 	LeaseRetentionInterval time.Duration
 	LeaseRetentionBatch    int
-	LeaseExecRetention     time.Duration
-	LeaseExecKeepPerLease  int
-	LeaseExecRetentionInt  time.Duration
-	LeaseExecBatch         int
 
 	// Offline targets
 	OfflineGrace    time.Duration
@@ -371,8 +366,7 @@ func FromEnv() Config {
 			HealthStartupDelay:      envDuration("QITS_SYSTEM_TARGETS_HEALTH_STARTUP_DELAY", 15*time.Second),
 			EstateInterval:          envDuration("QITS_SYSTEM_TARGETS_ESTATE_INTERVAL", 30*time.Second),
 			DockerTimeout:           envDuration("QITS_SYSTEM_TARGETS_DOCKER_TIMEOUT", 15*time.Second),
-			ExecTimeout:             envDuration("QITS_SYSTEM_TARGETS_EXEC_TIMEOUT", 60*time.Second),
-			ExecStartTimeout:        envDuration("QITS_SYSTEM_TARGETS_EXEC_START_TIMEOUT", 15*time.Second),
+			ImageBuildTimeout:       envDuration("QITS_SYSTEM_TARGETS_IMAGE_BUILD_TIMEOUT", 15*time.Second),
 			SignInTimeout:           envDuration("QITS_SYSTEM_TARGETS_SIGN_IN_TIMEOUT", 10*time.Minute+30*time.Second), // the runners' 10 minutes and a margin: their EXPIRED comes first
 			CommissionInterval:      envDuration("QITS_SYSTEM_TARGETS_COMMISSION_INTERVAL", 10*time.Minute),
 			HeartbeatInterval:       envDuration("QITS_SYSTEM_TARGETS_HEARTBEAT_INTERVAL", 20*time.Second),
@@ -389,10 +383,6 @@ func FromEnv() Config {
 			AgentLeaseRetention:     envDuration("QITS_SYSTEM_LEASES_AGENT_RETENTION", 7*24*time.Hour),
 			LeaseRetentionInterval:  envDuration("QITS_SYSTEM_LEASES_RETENTION_INTERVAL", 1*time.Hour),
 			LeaseRetentionBatch:     envInt("QITS_SYSTEM_LEASES_RETENTION_BATCH", 1000),
-			LeaseExecRetention:      envDuration("QITS_SYSTEM_LEASE_EXECS_RETENTION", 7*24*time.Hour),
-			LeaseExecKeepPerLease:   envInt("QITS_SYSTEM_LEASE_EXECS_KEEP_PER_LEASE", 20),
-			LeaseExecRetentionInt:   envDuration("QITS_SYSTEM_LEASE_EXECS_RETENTION_INTERVAL", 1*time.Hour),
-			LeaseExecBatch:          envInt("QITS_SYSTEM_LEASE_EXECS_BATCH", 1000),
 			OfflineGrace:            envDuration("QITS_SYSTEM_TARGETS_OFFLINE_GRACE", 5*time.Minute),
 			OfflineInterval:         envDuration("QITS_SYSTEM_TARGETS_OFFLINE_INTERVAL", 30*time.Second),
 			MaintenanceInterval:     envDuration("QITS_SYSTEM_TARGETS_MAINTENANCE_CHECK_INTERVAL", 30*time.Second),

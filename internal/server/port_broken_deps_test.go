@@ -50,12 +50,11 @@ func brokenServer(t *testing.T) string {
 	reg := runner.NewRegistry(cfg.Targets.ReconnectGrace, cfg.Targets.HeartbeatStaleAfter, cfg.Targets.DrainGrace, targets.NewDBDroppedStore(q), log)
 	health := runner.NewHealthManager(reg, time.Second)
 	docker := runner.NewDockerManager(reg, time.Second)
-	execs := runner.NewExecManager(reg, time.Second)
 	builds := runner.NewImageBuildManager(reg, time.Second)
 	signIns := runner.NewSignInManager(reg, time.Second)
 	addresses := runner.NewAddresses(cfg)
 	pins := runner.NewPins(cfg)
-	svc := targets.NewService(pool, cfg, reg, health, docker, execs, builds, signIns, addresses, pins,
+	svc := targets.NewService(pool, cfg, reg, health, docker, builds, signIns, addresses, pins,
 		runner.NewInstallScript(addresses, pins), nil, nil, targets.NewEvents(nil, nil, log),
 		targets.NewLoginIssues(q, cfg.Targets, nil, nil, log), log)
 	sessions := terminal.NewSessions(cfg, cli, log)
@@ -141,11 +140,6 @@ func TestPortEveryDoorAnswersAFailingDependencyAsAnError(t *testing.T) {
 		{"POST", "/system/api/leases/" + lease + "/refresh", ""},
 		{"GET", "/system/api/leases/" + lease + "/logs", ""},
 		{"GET", "/system/api/leases/" + lease + "/log-page", ""},
-		{"GET", "/system/api/leases/" + lease + "/execs", ""},
-		{"POST", "/system/api/leases/" + lease + "/execs", `{"argv":["make"]}`},
-		{"GET", "/system/api/leases/" + lease + "/execs/" + exec, ""},
-		{"GET", "/system/api/leases/" + lease + "/execs/" + exec + "/log-page", ""},
-		{"POST", "/system/api/leases/" + lease + "/execs/" + exec + "/cancel", ""},
 		{"PUT", "/system/api/leases/" + lease + "/image-builds/b1", `{"image":"qits/x"}`},
 		{"DELETE", "/system/api/leases/" + lease + "/image-builds/b1", ""},
 		{"GET", "/system/api/release-preparer", ""},

@@ -18,7 +18,7 @@ import (
 func TestTheSocketTakesEveryGoldenFrameARunnerSends(t *testing.T) {
 	var logged bytes.Buffer
 	reg := NewRegistry(time.Minute, 0, 0, nil, nil)
-	h := NewSocketHandler(reg, NewHealthManager(reg, 0), NewDockerManager(reg, 0), NewExecManager(reg, 0), NewImageBuildManager(reg, 0), NewSignInManager(reg, 0),
+	h := NewSocketHandler(reg, NewHealthManager(reg, 0), NewDockerManager(reg, 0), NewImageBuildManager(reg, 0), NewSignInManager(reg, 0),
 		&portCallbacks{registry: reg}, slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	var ignored []string
 	for _, name := range goldenframes.Names() {
@@ -45,7 +45,7 @@ func TestTheSocketTakesEveryGoldenFrameARunnerSends(t *testing.T) {
 	}
 	slices.Sort(ignored)
 	want := []string{
-		protocol.TypeAck, protocol.TypeDocker, protocol.TypeEstate, protocol.TypeExec, protocol.TypeHealthCheck,
+		protocol.TypeAck, protocol.TypeDocker, protocol.TypeEstate, protocol.TypeHealthCheck,
 		protocol.TypeProbeLogin, protocol.TypeQuarantined, protocol.TypeReinstated, protocol.TypeRetire,
 		protocol.TypeSignIn, protocol.TypeSignInCancel, protocol.TypeSignInCode, protocol.TypeUpgrade, protocol.TypeImageBuild,
 		// The runners' vocabulary has them and no target runner sends them.

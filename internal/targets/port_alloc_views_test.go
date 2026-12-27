@@ -9,7 +9,6 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/noop"
 
-	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 )
 
@@ -35,26 +34,6 @@ func TestAllocALeaseViewCarriesItsAdoptionAndItsImageBuild(t *testing.T) {
 	}
 	// Without either, both are null on the wire.
 	if bare := LeaseToView(store.Lease{ID: "l2"}); string(bare.Adopt) != "null" || string(bare.ImageBuild) != "null" || bare.Resolvers == nil {
-		t.Fatalf("bare %+v", bare)
-	}
-}
-
-func TestAllocACommandViewNamesItsArgvAndItsEnvKeysNeverItsValues(t *testing.T) {
-	now := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
-	wk, key, dir, det := "rel-qits-rr-1", "step-3", "/work", "exit 1"
-	code, oom := int32(1), true
-	v := LeaseExecToView(store.LeaseExec{
-		ID: "e1", LeaseID: "l1", WorkKey: &wk, Argv: []byte(`["mvn","-B","verify"]`), EnvKeys: []byte(`["TOKEN"]`),
-		Workdir: &dir, StartKey: &key, State: "EXITED", ExitCode: &code, OomKilled: &oom, Detail: &det,
-		CreatedAt: now, StartedAt: &now, EndedAt: &now,
-	})
-	if v.ID != "e1" || v.LeaseID != "l1" || *v.WorkKey != wk || len(v.Argv) != 3 || v.Argv[2] != "verify" ||
-		len(v.EnvKeys) != 1 || v.EnvKeys[0] != "TOKEN" || *v.Workdir != dir || *v.Key != key || v.State != apigen.LeaseExecStateExited ||
-		*v.ExitCode != 1 || !*v.OomKilled || *v.Detail != det || !v.CreatedAt.Equal(now) || !v.StartedAt.Equal(now) || !v.EndedAt.Equal(now) {
-		t.Fatalf("%+v", v)
-	}
-	// Nothing stored: empty lists, never null.
-	if bare := LeaseExecToView(store.LeaseExec{ID: "e2"}); bare.Argv == nil || len(bare.Argv) != 0 || bare.EnvKeys == nil {
 		t.Fatalf("bare %+v", bare)
 	}
 }

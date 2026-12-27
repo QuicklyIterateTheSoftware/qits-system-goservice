@@ -26,9 +26,9 @@ import (
 )
 
 // A target offline past the grace gives up its release work (qits-3962), ported from the retired
-// Java OfflineTargetsTest: its release volumes are lost, their leases ENDED and their commands
-// FAILED, a hold of that work is refused WORK_VOLUME_LOST until its owner purges it, the next hold
-// lands on an online target, and a returning runner is told to purge what was lost there.
+// Java OfflineTargetsTest: its release volumes are lost, their leases ENDED, a hold of that work is
+// refused WORK_VOLUME_LOST until its owner purges it, the next hold lands on an online target, and a
+// returning runner is told to purge what was lost there.
 
 const offlineGrace = 3 * time.Minute
 
@@ -98,7 +98,6 @@ func newOfflineFleet(t *testing.T) *offlineFleet {
 		pool.Pool, cfg, reg,
 		runner.NewHealthManager(reg, 5*time.Second),
 		runner.NewDockerManager(reg, 5*time.Second),
-		runner.NewExecManager(reg, 5*time.Second),
 		runner.NewImageBuildManager(reg, 5*time.Second),
 		runner.NewSignInManager(reg, 5*time.Second),
 		runner.NewAddresses(cfg), runner.NewPins(cfg),
@@ -199,19 +198,6 @@ func (f *offlineFleet) lease(slot, owner, ownerRef string, workKey, targetID, ro
 	return id
 }
 
-// command puts a RUNNING command of leaseID in the request directory workKey.
-func (f *offlineFleet) command(leaseID, workKey string) string {
-	f.t.Helper()
-	id := ids.New().String()
-	if _, err := f.q.CreateLeaseExec(f.ctx, store.CreateLeaseExecParams{
-		ID: id, LeaseID: leaseID, WorkKey: &workKey, Argv: []byte(`["true"]`), EnvKeys: []byte(`[]`),
-		State: "RUNNING", CreatedAt: time.Now().UTC(),
-	}); err != nil {
-		f.t.Fatalf("create exec: %v", err)
-	}
-	return id
-}
-
 func (f *offlineFleet) leaseRow(id string) store.Lease {
 	f.t.Helper()
 	l, err := f.q.GetLease(f.ctx, id)
@@ -219,15 +205,6 @@ func (f *offlineFleet) leaseRow(id string) store.Lease {
 		f.t.Fatalf("get lease %s: %v", id, err)
 	}
 	return l
-}
-
-func (f *offlineFleet) execRow(id string) store.LeaseExec {
-	f.t.Helper()
-	e, err := f.q.GetLeaseExec(f.ctx, id)
-	if err != nil {
-		f.t.Fatalf("get exec %s: %v", id, err)
-	}
-	return e
 }
 
 func (f *offlineFleet) lostNames(targetID string) []string {
@@ -323,7 +300,7 @@ func TestOfflineTargetFreesAPurgingVolume(t *testing.T) {
 }
 
 // TestOfflineTargetGivesUpItsReleaseWork: a request held on lab with a step RUNNING, a step
-// QUEUED, its command and a preparer's command in its directory. lab goes away past the grace.
+// QUEUED, and a standing preparer. lab goes away past the grace.
 func TestOfflineTargetGivesUpItsReleaseWork(t *testing.T) {
 	f := newOfflineFleet(t)
 	held, err := f.hold("rel-rr-1", &f.lab)
@@ -337,9 +314,6 @@ func TestOfflineTargetGivesUpItsReleaseWork(t *testing.T) {
 	preparer := f.lease("RELEASE", "qits-preparer", "preparer", nil, &f.lab, &preparerRole, "RUNNING")
 	// Another type's lease on the same target is the absent deadline's, not this sweep's.
 	ws := f.lease("WORKSPACE", "qits-workspaces", "ws-1", nil, &f.lab, nil, "RUNNING")
-	stepCmd := f.command(step, wk)
-	preparerCmd := f.command(preparer, wk)
-	foreignCmd := f.command(ws, wk)
 	dropped := f.drop(f.lab)
 
 	swept := f.svc.OfflineTargetsTick(f.ctx, dropped.Add(offlineGrace+time.Second))
@@ -349,10 +323,6 @@ func TestOfflineTargetGivesUpItsReleaseWork(t *testing.T) {
 	if got, want := slices.Sorted(slices.Values(swept.Ended)), slices.Sorted(slices.Values([]string{step, queued})); !slices.Equal(got, want) {
 		t.Fatalf("ended = %v, want the step and the queued one %v", got, want)
 	}
-	if got, want := slices.Sorted(slices.Values(swept.FailedExecs)), slices.Sorted(slices.Values([]string{stepCmd, preparerCmd})); !slices.Equal(got, want) {
-		t.Fatalf("failed execs = %v, want %v", got, want)
-	}
-
 	// The volume is lost, with a lost row at once: no purge by the owner needed for the node to
 	// be told to remove it.
 	vol, err := f.q.GetWorkVolume(f.ctx, store.GetWorkVolumeParams{OwnerApp: admitRelease, WorkKey: wk})
@@ -379,19 +349,6 @@ func TestOfflineTargetGivesUpItsReleaseWork(t *testing.T) {
 			t.Fatalf("lease %s = %s, want RUNNING", l.OwnerRef, l.State)
 		}
 	}
-	for _, id := range []string{stepCmd, preparerCmd} {
-		e := f.execRow(id)
-		if e.State != "FAILED" || e.EndedAt == nil || e.Detail == nil || !strings.HasPrefix(*e.Detail, "lost: ") {
-			t.Fatalf("exec = %s %v, want FAILED lost", e.State, e.Detail)
-		}
-		if !f.outbox.published("TargetExecChanged", "execId", id, "FAILED") {
-			t.Fatalf("no TargetExecChanged FAILED for exec %s", id)
-		}
-	}
-	if e := f.execRow(foreignCmd); e.State != "RUNNING" {
-		t.Fatalf("another owner's command = %s, want RUNNING", e.State)
-	}
-
 	audit := f.audit(f.lab)
 	if n := countOps(audit, targets.AuditLeaseLost); n != 2 {
 		t.Fatalf("LEASE_LOST audit rows = %d, want 2", n)
@@ -497,7 +454,6 @@ func TestTargetBackWithinTheGraceKeepsItsWork(t *testing.T) {
 	}
 	wk := "rel-rr-1"
 	step := f.lease("RELEASE", admitRelease, "rel-rr-1-step", &wk, &f.lab, nil, "RUNNING")
-	cmd := f.command(step, wk)
 	dropped := f.drop(f.lab)
 	f.connect(f.lab)
 
@@ -506,9 +462,6 @@ func TestTargetBackWithinTheGraceKeepsItsWork(t *testing.T) {
 	}
 	if l := f.leaseRow(step); l.State != "RUNNING" {
 		t.Fatalf("step = %s, want RUNNING", l.State)
-	}
-	if e := f.execRow(cmd); e.State != "RUNNING" {
-		t.Fatalf("command = %s, want RUNNING", e.State)
 	}
 	if v, err := f.hold(wk, nil); err != nil || allocDeref(v.TargetName) != "lab" {
 		t.Fatalf("hold = %+v, %v; want still on lab", v, err)

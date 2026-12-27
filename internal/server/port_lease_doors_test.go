@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
-	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 )
 
 // LeaseDoorsTest: a tenant asks for, reads, rolls, re-ranks, refreshes and ends its leases; an
@@ -246,98 +245,6 @@ func TestAMissingLeaseOrWorkVolumeIsNamedByItsCode(t *testing.T) {
 	want := []string{"DOCKER_LOGS NOT_FOUND No lease " + id, "LEASE_END NOT_FOUND No lease " + id, "LEASE_REFRESH NOT_FOUND No lease " + id}
 	if err != nil || !reflect.DeepEqual(details, want) {
 		t.Errorf("audit = %q (%v), want %q", details, err, want)
-	}
-}
-
-func TestPortLeaseExecDoors(t *testing.T) {
-	s := connectedLab(t)
-	lease := s.runningOnLab("run-exec")
-	api := "/system/api/leases/" + lease + "/execs"
-	s.runner.OnExec(func(req map[string]any) map[string]any {
-		res := map[string]any{"type": protocol.TypeExecResult, "requestId": req["requestId"], "status": "OK", "execs": []any{}}
-		switch req["op"] {
-		case "LOG_PAGE":
-			res["text"] = "hello\n"
-			res["offset"] = 6
-			res["more"] = false
-		case "STATES":
-			// The runner still runs every command it is asked about (a cancel refreshes first).
-			var running []any
-			ids, _ := req["execIds"].([]any)
-			for _, id := range ids {
-				running = append(running, map[string]any{"execId": id, "state": "RUNNING"})
-			}
-			res["execs"] = running
-		case "CANCEL":
-			res["execs"] = []any{map[string]any{"execId": req["execId"], "state": "CANCELLED", "exitCode": 143, "detail": "stopped"}}
-		}
-		return res
-	})
-
-	status, obj, _ := s.call(mtWorkspaceBearer, "POST", api, `{"argv":["make","test"],"key":"step-1","env":{"A":"1"}}`)
-	s.expect(status, 201, obj)
-	execID := pstr(obj, "id")
-	checks(t, obj, map[string]any{"state": "RUNNING", "argv": []any{"make", "test"}, "envKeys": []any{"A"}, "key": "step-1"})
-	// The same key is the same command, answered 200.
-	status, again, _ := s.call(mtWorkspaceBearer, "POST", api, `{"argv":["make","test"],"key":"step-1"}`)
-	s.expect(status, 200, again)
-	if again["id"] != execID {
-		t.Errorf("idempotent start = %v, want %s", again["id"], execID)
-	}
-	// A script is wrapped into a shell; cancelling it asks the runner.
-	status, obj, _ = s.call(s.alice, "POST", api, `{"script":"echo hi"}`)
-	s.expect(status, 201, obj)
-	scriptExec := pstr(obj, "id")
-	if a := asJSON(obj["argv"]); !strings.Contains(a, "qits-step") || !strings.Contains(a, "echo hi") {
-		t.Errorf("script argv = %s", a)
-	}
-	status, obj, _ = s.call(mtWorkspaceBearer, "POST", api+"/"+scriptExec+"/cancel", "")
-	s.expect(status, 200, obj)
-	checks(t, obj, map[string]any{"state": "CANCELLED", "exitCode": 143, "detail": "stopped"})
-	for _, bad := range []string{`{}`, `[`} {
-		if st, _, _ := s.call(mtWorkspaceBearer, "POST", api, bad); st != 400 {
-			t.Errorf("start %s = %d, want 400", bad, st)
-		}
-	}
-	other := "Bearer " + s.env.Idp.MintSub(t, "dev-qits-projects-goservice", "qits:system")
-	if st, _, _ := s.call(other, "POST", api, `{"argv":["ls"]}`); st != 403 {
-		t.Errorf("another owner's start = %d, want 403", st)
-	}
-
-	_, _, rows := s.call(mtWorkspaceBearer, "GET", api, "")
-	if len(rows) != 2 {
-		t.Errorf("execs = %d, want 2", len(rows))
-	}
-	_, _, keyed := s.call(mtWorkspaceBearer, "GET", api+"?key=step-1", "")
-	if len(keyed) != 1 || pstr(keyed, "0.id") != execID {
-		t.Errorf("by key = %v", keyed)
-	}
-	status, obj, _ = s.call(mtWorkspaceBearer, "GET", api+"/"+execID, "")
-	s.expect(status, 200, obj)
-	if st, _, _ := s.call(mtWorkspaceBearer, "GET", api+"/"+ids.New().String(), ""); st != 404 {
-		t.Errorf("unknown exec = %d, want 404", st)
-	}
-
-	status, obj, _ = s.call(mtWorkspaceBearer, "GET", api+"/"+execID+"/log-page?cursor=0", "")
-	s.expect(status, 200, obj)
-	checks(t, obj, map[string]any{"execId": execID, "text": "hello\n", "cursor": 6, "truncated": false})
-	for _, bad := range []string{"x", "-1"} {
-		if st, obj, _ := s.call(mtWorkspaceBearer, "GET", api+"/"+execID+"/log-page?cursor="+bad, ""); st != 400 {
-			t.Errorf("cursor=%s = %d %v, want 400", bad, st, obj)
-		}
-	}
-
-	// A command no longer running is answered as it is.
-	status, obj, _ = s.call(mtWorkspaceBearer, "POST", api+"/"+scriptExec+"/cancel", "")
-	s.expect(status, 200, obj)
-	checks(t, obj, map[string]any{"state": "CANCELLED"})
-	if st, _, _ := s.call(mtWorkspaceBearer, "POST", api+"/nonsense/cancel", ""); st != 404 {
-		t.Errorf("cancel of no exec = %d", st)
-	}
-	// A queued lease runs no command.
-	queued := s.workspaceLease("ws-q")
-	if st, obj, _ := s.call(mtWorkspaceBearer, "POST", "/system/api/leases/"+queued+"/execs", `{"argv":["ls"]}`); st != 409 || obj["code"] != "LEASE_NOT_RUNNING" {
-		t.Errorf("exec in a queued lease = %d %v", st, obj)
 	}
 }
 

@@ -1,6 +1,6 @@
 // Package runner implements the target runner WebSocket control plane,
 // connection registry (with DB-persisted dropped_at), install script renderer,
-// and in-flight RPC coordinators (health, docker, exec, sign-in).
+// and in-flight RPC coordinators (health, docker, image builds, sign-in).
 package runner
 
 import (

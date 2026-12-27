@@ -26,9 +26,6 @@ func TestManagersDefaultTheirTimeouts(t *testing.T) {
 	if m := NewDockerManager(nil, -1); m.timeout != 15*time.Second {
 		t.Errorf("docker timeout = %s", m.timeout)
 	}
-	if m := NewExecManager(nil, 0); m.timeout != 60*time.Second {
-		t.Errorf("exec timeout = %s", m.timeout)
-	}
 	// The runners give a sign-in 10 minutes from its start (Java: SignIns.DEADLINE, Go:
 	// signin.Timing.SignInDeadline); their EXPIRED must come before the service lets go.
 	const runnerDeadline = 10 * time.Minute
@@ -109,43 +106,6 @@ func TestDockerRPC(t *testing.T) {
 	m.Complete(protocol.DockerResult{RequestID: "stray"}) // must not block or panic
 }
 
-func TestExecRPC(t *testing.T) {
-	ctx := context.Background()
-	r := NewRegistry(time.Minute, 0, 0, nil, nil)
-	m := NewExecManager(r, 50*time.Millisecond)
-
-	_, err := m.Call(ctx, "t1", "LIST", "l1", nil, nil, nil, nil, nil, nil, nil, nil, false, 0)
-	wantSysErr(t, err, http.StatusConflict, syserr.TargetOffline)
-
-	s := portGreeted(r, "t1", "c", "c1", "v")
-	// wait <= 0 falls back to the manager's timeout.
-	start := time.Now()
-	_, err = m.Call(ctx, "t1", "LIST", "l1", nil, nil, nil, nil, nil, nil, nil, nil, false, 0)
-	wantSysErr(t, err, http.StatusGatewayTimeout, syserr.ExecTimeout)
-	if time.Since(start) > 5*time.Second {
-		t.Fatal("the default wait was not the manager's timeout")
-	}
-
-	s.onSend = func(f map[string]any) {
-		go m.Complete(protocol.ExecResult{RequestID: f["requestId"].(string), Status: "OK", Execs: []protocol.ExecReport{{ExecID: "e1", State: "RUNNING"}}})
-	}
-	res, err := m.Call(ctx, "t1", "LIST", "l1", nil, nil, map[string]string{"A": "b"}, nil, nil, nil, nil, []string{"e1"}, true, time.Second)
-	if err != nil || res.Status != "OK" || len(res.Execs) != 1 {
-		t.Fatalf("call = %+v, %v", res, err)
-	}
-	if f := s.last(); f["type"] != protocol.TypeExec || f["leaseId"] != "l1" || f["secretFiles"] != true {
-		t.Fatalf("frame = %v", f)
-	}
-
-	s.onSend = nil
-	cctx, cancel := context.WithCancel(ctx)
-	cancel()
-	if _, err := m.Call(cctx, "t1", "LIST", "l1", nil, nil, nil, nil, nil, nil, nil, nil, false, time.Second); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled call err = %v", err)
-	}
-	m.Complete(protocol.ExecResult{RequestID: "stray"})
-}
-
 func TestImageBuildRPC(t *testing.T) {
 	ctx := context.Background()
 	if m := NewImageBuildManager(nil, 0); m.timeout != 15*time.Second {
@@ -199,11 +159,6 @@ func TestRPCCompleteIsNonBlockingForDuplicates(t *testing.T) {
 	if _, still := d.pending["r"]; still {
 		t.Fatal("a completed request stayed pending")
 	}
-	e := NewExecManager(nil, time.Second)
-	ech := make(chan protocol.ExecResult, 1)
-	ech <- protocol.ExecResult{}
-	e.pending["r"] = ech
-	e.Complete(protocol.ExecResult{RequestID: "r"})
 	h := NewHealthManager(nil, time.Second)
 	hch := make(chan protocol.HealthReport, 1)
 	hch <- protocol.HealthReport{}

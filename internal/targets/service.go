@@ -73,7 +73,7 @@ type Operator struct {
 	Roles string
 }
 
-// Service coordinates all target, lease, volume, exec, warm-image, preparer, and runner operations.
+// Service coordinates all target, lease, volume, warm-image, preparer, and runner operations.
 type Service struct {
 	pool         *pgxpool.Pool
 	q            *store.Queries
@@ -81,7 +81,6 @@ type Service struct {
 	registry     *runner.Registry
 	health       *runner.HealthManager
 	docker       *runner.DockerManager
-	execs        *runner.ExecManager
 	imageBuilds  *runner.ImageBuildManager
 	signIns      *runner.SignInManager
 	addresses    *runner.Addresses
@@ -147,7 +146,6 @@ func NewService(
 	registry *runner.Registry,
 	health *runner.HealthManager,
 	docker *runner.DockerManager,
-	execs *runner.ExecManager,
 	imageBuilds *runner.ImageBuildManager,
 	signIns *runner.SignInManager,
 	addresses *runner.Addresses,
@@ -169,7 +167,6 @@ func NewService(
 		registry:        registry,
 		health:          health,
 		docker:          docker,
-		execs:           execs,
 		imageBuilds:     imageBuilds,
 		signIns:         signIns,
 		addresses:       addresses,
@@ -270,7 +267,6 @@ func (s *Service) Close() {
 func (s *Service) Registry() *runner.Registry           { return s.registry }
 func (s *Service) HealthManager() *runner.HealthManager { return s.health }
 func (s *Service) DockerManager() *runner.DockerManager { return s.docker }
-func (s *Service) ExecManager() *runner.ExecManager     { return s.execs }
 func (s *Service) SignInManager() *runner.SignInManager { return s.signIns }
 func (s *Service) InstallScript() *runner.InstallScript { return s.install }
 func (s *Service) Addresses() *runner.Addresses         { return s.addresses }
