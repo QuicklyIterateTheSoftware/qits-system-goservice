@@ -181,8 +181,10 @@ func TestAllocWhatTheAllocationAnswersWhenTheDatabaseFailsIt(t *testing.T) {
 	}{
 		{"alter table lease rename column release_memory_requested_at to rmra_x", "alter table lease rename column rmra_x to release_memory_requested_at", []read{pass, capacity}},
 		{"alter table lease rename column granted_at to granted_at_x", "alter table lease rename column granted_at_x to granted_at", []read{pass, capacity, recalc, requireMem, volume}},
-		{"alter table target rename to target_x", "alter table target_x rename to target", []read{pass, capacity, takesAnother, anyRelease, waits, volume}},
-		{"alter table work_volume rename to work_volume_x", "alter table work_volume_x rename to work_volume", []read{pass, capacity, takesIts}},
+		{"alter table target rename to target_x", "alter table target_x rename to target", []read{pass, capacity, takesAnother, anyRelease, waits, volume, estate}},
+		{"alter table work_volume rename to work_volume_x", "alter table work_volume_x rename to work_volume", []read{pass, capacity, takesIts, estate}},
+		{"alter table lost_work_volume rename to lwv_x", "alter table lwv_x rename to lost_work_volume", []read{estate}},
+		{"alter table warm_image rename to warm_image_x", "alter table warm_image_x rename to warm_image", []read{estate}},
 		{"alter table target_maintenance_schedule rename to tms_x", "alter table tms_x rename to target_maintenance_schedule", []read{pass, capacity, volume, maint}},
 		{"alter table lease rename to lease_x", "alter table lease_x rename to lease", []read{pass, estate}},
 		{"alter table lease rename column state to state_x", "alter table lease rename column state_x to state", []read{takesAnother}},

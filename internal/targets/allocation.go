@@ -463,7 +463,9 @@ func (s *Service) EstateOf(ctx context.Context, targetID string) (map[string]any
 // second is not told of a GRANTED lease with a project (qits-4739): it would start the container
 // with every project's session files. Placement asks what the target last reported, and another
 // runner may be connected by now. A lease that ran already stays in: without it the runner would
-// remove its container, and it leaves one alone whose spec did not change.
+// remove its container, and it leaves one alone whose spec did not change. Any read that fails is
+// an error and no estate is sent: a runner cannot tell a list that was not read from an empty one
+// (qits-5465).
 func (s *Service) estateFor(ctx context.Context, targetID string, projectSessions bool) (map[string]any, error) {
 	tid := targetID
 	leaseRows, err := s.q.ListTargetEstateLeases(ctx, &tid)
@@ -534,9 +536,18 @@ func (s *Service) estateFor(ctx context.Context, targetID string, projectSession
 		entries = append(entries, entry)
 	}
 
-	purging, _ := s.q.ListPurgingWorkVolumesByTarget(ctx, targetID)
-	lostVols, _ := s.q.ListLostWorkVolumesByTarget(ctx, targetID)
-	heldVols, _ := s.q.ListHeldWorkVolumesByTarget(ctx, targetID)
+	purging, err := s.q.ListPurgingWorkVolumesByTarget(ctx, targetID)
+	if err != nil {
+		return nil, err
+	}
+	lostVols, err := s.q.ListLostWorkVolumesByTarget(ctx, targetID)
+	if err != nil {
+		return nil, err
+	}
+	heldVols, err := s.q.ListHeldWorkVolumesByTarget(ctx, targetID)
+	if err != nil {
+		return nil, err
+	}
 	purges := make([]string, 0, len(purging)+len(lostVols))
 	seenPurge := map[string]struct{}{}
 	// qits-3962: a volume's name is derived from its work key and target, so a lost volume's
@@ -562,18 +573,21 @@ func (s *Service) estateFor(ctx context.Context, targetID string, projectSession
 		workVolumes = append(workVolumes, hv.WorkKey)
 	}
 
+	t, err := s.q.GetTarget(ctx, targetID)
+	if err != nil {
+		return nil, err
+	}
+	hostCleanup := HostCleanupOf(t)
+	wis, err := s.q.ListWarmImages(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var warmImages []string
-	hostCleanup := apigen.HostCleanupOwn.String()
-	if t, err := s.q.GetTarget(ctx, targetID); err == nil {
-		hostCleanup = HostCleanupOf(t)
-		if wis, werr := s.q.ListWarmImages(ctx); werr == nil {
-			res := targetReservations(t)
-			maxm := targetMaximums(t)
-			for _, wi := range wis {
-				if warmsTarget(wi.SlotType, int(t.SlotsTotal), res, maxm) {
-					warmImages = append(warmImages, wi.Image)
-				}
-			}
+	res := targetReservations(t)
+	maxm := targetMaximums(t)
+	for _, wi := range wis {
+		if warmsTarget(wi.SlotType, int(t.SlotsTotal), res, maxm) {
+			warmImages = append(warmImages, wi.Image)
 		}
 	}
 
