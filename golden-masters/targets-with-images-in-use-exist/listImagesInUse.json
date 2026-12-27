@@ -1,0 +1,39 @@
+{
+  "generatedAt": "2026-01-01T00:00:00Z",
+  "pins": [
+    {
+      "image": "qits/qits-network-access-goservice",
+      "version": "2026.1222.185546",
+      "targets": [
+        "workstation"
+      ]
+    },
+    {
+      "image": "qits/workspace",
+      "version": "2026.1",
+      "targets": [
+        "lab",
+        "workstation"
+      ]
+    }
+  ],
+  "targets": [
+    {
+      "name": "lab",
+      "reading": "NOW",
+      "readAt": "2026-01-01T00:00:00Z",
+      "unnamed": 0
+    },
+    {
+      "name": "never-installed",
+      "reading": "NEVER",
+      "unnamed": 0
+    },
+    {
+      "name": "workstation",
+      "reading": "LAST_KNOWN",
+      "readAt": "2026-01-01T00:00:00Z",
+      "unnamed": 2
+    }
+  ]
+}

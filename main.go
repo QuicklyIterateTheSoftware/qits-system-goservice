@@ -262,6 +262,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	startTicker(cfg.Targets.EndingCheckInterval, func(c context.Context) { targetSvc.EndingDeadlineTick(c, time.Now().UTC()) })
 	startTicker(cfg.Targets.OfflineInterval, func(c context.Context) { targetSvc.OfflineTargetsTick(c, time.Now().UTC()) })
 	startTicker(cfg.Targets.MaintenanceInterval, func(c context.Context) { targetSvc.MaintenanceTick(c, time.Now().UTC()) })
+	startTicker(cfg.Targets.ImagesInUseInterval, func(c context.Context) { targetSvc.ImagesInUseTick(c) })
 	startTicker(cfg.Targets.LeaseRetentionInterval, func(c context.Context) { targetSvc.RetentionTick(c, time.Now().UTC()) })
 	startTicker(cfg.Targets.HealthInterval, func(c context.Context) { targetSvc.HealthTick(c) })
 	startTicker(cfg.Targets.CommissionInterval, func(c context.Context) { targetSvc.CommissionReconcileTick(c) })

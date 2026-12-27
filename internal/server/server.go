@@ -167,6 +167,7 @@ var rules = map[apicall.Operation]rule{
 	apigen.OpListNodeVolumes:                 {rolesReadAll, false},
 	apigen.OpGetOverview:                     {rolesReadAll, false},
 	apigen.OpListRunnerImagePins:             {rolesReadAll, false},
+	apigen.OpListImagesInUse:                 {rolesReadAll, false},
 	apigen.OpDeleteReleasePreparer:           {rolesLeaseOwnerOrOp, false},
 	apigen.OpGetReleasePreparer:              {rolesReadAll, false},
 	apigen.OpPutReleasePreparer:              {rolesLeaseOwnerOrOp, false},

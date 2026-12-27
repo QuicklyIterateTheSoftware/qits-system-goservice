@@ -96,6 +96,10 @@ func (s *Server) ListRunnerImagePins(ctx context.Context, call apigen.ListRunner
 	return refusals[apigen.ListRunnerImagePinsAnswer]{400: apigen.ListRunnerImagePins400, 403: apigen.ListRunnerImagePins403}.of(s.handleRunnerImagePins(ctx, call))
 }
 
+func (s *Server) ListImagesInUse(ctx context.Context, call apigen.ListImagesInUseCall) (apigen.ListImagesInUseAnswer, error) {
+	return refusals[apigen.ListImagesInUseAnswer]{400: apigen.ListImagesInUse400, 403: apigen.ListImagesInUse403, 503: apigen.ListImagesInUse503}.of(s.handleImagesInUse(ctx, call))
+}
+
 func (s *Server) DeleteReleasePreparer(ctx context.Context, call apigen.DeleteReleasePreparerCall) (apigen.DeleteReleasePreparerAnswer, error) {
 	return refusals[apigen.DeleteReleasePreparerAnswer]{400: apigen.DeleteReleasePreparer400, 403: apigen.DeleteReleasePreparer403, 404: apigen.DeleteReleasePreparer404}.of(s.handleDeleteReleasePreparer(ctx, call))
 }

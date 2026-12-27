@@ -212,6 +212,13 @@ type TargetAudit struct {
 	Detail    *string
 }
 
+type TargetImagesInUse struct {
+	TargetID string
+	Images   []string
+	Unnamed  int32
+	ReadAt   time.Time
+}
+
 type TargetMaintenanceSchedule struct {
 	ID        string
 	TargetID  string

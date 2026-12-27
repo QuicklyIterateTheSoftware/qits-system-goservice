@@ -170,6 +170,8 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"a target pinned to its own node mirror image": p.aTargetPinnedToItsOwnNodeMirrorImage,
 		// qits-orchestrator's registry gc reads GET /system/api/pins in this state (qits-4786).
 		"targets with runner image pins exist": p.targetsWithRunnerImagePins,
+		// And GET /system/api/pins/images-in-use in this one (qits-5448).
+		"targets with images in use exist": p.targetsWithImagesInUse,
 		// Its patchTarget is the rename, which publishes TargetRenamed (qits-5284).
 		"a declared target to rename": p.aDeclaredTarget,
 
@@ -417,6 +419,18 @@ func (p *providerStates) targetsWithRunnerImagePins() map[string]string {
 	// orchestrator's pact holds every entry to at least one.
 	p.seedTarget(gmServicePinTargetID, "workstation", 2, "", false)
 	p.execSQL(`update target set runner_version=$2 where id=$1`, gmServicePinTargetID, p.env.Cfg.Targets.RunnerPin)
+	return map[string]string{}
+}
+
+// targetsWithImagesInUse (qits-5448) is a connected target that says which images its containers use,
+// one that is not connected and counts with its last list, and one that never gave a list.
+func (p *providerStates) targetsWithImagesInUse() map[string]string {
+	p.aConnectedTarget()
+	p.runner.OnDocker(dockerAnswer)
+	p.seedTarget(gmPinnedTargetID, "workstation", 2, "", false)
+	p.execSQL(`insert into target_images_in_use (target_id, images, unnamed, read_at) values ($1,
+		'{qits/qits-network-access-goservice:2026.1222.185546,qits/workspace:2026.1}', 2, $2)`, gmPinnedTargetID, gmT0)
+	p.seedTarget(gmServicePinTargetID, "never-installed", 2, "", false)
 	return map[string]string{}
 }
 

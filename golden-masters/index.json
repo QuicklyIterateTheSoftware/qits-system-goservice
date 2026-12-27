@@ -5117,6 +5117,30 @@
       ]
     },
     {
+      "name": "targets with images in use exist",
+      "slug": "targets-with-images-in-use-exist",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listImagesInUse",
+          "method": "GET",
+          "path": "/system/api/pins/images-in-use",
+          "status": 200,
+          "file": "targets-with-images-in-use-exist/listImagesInUse.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.generatedAt",
+              "$.targets[*].readAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a declared target to rename",
       "slug": "a-declared-target-to-rename",
       "params": {

@@ -67,6 +67,7 @@ const (
 	CommissionFailed            = "COMMISSION_FAILED"
 	PreparerNotOwned            = "PREPARER_NOT_OWNED"
 	OnboardingUnavailable       = "ONBOARDING_UNAVAILABLE"
+	ImagesInUseUnreadable       = "IMAGES_IN_USE_UNREADABLE"
 )
 
 // ErrorBody is the JSON payload returned for API errors.

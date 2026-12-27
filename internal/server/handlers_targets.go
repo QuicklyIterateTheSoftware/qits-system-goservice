@@ -30,6 +30,16 @@ func (s *Server) handleRunnerImagePins(ctx context.Context, call apigen.ListRunn
 	return apigen.ListRunnerImagePins200(v), nil
 }
 
+// handleImagesInUse answers the images of the platform's registry that containers on the targets use
+// (qits-5448), or 503 when a target that should say cannot.
+func (s *Server) handleImagesInUse(ctx context.Context, call apigen.ListImagesInUseCall) (none apigen.ListImagesInUseAnswer, _ error) {
+	v, err := s.deps.Targets.ImagesInUse(ctx)
+	if err != nil {
+		return none, err
+	}
+	return apigen.ListImagesInUse200(v), nil
+}
+
 func (s *Server) handleGetTarget(ctx context.Context, call apigen.GetTargetCall) (none apigen.GetTargetAnswer, _ error) {
 	v, err := s.deps.Targets.GetTargetView(ctx, call.ID())
 	if err != nil {
