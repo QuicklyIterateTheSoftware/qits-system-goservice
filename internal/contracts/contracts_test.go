@@ -423,7 +423,7 @@ func onboardingPact(t *testing.T) contracts.ConsumerPact {
 			State:       mintState,
 			OperationID: "mintToken",
 			Client:      "internal/peers.OnboardingClient.MintTargetToken",
-			Consumes:    []string{"id", "token"},
+			Consumes:    []string{"id", "token", "pageUrl"},
 			Body:        mintBody,
 			BodyType:    "application/json",
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
@@ -431,8 +431,8 @@ func onboardingPact(t *testing.T) contracts.ConsumerPact {
 				if err != nil {
 					return err
 				}
-				if tok.ID == "" || tok.Token == "" {
-					return fmt.Errorf("minted no id or token: %+v", tok)
+				if tok.ID == "" || tok.Token == "" || tok.PageURL == "" {
+					return fmt.Errorf("minted no id, token or pageUrl for %q", tok.ID)
 				}
 				return nil
 			},

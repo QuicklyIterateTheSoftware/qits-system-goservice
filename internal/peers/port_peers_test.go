@@ -552,10 +552,10 @@ func TestClaudeCredential(t *testing.T) {
 
 func TestMintTargetToken(t *testing.T) {
 	ctx := context.Background()
-	p := newPeer(t, answer(201, `{"id":"ot-1","token":"qits_onb_x"}`))
+	p := newPeer(t, answer(201, `{"id":"ot-1","token":"qits_onb_x","pageUrl":"https://h/onboarding/#t=qits_onb_x"}`))
 	o := NewOnboardingClient(p.URL+"/onboarding/", bearer("Bearer suite"), nil, nil)
 	tok, err := o.MintTargetToken(ctx, "target-1", "build-box")
-	if err != nil || tok != (OnboardingToken{ID: "ot-1", Token: "qits_onb_x"}) {
+	if err != nil || tok != (OnboardingToken{ID: "ot-1", Token: "qits_onb_x", PageURL: "https://h/onboarding/#t=qits_onb_x"}) {
 		t.Fatalf("%+v %v", tok, err)
 	}
 	r := p.requests()[0]

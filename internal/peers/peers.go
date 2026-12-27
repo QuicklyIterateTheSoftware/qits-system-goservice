@@ -646,10 +646,12 @@ func (e *EgressClient) credential(ctx context.Context, path string) (*EgressClau
 const OnboardingTTL = "168h"
 
 // OnboardingToken is a minted TARGET token: its id, which qits-system keeps, and the token, which
-// it only hands on inside the install line.
+// it only hands on inside the install line. PageURL is where qits-onboarding redeems it, and may be
+// empty; it holds the token, so it is as secret.
 type OnboardingToken struct {
-	ID    string
-	Token string
+	ID      string
+	Token   string
+	PageURL string
 }
 
 // OnboardingClient mints and revokes qits-onboarding TARGET tokens with qits-system's own client
@@ -730,8 +732,9 @@ func (o *OnboardingClient) MintTargetToken(ctx context.Context, targetID, label 
 		return OnboardingToken{}, fmt.Errorf("qits-onboarding answered %d to POST /tokens: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	var doc struct {
-		ID    string `json:"id"`
-		Token string `json:"token"`
+		ID      string `json:"id"`
+		Token   string `json:"token"`
+		PageURL string `json:"pageUrl"`
 	}
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return OnboardingToken{}, fmt.Errorf("qits-onboarding answered POST /tokens with no token: %w", err)
@@ -739,7 +742,7 @@ func (o *OnboardingClient) MintTargetToken(ctx context.Context, targetID, label 
 	if doc.ID == "" || doc.Token == "" {
 		return OnboardingToken{}, fmt.Errorf("qits-onboarding answered POST /tokens without id or token")
 	}
-	return OnboardingToken{ID: doc.ID, Token: doc.Token}, nil
+	return OnboardingToken{ID: doc.ID, Token: doc.Token, PageURL: doc.PageURL}, nil
 }
 
 // RevokeToken revokes the token id. A token that is no longer ACTIVE (409 not-active: redeemed,

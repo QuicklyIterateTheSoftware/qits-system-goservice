@@ -528,7 +528,7 @@ func (s *Service) CreateTarget(ctx context.Context, in CreateTargetInput) (Targe
 	if in.Slots != nil && *in.Slots > 0 {
 		installSlots = *in.Slots
 	}
-	line, err := s.install.Line(created.ID, issued.Token, onb.Token, installSlots)
+	line, err := s.install.Line(created.ID, issued.Token, onb.Token, onb.PageURL, installSlots)
 	if err != nil {
 		return TargetRegistrationView{}, err
 	}
@@ -1018,7 +1018,7 @@ func (s *Service) RotateRegistrationToken(ctx context.Context, id string, slots 
 	if slots != nil && *slots > 0 {
 		installSlots = *slots
 	}
-	line, err := s.install.Line(updated.ID, issued.Token, onb.Token, installSlots)
+	line, err := s.install.Line(updated.ID, issued.Token, onb.Token, onb.PageURL, installSlots)
 	if err != nil {
 		return TargetRegistrationView{}, err
 	}

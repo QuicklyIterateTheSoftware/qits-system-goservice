@@ -195,7 +195,7 @@ func TestLineRefusals(t *testing.T) {
 		{"quoting target id", good, "t1'", "tok", portOnboardingToken, http.StatusBadRequest, "runner's id"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := NewInstallScript(NewAddresses(c.cfg), NewPins(c.cfg)).Line(c.target, c.reg, c.onb, 1)
+			_, err := NewInstallScript(NewAddresses(c.cfg), NewPins(c.cfg)).Line(c.target, c.reg, c.onb, "", 1)
 			if err == nil || portStatus(t, err) != c.wantStatus || !strings.Contains(err.Error(), c.wantMessageContain) {
 				t.Fatalf("err = %v, want %d %q", err, c.wantStatus, c.wantMessageContain)
 			}
@@ -205,7 +205,7 @@ func TestLineRefusals(t *testing.T) {
 
 func TestLineRaisesSlotsToOne(t *testing.T) {
 	cfg := portConfig("example.org", "1.2.3")
-	got, err := NewInstallScript(NewAddresses(cfg), NewPins(cfg)).Line("t1", "tok", portOnboardingToken, 0)
+	got, err := NewInstallScript(NewAddresses(cfg), NewPins(cfg)).Line("t1", "tok", portOnboardingToken, "", 0)
 	if err != nil {
 		t.Fatalf("Line: %v", err)
 	}
