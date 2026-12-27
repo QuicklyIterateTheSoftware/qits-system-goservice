@@ -73,6 +73,21 @@ and settings are none: they are read from the lease. So a `TargetLeaseChanged` i
 A resize, a growth's grant, a limit dropped to idle, and a new `detail` (why it waits, an image
 pull) send none.
 
+## The live stream of the leases (qits-5566)
+
+`GET /system/api/live` sends every change of a lease after its commit, as server-sent events (package
+`live` of qits-integrations-golib): first the leases that `listLeases` answers for the caller, then
+`ready`, then the changes. Roles, scope and the filters `slotType`, `targetId` and `ownerApp` are those of
+`listLeases` (`leaseScope`). qits-system-golib has the client (`leases.Client.Follow`).
+
+`internal/targets/live.go`: a commit only wakes one reader, which reads the leases by index and
+publishes them; the hub sends each connection what is new to it. So a write of a lease cannot be
+forgotten as long as it goes through `withTx`, and the allocation pass waits for nothing. Every 5 s a
+second read finds what another instance changed. Nobody connected: nothing is read.
+
+An ended lease sends `ENDED` with its exit code, and never `gone` behind it. One that ended while a
+reader was away is not in the state it gets, and it reads that lease by its id.
+
 ## A target is named by its name (qits-4393)
 
 Every `{id}` of `/system/api/targets/{id}...`, the `targetId` query of the leases and the work

@@ -3585,6 +3585,82 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+  /system/api/live:
+    get:
+      summary: "Every change of a lease, as it happens (Server-Sent Events); a service sees its own"
+      description: |-
+        First every lease that listLeases answers for the same caller and filters, then a frame
+        "ready", then each change of a lease after its commit. The data of a frame is one JSON object:
+        {"kind":"lease","id":"...","row":{...}} with the Lease of listLeases as its row,
+        {"kind":"lease","id":"...","gone":true} for a lease that left the filter, {"kind":"ready"}, and
+        {"kind":"ping"} every 25 seconds. There is no replay. A lease that ends sends its last state, ENDED;
+        one that ended while the reader was away is not among those before "ready", and getLease still
+        answers its last state. The stream ends when the caller's token expires. Ignore a kind you do
+        not know.
+      operationId: streamLive
+      x-qits-raw: "a stream of events"
+      parameters:
+      - name: slotType
+        description: Only the leases of this slot type.
+        in: query
+        schema:
+          $ref: "#/components/schemas/SlotType"
+      - name: targetId
+        description: Only the leases on this target, by its name.
+        in: query
+        schema:
+          type: string
+      - name: ownerApp
+        description: Only the leases of this service. A service sees its own whatever it asks for.
+        in: query
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The stream. It stays open.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: An unknown slotType
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: No target of that name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: Too many streams are open, or the service is shutting down. Try again later
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Lease Controller
+      security:
+      - SecurityScheme:
+        - qits:system
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:agent
   /system/api/nodes/{id}/containers:
     get:
       summary: Containers

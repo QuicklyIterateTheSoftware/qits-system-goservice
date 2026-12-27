@@ -2863,6 +2863,9 @@ func ReplaceLeaseSpec401(body ErrorBody) ReplaceLeaseSpecAnswer {
 	return ReplaceLeaseSpecAnswer{apicall.JSON(401, body)}
 }
 
+// OpStreamLive is the operation streamLive.
+var OpStreamLive = apicall.Operation{ID: "streamLive", Pattern: "GET /system/api/live"}
+
 // OpListNodeContainers is the operation listNodeContainers.
 var OpListNodeContainers = apicall.Operation{ID: "listNodeContainers", Pattern: "GET /system/api/nodes/{id}/containers"}
 
@@ -6204,6 +6207,10 @@ type LeaseControllerEndpoints interface {
 	// ReplaceLeaseSpec answers PUT /system/api/leases/{id}/spec.
 	// Roll a lease: the runner recreates its container
 	ReplaceLeaseSpec(ctx context.Context, call ReplaceLeaseSpecCall) (ReplaceLeaseSpecAnswer, error)
+	// StreamLive answers GET /system/api/live.
+	// Every change of a lease, as it happens (Server-Sent Events); a service sees its own
+	// It is raw: a stream of events
+	StreamLive(w http.ResponseWriter, r *http.Request)
 }
 
 // RegisterLeaseController registers them on mux, each behind gate. fail is the body of a 500.
@@ -6241,6 +6248,7 @@ func RegisterLeaseController(mux apicall.Mux, h LeaseControllerEndpoints, gate a
 		a, err := h.ReplaceLeaseSpec(ctx, ReplaceLeaseSpecCall{c})
 		return a.isReplaceLeaseSpecAnswer, err
 	}, options...)))
+	mux.Handle(OpStreamLive.Pattern, gate(OpStreamLive, http.HandlerFunc(h.StreamLive)))
 }
 
 // LeaseImageBuildControllerEndpoints are the operations of the tag Lease Image Build Controller.

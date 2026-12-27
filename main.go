@@ -220,6 +220,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 		}
 	}
 
+	targetSvc.StartLive(ctx) // SIGTERM ends ctx, and with it the open streams
 	runnerSocket := runner.NewSocketHandler(registry, healthMgr, dockerMgr, imageBuildMgr, signInMgr, targetSvc, log)
 
 	// Startup tasks.

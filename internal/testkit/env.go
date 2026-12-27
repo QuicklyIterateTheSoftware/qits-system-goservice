@@ -491,6 +491,7 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 		&http.Client{Timeout: 5 * time.Second}, log))
 	arts := NewArtifacts()
 	targetSvc.SetImageTags(arts)
+	targetSvc.StartLive(t.Context())
 	runnerSock := runner.NewSocketHandler(reg, healthMgr, dockerMgr, imageBuildMgr, signInMgr, targetSvc, log)
 
 	baseHandler := server.New(server.Deps{
