@@ -7072,7 +7072,7 @@ paths:
         notes:
         - "It runs `nodes-agent use off` there, which takes away only what the agent of the nodes has set. The setting at the nodes' control service stays: set it to off as well."
         - "It arrives only while the runner reaches this service. Only on the machine of the platform is that way independent of the shared networks."
-        - "HTTP 409 NODE_REFUSED: there is no nodes-agent, or the runner updates it or the tunnel right now: try again. RUNNER_TOO_OLD: the runner does not know this. TARGET_OFFLINE: the target is not connected."
+        - "HTTP 409 NODE_REFUSED: there is no nodes-agent, or it is being replaced right now, which takes seconds: try again. RUNNER_TOO_OLD: the runner does not know this. TARGET_OFFLINE: the target is not connected."
         - "Who asked, when and why is in `qits targets docker audit`, written before the machine is asked."
         examples:
         - qits targets use-off --target buildbox --reason nodes-15

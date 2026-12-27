@@ -266,7 +266,7 @@ For the trials of the nodes' shared networks. Both are fixed modes of the runner
 - `POST /system/api/targets/{id}/use-off` `{"reason": "…"}` runs `nodes-agent use off`: the machine uses no shared network any more.
 
 Roles: `qits:admin`, `qits:admin-agent` and `qits:desk-admin`. Only a runner whose Hello says `nodeModes` is asked, any other is a 409 `RUNNER_TOO_OLD`. What the
-machine refuses is a 409 `NODE_REFUSED`, for example a second pause while one runs, or either while the runner updates the tunnel or nodes-agent; 504 after 135 s without
+machine refuses is a 409 `NODE_REFUSED`, for example a second pause while one runs, a pause while the runner updates the tunnel or nodes-agent, or a use-off in the seconds in which nodes-agent is being replaced; 504 after 135 s without
 an answer, when it may have done it all the same. No pause begins later than a minute after the runner was asked. The docker audit has two rows, `DOCKER_TUNNEL_PAUSE` or
 `DOCKER_USE_OFF`: `ASKED` with the caller and the reason before the machine is asked, without which it is not asked, and the outcome. After a 504 a third one has the late answer, if one comes
 within 10 minutes and this service was not restarted.

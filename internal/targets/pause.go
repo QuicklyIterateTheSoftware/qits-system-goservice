@@ -22,10 +22,19 @@ const PauseMargin = 5 * time.Minute
 // brings nothing new to it, until after the pause. A lease that runs on in the pause without the tunnel, a workspace's, is
 // no reason to refuse: cutOff has the owners' references.
 func (s *Service) MayPauseTunnel(ctx context.Context, t store.Target, d time.Duration) (cutOff []string, _ error) {
+	// What was placing work there before the window began has ended then, and is seen; what comes later sees the window.
+	s.releaseAdmitMu.Lock()
+	defer s.releaseAdmitMu.Unlock()
+	s.allocMu.Lock()
+	defer s.allocMu.Unlock()
 	now := time.Now().UTC()
 	var held []string
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		cutOff, held = []string{}, nil
+		t, err := q.GetTarget(ctx, t.ID) // the window as it is by now
+		if err != nil {
+			return err
+		}
 		windows, err := q.ListMaintenanceSchedulesByTarget(ctx, t.ID)
 		if err != nil {
 			return err
