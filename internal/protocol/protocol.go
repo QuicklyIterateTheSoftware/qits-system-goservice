@@ -329,6 +329,38 @@ type HealthCheckItem struct {
 	Name   string  `json:"name"`
 	OK     bool    `json:"ok"`
 	Detail *string `json:"detail"`
+	// NodeMirror is what the nodeMirror check's data says of the resets (qits-5511); nil for any other check.
+	NodeMirror *NodeMirrorData `json:"nodeMirror,omitempty"`
+}
+
+// NodeMirrorCheck is the runner's check of its node mirror.
+const NodeMirrorCheck = "nodeMirror"
+
+// NodeMirrorData is the part of the nodeMirror check's data that is kept, by
+// git, artifacts and images: the reset generations applied, and why one that
+// is asked for is not done.
+type NodeMirrorData struct {
+	Resets     map[string]int64  `json:"resets,omitempty"`
+	ResetWaits map[string]string `json:"resetWaits,omitempty"`
+}
+
+func nodeMirrorData(m map[string]any) *NodeMirrorData {
+	raw, ok := m["data"].(map[string]any)
+	if !ok || str(m, "name") != NodeMirrorCheck {
+		return nil
+	}
+	d := &NodeMirrorData{Resets: map[string]int64{}, ResetWaits: map[string]string{}}
+	resets, _ := raw["resets"].(map[string]any)
+	waits, _ := raw["resetWaits"].(map[string]any)
+	for _, option := range []string{"git", "artifacts", "images"} {
+		if applied := int64Ptr(resets, option); applied != nil {
+			d.Resets[option] = *applied
+		}
+		if w, there := waits[option].(map[string]any); there {
+			d.ResetWaits[option] = str(w, "waits")
+		}
+	}
+	return d
 }
 
 type HealthReport struct {
@@ -349,9 +381,10 @@ func DecodeHealthChecked(m map[string]any) HealthReport {
 		for _, el := range arr {
 			if cm, ok := el.(map[string]any); ok {
 				rep.Checks = append(rep.Checks, HealthCheckItem{
-					Name:   str(cm, "name"),
-					OK:     boolVal(cm, "ok"),
-					Detail: strPtr(cm, "detail"),
+					Name:       str(cm, "name"),
+					OK:         boolVal(cm, "ok"),
+					Detail:     strPtr(cm, "detail"),
+					NodeMirror: nodeMirrorData(cm),
 				})
 			}
 		}

@@ -2306,6 +2306,17 @@ components:
           type: [string, "null"]
           format: date-time
           description: When the latest reset was asked; null while never
+        applied:
+          type: integer
+          format: int64
+          description: "The generation the runner has applied, by its last health check
+            (qits-5511); lower than generation while a reset is not done. Absent while
+            no health check said it"
+        waits:
+          type: string
+          description: "Why the reset is not done yet, by the runner's last health check
+            (qits-5511): the containers it waits for or interrupts. Absent when it waits
+            for nothing"
     TargetRunnerPin:
       type: object
       required: [version, image, source]
@@ -5764,7 +5775,7 @@ paths:
             lastHealthCheckAt, lastHealthCheckOk, memory.nodeOomKills, memory.kernelOomKills,
             memory.memoryMaxBytes, memory.reportedAt, memory.nodeMemoryReserveBytes,
             releaseMemory.total, releaseMemory.used, releaseMemory.free, releaseMemory.queued,
-            gitMirror, artifactsMirror, imageMirror, hostCleanup, maintenance.active,
+            gitMirror, artifactsMirror, imageMirror, mirrorResets, hostCleanup, maintenance.active,
             maintenance.kind, maintenance.startedAt, maintenance.until, maintenance.startedBy,
             maintenance.leases, maintenance.reason, maintenanceWindow.startsAt,
             maintenanceWindow.until, maintenanceWindow.leases, maintenanceWindow.setBy,
@@ -7672,8 +7683,17 @@ paths:
           layer again from the registry and the platform's image mirror. Turning an option off
           keeps its cache; this is how to drop it."
         notes:
-        - "`qits targets show -o json` reads mirrorResets.<mirror>.generation, the reset asked
-          for; the runner's nodeMirror health check reports the one it applied."
+        - "It interrupts releases: the node's release containers that read the mirror, the release
+          preparer among them, are made anew. Their steps start again by themselves once the
+          reset is done, which costs each one of its three attempts."
+        - "A push of a release image, a publishing step and an image build end first, for 10
+          minutes at most; an image push that is still cut off fails its release's publish
+          phase, which a person reruns."
+        - "Workspaces are never interrupted, nor is anything else that is not a release. When
+          such a container mounts the git mirror, the reset waits for its end, without a limit."
+        - "`qits targets show` reads mirrorResets.<mirror>: generation is the reset asked for,
+          applied the one that is done, and waits says why it is not done yet, and for which
+          containers. The runner's word on it is up to 30 seconds old."
         examples:
         - qits targets reset-mirror --target localhost --mirror git
         - qits targets reset-mirror --target localhost --mirror artifacts

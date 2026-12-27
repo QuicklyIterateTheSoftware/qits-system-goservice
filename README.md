@@ -316,6 +316,15 @@ A target may carry its own mirror image instead, so a mirror is tried on one tar
   keeps its volumes. An Ack that names the image that runs replaces nothing. A build that reads through
   the mirror at that moment may fail, so switch in a quiet one (`qits targets maintenance start`).
 
+## Resetting a node mirror (qits-5511)
+
+`qits targets reset-mirror` raises a generation, which the runner gets with the next Ack. The runner interrupts
+the releases that read the mirror, and waits for everything else (its README, "Resetting the node mirror").
+`mirrorResets.<git|artifacts|images>` of the Target says how far it is: `generation` is asked for, `applied` is
+done, `waits` is why it is not done, with the containers. The last two come from the runner's `nodeMirror`
+health check; while a reset is not done, the service asks for it every 30 seconds
+(`internal/targets/mirrorresets.go`). A runner that does not say `waits` yet leaves it out.
+
 ## The prefix of the platform's Go modules (qits-4823)
 
 `QITS_GO_MODULE_PREFIX` is what the platform's own Go modules start with, as the sources' `go.mod`
