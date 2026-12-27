@@ -24,26 +24,6 @@ func (s *Server) GetLease(ctx context.Context, call apigen.GetLeaseCall) (apigen
 	return refusals[apigen.GetLeaseAnswer]{403: apigen.GetLease403, 404: apigen.GetLease404}.of(s.handleGetLease(ctx, call))
 }
 
-func (s *Server) ListLeaseExecs(ctx context.Context, call apigen.ListLeaseExecsCall) (apigen.ListLeaseExecsAnswer, error) {
-	return refusals[apigen.ListLeaseExecsAnswer]{400: apigen.ListLeaseExecs400, 403: apigen.ListLeaseExecs403, 404: apigen.ListLeaseExecs404, 504: apigen.ListLeaseExecs504}.of(s.handleListLeaseExecs(ctx, call))
-}
-
-func (s *Server) StartLeaseExec(ctx context.Context, call apigen.StartLeaseExecCall) (apigen.StartLeaseExecAnswer, error) {
-	return refusals[apigen.StartLeaseExecAnswer]{400: apigen.StartLeaseExec400, 403: apigen.StartLeaseExec403, 404: apigen.StartLeaseExec404, 409: apigen.StartLeaseExec409, 502: apigen.StartLeaseExec502, 504: apigen.StartLeaseExec504}.of(s.handleStartLeaseExec(ctx, call))
-}
-
-func (s *Server) GetLeaseExec(ctx context.Context, call apigen.GetLeaseExecCall) (apigen.GetLeaseExecAnswer, error) {
-	return refusals[apigen.GetLeaseExecAnswer]{403: apigen.GetLeaseExec403, 404: apigen.GetLeaseExec404, 504: apigen.GetLeaseExec504}.of(s.handleGetLeaseExec(ctx, call))
-}
-
-func (s *Server) CancelLeaseExec(ctx context.Context, call apigen.CancelLeaseExecCall) (apigen.CancelLeaseExecAnswer, error) {
-	return refusals[apigen.CancelLeaseExecAnswer]{403: apigen.CancelLeaseExec403, 404: apigen.CancelLeaseExec404, 409: apigen.CancelLeaseExec409, 502: apigen.CancelLeaseExec502, 504: apigen.CancelLeaseExec504}.of(s.handleCancelLeaseExec(ctx, call))
-}
-
-func (s *Server) LeaseExecLogPage(ctx context.Context, call apigen.LeaseExecLogPageCall) (apigen.LeaseExecLogPageAnswer, error) {
-	return refusals[apigen.LeaseExecLogPageAnswer]{400: apigen.LeaseExecLogPage400, 403: apigen.LeaseExecLogPage403, 404: apigen.LeaseExecLogPage404, 409: apigen.LeaseExecLogPage409, 502: apigen.LeaseExecLogPage502, 504: apigen.LeaseExecLogPage504}.of(s.handleLeaseExecLogPage(ctx, call))
-}
-
 func (s *Server) BeginLeaseImageBuild(ctx context.Context, call apigen.BeginLeaseImageBuildCall) (apigen.BeginLeaseImageBuildAnswer, error) {
 	return refusals[apigen.BeginLeaseImageBuildAnswer]{400: apigen.BeginLeaseImageBuild400, 403: apigen.BeginLeaseImageBuild403, 404: apigen.BeginLeaseImageBuild404, 409: apigen.BeginLeaseImageBuild409, 502: apigen.BeginLeaseImageBuild502, 504: apigen.BeginLeaseImageBuild504}.of(s.handleBeginLeaseImageBuild(ctx, call))
 }

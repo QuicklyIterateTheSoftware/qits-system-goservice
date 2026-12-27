@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
-	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 )
 
@@ -282,9 +281,7 @@ func TestLeaseATargetGonePastTheAbsentDeadlineHasItsReleaseWorkSettled(t *testin
 
 // anEndedLeasePastItsRetentionIsCollectedForEveryOwner / anEndedLeaseWithoutAnEndedAtIsJudgedByWhenItWasAskedFor.
 func TestLeaseAnEndedLeasePastItsRetentionIsCollected(t *testing.T) {
-	r := leaseNewRig(t, func(c *config.Config) {
-		c.Targets.LeaseExecKeepPerLease = 1
-	}, nil)
+	r := leaseNewRig(t, nil, nil)
 	lab := r.target("lab", 0)
 	now := time.Now().UTC()
 	old := r.lease("WORKSPACE", "qits-workspaces", "ws-old", nil, nil, "ENDED")
@@ -301,13 +298,6 @@ func TestLeaseAnEndedLeasePastItsRetentionIsCollected(t *testing.T) {
 	oldRelease := r.lease("RELEASE", leaseRelease, "rel-old", nil, nil, "ENDED")
 	r.exec("update lease set ended_at=$2 where id=$1", oldRelease, now.Add(-31*24*time.Hour))
 	live := r.lease("WORKSPACE", "qits-workspaces", "ws-live", nil, &lab, "RUNNING")
-	var execs []string
-	for i := 0; i < 3; i++ {
-		id := r.runningExec(live, true, time.Duration(10-i)*24*time.Hour)
-		r.exec("update lease_exec set state='EXITED', ended_at=created_at where id=$1", id)
-		execs = append(execs, id)
-	}
-	running := r.runningExec(live, true, 9*24*time.Hour)
 
 	r.svc.RetentionTick(r.ctx, now)
 	for id, wantGone := range map[string]bool{old: true, noEnd: true, week: true, oldRelease: true, release: false, recent: false, live: false} {
@@ -315,14 +305,5 @@ func TestLeaseAnEndedLeasePastItsRetentionIsCollected(t *testing.T) {
 		if gone := err != nil; gone != wantGone {
 			t.Fatalf("lease %s gone = %v, want %v", id, gone, wantGone)
 		}
-	}
-	rows, _ := r.q.ListLeaseExecs(r.ctx, live)
-	kept := map[string]bool{}
-	for _, e := range rows {
-		kept[e.ID] = true
-	}
-	// The newest ended command is kept per lease, and a running one always.
-	if !kept[execs[2]] || !kept[running] || kept[execs[0]] || kept[execs[1]] {
-		t.Fatalf("kept commands = %v (ended %v, running %s)", kept, execs, running)
 	}
 }

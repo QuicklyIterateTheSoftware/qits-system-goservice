@@ -35,17 +35,8 @@ var received = map[string]func(m map[string]any) (any, error){
 		return protocol.DecodeSignInProgress(m)
 	},
 	protocol.TypeDockerResult: func(m map[string]any) (any, error) { return protocol.DecodeDockerResult(m) },
-	protocol.TypeExecResult:   func(m map[string]any) (any, error) { return protocol.DecodeExecResult(m) },
 	protocol.TypeImageBuildResult: func(m map[string]any) (any, error) {
 		return protocol.DecodeImageBuildResult(m)
-	},
-	protocol.TypeExecExited: func(m map[string]any) (any, error) {
-		e, err := protocol.DecodeExecExited(m)
-		// The report's fields are flat on the wire.
-		return struct {
-			LeaseID string
-			protocol.ExecReport
-		}{e.LeaseID, e.Report}, err
 	},
 }
 
@@ -274,12 +265,6 @@ var sent = map[string]sentFrame{
 	"docker-gc-build-cache": docker(protocol.DockerRequest{Op: protocol.DockerOpGCBuildCache, GC: ptr(
 		`{"dryRun":false,"keepStorageBytes":10000000000,"builderKeepStorageBytes":20000000000}`)}),
 	"docker-gc-without-request": docker(protocol.DockerRequest{Op: protocol.DockerOpGCVolumes}),
-
-	"exec-start": {frame: protocol.BuildExec(goldenRequest, "START", goldenLease, ptr("e1"), []string{"bash", "-c", "./mvnw -B verify"},
-		map[string]string{"QITS_TOKEN": "qits_tok_X", "MAVEN_OPTS": "-Xmx2g"}, ptr("/work/rel-qrels-rr-1"), nil, ptr("rel-qrels-rr-1"), ptr(true), nil, true)},
-	"exec-states":   {frame: protocol.BuildExec(goldenRequest, "STATES", goldenLease, nil, nil, nil, nil, nil, nil, nil, []string{"e1", "e2"}, false)},
-	"exec-log-page": {frame: protocol.BuildExec(goldenRequest, "LOG_PAGE", goldenLease, ptr("e1"), nil, nil, nil, ptr(int64(4096)), nil, nil, nil, false)},
-	"exec-cancel":   {frame: protocol.BuildExec(goldenRequest, "CANCEL", goldenLease, ptr("e1"), nil, nil, nil, nil, nil, nil, nil, false)},
 
 	"image-build-begin": {frame: protocol.BuildImageBuild(goldenRequest, protocol.ImageBuildOpBegin, goldenLease, "image-qits-ci-service", ptr("qits/qits-ci-service"))},
 	"image-build-end":   {frame: protocol.BuildImageBuild(goldenRequest, protocol.ImageBuildOpEnd, goldenLease, "image-qits-ci-service", nil)},

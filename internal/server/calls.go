@@ -106,7 +106,7 @@ var bodyNames = map[string]string{
 	"AddTargetMaintenanceScheduleRequest": "server.addTargetMaintenanceScheduleRequest", "ClaimLeaseRequest": "targets.ClaimInput",
 	"CreateLeaseRequest": "targets.CreateLeaseInput", "CreateTargetRequest": "targets.CreateTargetInput", "ReportLeaseRequest": "targets.ReportInput",
 	"SetTargetMaintenanceRequest": "server.setTargetMaintenanceRequest", "SetTargetRunnerImageRequest": "server.setTargetRunnerImageRequest",
-	"SlotCounts": "targets.ReservationsInput", "StartExecRequest": "targets.StartExecInput", "LeaseRepository": "targets.RepositoryInput",
+	"SlotCounts": "targets.ReservationsInput", "LeaseRepository": "targets.RepositoryInput",
 	"TargetBuildCacheGcRequest": "server.gcBuildCacheRequest", "TargetImageGcRequest": "server.gcImagesRequest",
 	"SetTargetMirrorImageRequest": "server.setTargetMirrorImageRequest", "TargetVolumeGcRequest": "server.gcVolumesRequest",
 	"TerminalRequest": "terminal.Request",

@@ -56,7 +56,7 @@ the one line it answers, as root, on the node:
 ## How long the events are kept (qits-5391)
 
 Each event declares it (`internal/targets/events.go`): `TargetDeleted` for good;
-`TargetLeaseChanged`, `TargetExecChanged` and `TargetUsageChanged` 10 days; `TargetLoginChanged`,
+`TargetLeaseChanged` and `TargetUsageChanged` 10 days; `TargetLoginChanged`,
 `TargetConnectionChanged`, `TargetRenamed`, `TargetOomKilled`, `TargetMaintenanceStarted` and
 `TargetMaintenanceEnded` 30 days.
 
@@ -117,8 +117,7 @@ target's view shows what its runner reported under `capabilities`.
 ## An image build on the node's shared builder (qits-5338)
 
 A step that builds an image inside a RELEASE lease asks for the node's shared BuildKit first. The runner
-keeps the builds; nothing is stored here. Roles and ownership are those of the lease's commands
-(`/execs`): a service only its own leases, an operator any.
+keeps the builds; nothing is stored here. A service builds only in its own leases, an operator in any.
 
 - **Begin**: `PUT /system/api/leases/{id}/image-builds/{buildId}` `{"image": "<name>"}` answers
   `{"address": "tcp://…", "detail": null}`. A null `address` says the shared builder cannot be had, and
@@ -130,8 +129,8 @@ keeps the builds; nothing is stored here. Roles and ownership are those of the l
   `IMAGE_BUILD_REFUSED` (begin only: the runner cannot take the build now, wait and ask again);
   `SHARED_BUILDER_UNSUPPORTED` (the target's runner did not report the capability `sharedBuilder`, so it
   is not asked); `TARGET_UNAVAILABLE` (its runner is not connected). 502 `DOCKER_FAILED`: the runner failed.
-- **504 `RUNNER_TIMEOUT`** after `QITS_SYSTEM_TARGETS_EXEC_START_TIMEOUT` (default `15s`), which also
-  bounds the start of a command: a begin may have to start the builder.
+- **504 `RUNNER_TIMEOUT`** after `QITS_SYSTEM_TARGETS_IMAGE_BUILD_TIMEOUT` (default `15s`): a begin may
+  have to start the builder.
 
 ## A project's own session files (qits-4739)
 

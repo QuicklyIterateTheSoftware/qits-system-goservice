@@ -13,15 +13,15 @@ var entityDocs = entitydocs.Options{
 		"lease": entitydocs.Domain(
 			"createLease", "deleteReleasePreparer", "endLease", "execInTargetContainer",
 			"getLease", "getReleasePreparer", "getTargetCapacity", "getTargetsUsage",
-			"leaseExecLogPage", "leaseLogPage", "leaseLogs", "listLeases",
+			"leaseLogPage", "leaseLogs", "listLeases",
 			"putReleasePreparer", "refreshLease", "removeTargetContainer",
 			"replaceLeaseSpec", "resizeLeaseMemory", "setLeasePriority",
-			"startLeaseExec", "stopTargetContainer", "targetContainerLogs",
+			"stopTargetContainer", "targetContainerLogs",
 			"targetDiskUsage", "targetVolumeSizes",
 		),
-		"lease_exec": entitydocs.Domain(
-			"cancelLeaseExec", "getLeaseExec", "leaseExecLogPage",
-			"listLeaseExecs", "startLeaseExec",
+		"lease_exec": entitydocs.Technical(
+			"The commands qits-release ran in its leases until qits-5338. Nothing reads or writes it: it stands " +
+				"for a rollback to the release before, and the next release drops it.",
 		),
 		"login_issue": entitydocs.Technical(
 			"Once-per-case ledger of the sign-in issues this service filed at qits-projects; " +
@@ -55,7 +55,7 @@ var entityDocs = entitydocs.Options{
 			"putReleasePreparer", "recalculateTargetSlots", "refreshLease", "registerTarget",
 			"removeTargetContainer", "replaceLeaseSpec", "requestTargetHealthCheck",
 			"resetTargetNodeMirror", "resizeLeaseMemory", "rotateTargetRegistrationToken",
-			"setLeasePriority", "setTargetMaintenance", "startLeaseExec", "startTargetSignIn",
+			"setLeasePriority", "setTargetMaintenance", "startTargetSignIn",
 			"stopTargetContainer", "submitTargetSignInCode", "targetAudit",
 			"targetContainerLogs", "targetDiskUsage", "targetVolumeSizes",
 		),

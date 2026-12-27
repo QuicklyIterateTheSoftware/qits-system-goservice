@@ -456,21 +456,13 @@ func TestFakeRunnerRoundTrip(t *testing.T) {
 		t.Fatalf("docker call answered from the inbox: %v", err)
 	}
 
-	// With responders installed, docker and exec frames are answered automatically.
+	// With responders installed, docker frames are answered automatically.
 	fr.OnDocker(func(req map[string]any) map[string]any {
 		return map[string]any{"type": protocol.TypeDockerResult, "requestId": req["requestId"], "status": "OK", "body": `[{"Names":"auto"}]`}
 	})
 	res, err := env.DockerRPC.Call(ctx, targetID, "LIST_CONTAINERS", nil, nil, nil, nil, nil)
 	if err != nil || res.Body == nil || !strings.Contains(*res.Body, "auto") {
 		t.Fatalf("auto docker = %+v, %v", res, err)
-	}
-	fr.OnExec(func(req map[string]any) map[string]any {
-		return map[string]any{"type": protocol.TypeExecResult, "requestId": req["requestId"], "status": "OK", "text": "hi", "offset": 2}
-	})
-	execID := "e1"
-	eres, err := env.ExecRPC.Call(ctx, targetID, "LOG_PAGE", "lease-1", &execID, nil, nil, nil, nil, nil, nil, nil, false, 3*time.Second)
-	if err != nil || eres.Text == nil || *eres.Text != "hi" {
-		t.Fatalf("auto exec = %+v, %v", eres, err)
 	}
 
 	// A frame that does not decode is dropped, not delivered.

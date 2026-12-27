@@ -24,7 +24,7 @@ import (
 
 // The lease rig is the in-process counterpart of the retired Java FakeTargetRunner + TargetRows:
 // a migrated database, a fake qits-idp (commissioning) and qits-onboarding, the runner managers,
-// and runners that are in-process senders recording every frame and answering exec calls as told.
+// and runners that are in-process senders recording every frame and answering image builds as told.
 
 const (
 	leasePin     = "2026.1217.110530"
@@ -85,16 +85,14 @@ func (o *leaseOutbox) reset() {
 	o.mu.Unlock()
 }
 
-// leaseSender is one runner connection: it records every frame and answers exec and image-build
-// frames with what onExec and onBuild return (nil: no answer, so the call times out).
+// leaseSender is one runner connection: it records every frame and answers image-build
+// frames with what onBuild returns (nil: no answer, so the call times out).
 type leaseSender struct {
 	id      string
-	execs   *runner.ExecManager
 	builds  *runner.ImageBuildManager
 	mu      sync.Mutex
 	frames  []map[string]any
 	closed  bool
-	onExec  func(frame map[string]any) *protocol.ExecResult
 	onBuild func(frame map[string]any) *protocol.ImageBuildResult
 }
 
@@ -107,14 +105,8 @@ func (s *leaseSender) Send(frame map[string]any) error {
 		return errors.New("closed")
 	}
 	s.frames = append(s.frames, frame)
-	answer, build := s.onExec, s.onBuild
+	build := s.onBuild
 	s.mu.Unlock()
-	if frame["type"] == protocol.TypeExec && answer != nil {
-		if res := answer(frame); res != nil {
-			res.RequestID, _ = frame["requestId"].(string)
-			s.execs.Complete(*res)
-		}
-	}
 	if frame["type"] == protocol.TypeImageBuild && build != nil {
 		if res := build(frame); res != nil {
 			res.RequestID, _ = frame["requestId"].(string)
@@ -135,12 +127,6 @@ func (s *leaseSender) IsOpen() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return !s.closed
-}
-
-func (s *leaseSender) answer(fn func(frame map[string]any) *protocol.ExecResult) {
-	s.mu.Lock()
-	s.onExec = fn
-	s.mu.Unlock()
 }
 
 func (s *leaseSender) answerBuilds(fn func(frame map[string]any) *protocol.ImageBuildResult) {
@@ -183,7 +169,6 @@ type leaseRig struct {
 	q       *store.Queries
 	cfg     config.Config
 	reg     *runner.Registry
-	execs   *runner.ExecManager
 	builds  *runner.ImageBuildManager
 	svc     *targets.Service
 	outbox  *leaseOutbox
@@ -217,8 +202,7 @@ func leaseNewRig(t *testing.T, mod func(*config.Config), loginIssues func(*store
 		"registry.qits.wohlben.eu/qits/workspace",
 		"registry.qits.wohlben.eu/qits/build-images",
 	}
-	cfg.Targets.ExecTimeout = 500 * time.Millisecond
-	cfg.Targets.ExecStartTimeout = 500 * time.Millisecond
+	cfg.Targets.ImageBuildTimeout = 500 * time.Millisecond
 	cfg.Targets.NodeMemoryReserve = "2g"
 	cfg.Targets.ReleaseImageBuildMemory = 4000
 	cfg.Targets.OnboardingURL = onb.URL + "/onboarding"
@@ -230,8 +214,7 @@ func leaseNewRig(t *testing.T, mod func(*config.Config), loginIssues func(*store
 
 	q := store.New(pool.Pool)
 	reg := runner.NewRegistry(cfg.Targets.ReconnectGrace, cfg.Targets.HeartbeatStaleAfter, cfg.Targets.DrainGrace, targets.NewDBDroppedStore(q), log)
-	execs := runner.NewExecManager(reg, cfg.Targets.ExecTimeout)
-	builds := runner.NewImageBuildManager(reg, cfg.Targets.ExecStartTimeout)
+	builds := runner.NewImageBuildManager(reg, cfg.Targets.ImageBuildTimeout)
 	addresses := runner.NewAddresses(cfg)
 	pins := runner.NewPins(cfg)
 	comm := peers.NewCommissioner(cfg.IdpURL, cfg.IdpClientID, cfg.IdpClientSecret, &http.Client{Timeout: 5 * time.Second}, log)
@@ -244,7 +227,6 @@ func leaseNewRig(t *testing.T, mod func(*config.Config), loginIssues func(*store
 		pool.Pool, cfg, reg,
 		runner.NewHealthManager(reg, 2*time.Second),
 		runner.NewDockerManager(reg, 2*time.Second),
-		execs,
 		builds,
 		runner.NewSignInManager(reg, 2*time.Second),
 		addresses, pins, runner.NewInstallScript(addresses, pins),
@@ -257,7 +239,7 @@ func leaseNewRig(t *testing.T, mod func(*config.Config), loginIssues func(*store
 	svc.SetImageTags(arts)
 	t.Cleanup(svc.Close)
 	return &leaseRig{
-		t: t, ctx: ctx, pool: pool, q: q, cfg: cfg, reg: reg, execs: execs, builds: builds, svc: svc,
+		t: t, ctx: ctx, pool: pool, q: q, cfg: cfg, reg: reg, builds: builds, svc: svc,
 		outbox: outbox, idp: idp, onb: onb, arts: arts, senders: map[string]*leaseSender{},
 	}
 }
@@ -298,7 +280,7 @@ func (r *leaseRig) connectWith(targetID string, hello protocol.Hello) *leaseSend
 	if err != nil {
 		r.t.Fatalf("get target: %v", err)
 	}
-	s := &leaseSender{id: "conn-" + ids.New().String(), execs: r.execs, builds: r.builds}
+	s := &leaseSender{id: "conn-" + ids.New().String(), builds: r.builds}
 	client := ""
 	if t.ClientID != nil {
 		client = *t.ClientID
@@ -371,31 +353,6 @@ func (r *leaseRig) targetRow(id string) store.Target {
 		r.t.Fatalf("get target %s: %v", id, err)
 	}
 	return t
-}
-
-// runningExec stores a RUNNING command of leaseID, started (confirmed) or not.
-func (r *leaseRig) runningExec(leaseID string, started bool, createdAgo time.Duration) string {
-	r.t.Helper()
-	id := ids.New().String()
-	created := time.Now().UTC().Add(-createdAgo)
-	if _, err := r.q.CreateLeaseExec(r.ctx, store.CreateLeaseExecParams{
-		ID: id, LeaseID: leaseID, Argv: []byte(`["true"]`), EnvKeys: []byte(`[]`), State: "RUNNING", CreatedAt: created,
-	}); err != nil {
-		r.t.Fatalf("create exec: %v", err)
-	}
-	if started {
-		r.exec("update lease_exec set started_at=$2 where id=$1", id, created)
-	}
-	return id
-}
-
-func (r *leaseRig) execRow(id string) store.LeaseExec {
-	r.t.Helper()
-	e, err := r.q.GetLeaseExec(r.ctx, id)
-	if err != nil {
-		r.t.Fatalf("get exec %s: %v", id, err)
-	}
-	return e
 }
 
 func (r *leaseRig) audit(targetID *string) []targets.TargetAuditView {

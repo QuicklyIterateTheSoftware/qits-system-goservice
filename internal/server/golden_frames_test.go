@@ -11,7 +11,7 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/testkit"
 )
 
-// Both ways (qits-4807): every docker, exec and image-build op this service asks a runner for has a golden frame,
+// Both ways (qits-4807): every docker and image-build op this service asks a runner for has a golden frame,
 // and every op of the golden frames is asked for somewhere. The ops are read from the calls, for
 // most are named only there.
 func TestBothSidesKnowTheSameOps(t *testing.T) {
@@ -45,7 +45,7 @@ func TestBothSidesKnowTheSameOps(t *testing.T) {
 	if len(got) != len(consts) {
 		t.Errorf("protocol's op constants are %v, and this test knows %d", got, len(consts))
 	}
-	for _, typ := range []string{protocol.TypeDocker, protocol.TypeExec, protocol.TypeImageBuild} {
+	for _, typ := range []string{protocol.TypeDocker, protocol.TypeImageBuild} {
 		want := testkit.GoldenValues(t, func(f map[string]any) []any {
 			if f["type"] != typ {
 				return nil
@@ -68,8 +68,6 @@ func opOf(n ast.Node) (typ, where string, arg ast.Expr) {
 			return protocol.TypeDocker, fn, n.Args[3]
 		case strings.HasSuffix(fn, ".relayTargetGC"), strings.HasSuffix(fn, "DockerManager().Call"):
 			return protocol.TypeDocker, fn, n.Args[2]
-		case strings.HasSuffix(fn, ".execs.Call"):
-			return protocol.TypeExec, fn, n.Args[2]
 		case strings.HasSuffix(fn, ".callImageBuild"):
 			return protocol.TypeImageBuild, fn, n.Args[2]
 		}

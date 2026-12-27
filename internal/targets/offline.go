@@ -12,8 +12,8 @@ import (
 
 // A target offline past the grace gives up its release work (qits-3962), as the Java
 // OfflineTargets.settle and WorkVolumes.loseOn did. A release request's work volume pins every
-// lease of it to one target, so a node that goes away would hold its requests, its preparer
-// commands and its queued leases for ever. A target is offline once it is not connected and has
+// lease of it to one target, so a node that goes away would hold its requests and its queued
+// leases for ever. A target is offline once it is not connected and has
 // been absent (Registry.AbsentSince, persisted as target.dropped_at) for
 // QITS_SYSTEM_TARGETS_OFFLINE_GRACE, whatever its release memory. Nothing is placed there already,
 // since a hold or an admission picks only connected targets. Every tick, for each offline target:
@@ -24,8 +24,7 @@ import (
 //     online target; any other is marked lost, and a hold answers 409 WORK_VOLUME_LOST until its
 //     owner purges it;
 //  2. every live lease of that work, QUEUED ones too, and every live non-preparer RELEASE or
-//     IMAGE_BUILD lease on the target is ENDED with detail "lost: <why>";
-//  3. every RUNNING command of that work in the owner's leases or a preparer lease is FAILED.
+//     IMAGE_BUILD lease on the target is ENDED with detail "lost: <why>".
 //
 // Each lost volume and each ended lease is a target_audit row (WORK_VOLUME_LOST, LEASE_LOST) by
 // SystemActor. A WORKSPACE lease is left to the absent deadline. A second tick
@@ -42,15 +41,14 @@ type LostWorkVolume struct {
 // OfflineSwept is what one OfflineTargetsTick did.
 type OfflineSwept struct {
 	// Offline are the targets something was settled on.
-	Offline     []string
-	Lost        []LostWorkVolume
-	Ended       []string
-	FailedExecs []string
+	Offline []string
+	Lost    []LostWorkVolume
+	Ended   []string
 }
 
 // Empty reports whether the tick changed nothing.
 func (w OfflineSwept) Empty() bool {
-	return len(w.Lost) == 0 && len(w.Ended) == 0 && len(w.FailedExecs) == 0
+	return len(w.Lost) == 0 && len(w.Ended) == 0
 }
 
 // OfflineTargetsTick settles the release work of every target offline past OfflineGrace as of now.
@@ -136,8 +134,6 @@ func (s *Service) settleOffline(ctx context.Context, targetID string, now time.T
 		swept.Ended = append(swept.Ended, id)
 	}
 
-	swept.FailedExecs = append(swept.FailedExecs, s.failLostExecs(ctx, lost, now, leaseDetail)...)
-
 	s.PushEstate(ctx, targetID)
 }
 
@@ -219,58 +215,4 @@ func (s *Service) endLostLease(ctx context.Context, id string, now time.Time, de
 		s.publishLeaseChanged(ctx, *ended)
 	}
 	return ended, before
-}
-
-// failLostExecs FAILs every RUNNING command of the lost work that runs in its owner's lease or a
-// preparer lease, and announces each; it answers their ids.
-func (s *Service) failLostExecs(ctx context.Context, lost []LostWorkVolume, now time.Time, detail string) []string {
-	if len(lost) == 0 {
-		return nil
-	}
-	type failedExec struct {
-		lease store.Lease
-		exec  store.LeaseExec
-	}
-	var failed []failedExec
-	err := s.withTx(ctx, func(q *store.Queries) error {
-		failed = nil
-		for _, v := range lost {
-			wk := v.WorkKey
-			rows, err := q.ListRunningLeaseExecsByWorkKeyForUpdate(ctx, &wk)
-			if err != nil {
-				return err
-			}
-			for _, row := range rows {
-				lease, lerr := q.GetLease(ctx, row.LeaseID)
-				if lerr != nil || (lease.OwnerApp != v.OwnerApp && !isPreparer(lease)) {
-					continue
-				}
-				det := detail
-				upd, uerr := q.UpdateLeaseExec(ctx, store.UpdateLeaseExecParams{
-					ID:        row.ID,
-					State:     "FAILED",
-					ExitCode:  row.ExitCode,
-					OomKilled: row.OomKilled,
-					Detail:    &det,
-					StartedAt: row.StartedAt,
-					EndedAt:   &now,
-				})
-				if uerr != nil {
-					return uerr
-				}
-				failed = append(failed, failedExec{lease: lease, exec: upd})
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		s.log.Warn("the commands of lost work were not failed", "error", err)
-		return nil
-	}
-	ids := make([]string, 0, len(failed))
-	for _, f := range failed {
-		s.events.ExecChanged(ctx, f.lease, f.exec)
-		ids = append(ids, f.exec.ID)
-	}
-	return ids
 }
