@@ -7692,8 +7692,8 @@ paths:
           minutes before the interruption."
         - "Workspaces are never interrupted, nor is anything else that is not a release. When
           such a container mounts the git mirror, the reset waits for its end, without a limit."
-        - "A reset that fails, as when docker does not remove the cache, interrupts no release
-          again for an hour; asking for a new one does."
+        - "A reset that fails, as when docker does not remove the cache, is tried again
+          for 10 minutes, and then not for an hour, or until a new one is asked for."
         - "`qits targets show` reads mirrorResets.<mirror>: generation is the reset asked for,
           applied the one that is done, and waits says why it is not done yet, and for which
           containers. The runner's word on it is up to 30 seconds old."
