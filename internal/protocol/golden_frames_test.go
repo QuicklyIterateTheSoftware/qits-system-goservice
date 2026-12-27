@@ -18,11 +18,9 @@ import (
 
 // notSpoken is the frame types only the runners' shared vocabulary has.
 var notSpoken = map[string]string{
-	"reserve":            "a target runner never asks for work: this service allocates",
-	"backlog":            "answers no reserve, so nothing sends it",
-	"nothing":            "answers no reserve, so nothing sends it",
-	"image-build":        "not sent yet: qits-5338 adds it here",
-	"image-build-result": "answers no image-build yet: qits-5338 adds it here",
+	"reserve": "a target runner never asks for work: this service allocates",
+	"backlog": "answers no reserve, so nothing sends it",
+	"nothing": "answers no reserve, so nothing sends it",
 }
 
 // received decodes every frame type a runner sends that carries something.
