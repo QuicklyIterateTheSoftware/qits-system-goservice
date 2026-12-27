@@ -145,6 +145,7 @@ type rule struct {
 
 var rules = map[apicall.Operation]rule{
 	apigen.OpListLeases:                      {rolesReadAll, false},
+	apigen.OpStreamLive:                      {rolesReadAll, false},
 	apigen.OpCreateLease:                     {rolesLeaseOwnerOrOp, false},
 	apigen.OpEndLease:                        {rolesLeaseOwnerOrOp, false},
 	apigen.OpGetLease:                        {rolesReadAll, false},

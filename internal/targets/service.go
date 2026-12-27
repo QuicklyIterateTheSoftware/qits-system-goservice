@@ -105,6 +105,9 @@ type Service struct {
 	// put an older image back.
 	warmMu sync.Mutex
 
+	// live tells the open streams what changes in the leases (StartLive); nil until then.
+	live atomic.Pointer[liveLeases]
+
 	// Single-flight coalesced allocation pass
 	allocMu     sync.Mutex
 	allocQueued atomic.Bool
@@ -309,6 +312,8 @@ func (d *DBDroppedStore) ClearDroppedAt(ctx context.Context, targetID string) er
 
 // --- Transaction helper ---
 
+// withTx runs fn in a transaction. Every write of a lease goes through it, or calls tellLive after
+// its commit.
 func (s *Service) withTx(ctx context.Context, fn func(q *store.Queries) error) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -318,7 +323,11 @@ func (s *Service) withTx(ctx context.Context, fn func(q *store.Queries) error) e
 	if err := fn(s.q.WithTx(tx)); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.tellLive()
+	return nil
 }
 
 func isUniqueViolation(err error) bool {

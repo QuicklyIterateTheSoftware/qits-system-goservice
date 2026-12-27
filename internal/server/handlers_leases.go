@@ -10,6 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"qits.wohlben.eu/qits-integrations-golib/auth"
+	"qits.wohlben.eu/qits-integrations-golib/httpx"
+	"qits.wohlben.eu/qits-integrations-golib/live"
 	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
@@ -19,40 +22,72 @@ import (
 
 func (s *Server) handleListLeases(ctx context.Context, call apigen.ListLeasesCall) (none apigen.ListLeasesAnswer, _ error) {
 	r := requestOf(ctx)
-	var filter targets.LeaseFilter
+	var state *string
 	if v := strings.TrimSpace(given(call.State())); v != "" {
 		st, ok := targets.ParseLeaseState(v)
 		if !ok {
 			return none, syserr.BadRequest("unknown lease state: " + v)
 		}
-		str := st
-		filter.State = &str
+		state = &st
 	}
-	if v := strings.TrimSpace(given(call.SlotType())); v != "" {
-		st, ok := targets.ParseSlotType(v)
-		if !ok {
-			return none, syserr.BadRequest("unknown slotType: " + v)
-		}
-		str := st
-		filter.SlotType = &str
-	}
-	target := call.TargetID()
-	targetID, err := s.optionalTargetRef(r, &target)
+	filter, err := s.leaseScope(r, given(call.SlotType()), call.TargetID(), call.OwnerApp())
 	if err != nil {
 		return none, err
 	}
-	filter.TargetID = targetID
-	if !isOperator(r) && !s.hasAnyRole(r, []string{roleAgent}) {
-		owner := s.ownerApp(r)
-		filter.OwnerApp = &owner
-	} else if v := strings.TrimSpace(call.OwnerApp()); v != "" {
-		filter.OwnerApp = &v
-	}
+	filter.State = state
 	rows, err := s.deps.Targets.ListLeases(ctx, filter)
 	if err != nil {
 		return none, err
 	}
 	return apigen.ListLeases200(rows), nil
+}
+
+// leaseScope is which leases the caller of r may see and asks for: an operator or an agent all of
+// them, a service its own, whatever it asks for.
+func (s *Server) leaseScope(r *http.Request, slotType, target, ownerApp string) (scope targets.LeaseFilter, err error) {
+	if v := strings.TrimSpace(slotType); v != "" {
+		st, ok := targets.ParseSlotType(v)
+		if !ok {
+			return scope, syserr.BadRequest("unknown slotType: " + v)
+		}
+		scope.SlotType = &st
+	}
+	if scope.TargetID, err = s.optionalTargetRef(r, &target); err != nil {
+		return scope, err
+	}
+	if !isOperator(r) && !s.hasAnyRole(r, []string{roleAgent}) {
+		owner := s.ownerApp(r)
+		scope.OwnerApp = &owner
+	} else if v := strings.TrimSpace(ownerApp); v != "" {
+		scope.OwnerApp = &v
+	}
+	return scope, nil
+}
+
+// StreamLive answers GET /system/api/live: every change of the leases that listLeases shows the
+// caller for the same filters (qits-5566).
+func (s *Server) StreamLive(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	scope, err := s.leaseScope(r, q.Get("slotType"), q.Get("targetId"), q.Get("ownerApp"))
+	if err == nil {
+		var until time.Time
+		if claims := auth.ClaimsFrom(r.Context()); claims != nil && claims.ExpiresAt != nil {
+			until = claims.ExpiresAt.Time
+		}
+		err = s.deps.Targets.ServeLiveLeases(w, r, scope, until)
+	}
+	var refused *syserr.Error
+	switch {
+	case err == nil:
+	case errors.As(err, &refused):
+		syserr.WriteJSON(w, refused.Status, syserr.ErrorBody{Code: refused.Code, Error: refused.Tag, Message: refused.Message})
+	case errors.Is(err, live.ErrTooMany), errors.Is(err, live.ErrClosed):
+		syserr.WriteJSON(w, http.StatusServiceUnavailable, syserr.ErrorBody{Message: err.Error()})
+	case httpx.CallerGone(r, err):
+	default:
+		s.deps.Log.Error("the live leases cannot be read", "error", err)
+		syserr.WriteJSON(w, http.StatusInternalServerError, syserr.ErrorBody{Message: "the leases cannot be read now"})
+	}
 }
 
 func leaseInput(b apigen.CreateLeaseRequest) (in targets.CreateLeaseInput, err error) {

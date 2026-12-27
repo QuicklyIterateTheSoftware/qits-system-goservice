@@ -598,11 +598,23 @@ func TestStartTurnsSignalsAndErrorsIntoExitCodes(t *testing.T) {
 		t.Setenv("QITS_TELEMETRY_ENDPOINT", "")
 		done := launch(t, s, start)
 		awaitReady(t, plainClient, s.base, done)
+		// An open live stream does not hold a deployment up (qits-5566).
+		req, _ := http.NewRequest(http.MethodGet, s.base+"/system/api/live", nil)
+		req.Header.Set("Authorization", "Bearer "+s.idp.MintSub(t, "an-operator", "qits:admin"))
+		res, err := (&http.Client{}).Do(req)
+		if err != nil || res.StatusCode != http.StatusOK {
+			t.Fatalf("the live stream = %v, %v", res, err)
+		}
+		defer res.Body.Close()
+		stopped := time.Now()
 		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
 			t.Fatal(err)
 		}
 		if code := awaitReturn(t, done); code != 0 {
 			t.Fatalf("start after SIGTERM = %d, want 0", code)
+		}
+		if took := time.Since(stopped); took > 5*time.Second {
+			t.Fatalf("the open stream held the shutdown up for %s", took)
 		}
 	})
 }

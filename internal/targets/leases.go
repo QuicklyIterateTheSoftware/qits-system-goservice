@@ -1155,6 +1155,7 @@ func (s *Service) ReconcileReleasePreparers(ctx context.Context) {
 				Role:          &role,
 			})
 			if cerr == nil {
+				s.tellLive()
 				s.events.LeaseChanged(ctx, created, nil)
 				s.RequestPass()
 			}
