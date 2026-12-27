@@ -42,6 +42,7 @@ func TestProtection(t *testing.T) {
 		"the maker of admin accounts":         {app("qits-onboarding-goservice"), "qits-onboarding"},
 		"the git host":                        {app("qits-githost-goservice"), "qits-githost"},
 		"the way into the private network":    {service("dev-qits-gateway-service"), "qits-gateway"},
+		"the control of the computers":        {service("dev-nodes-control"), "nodes-control"},
 		"the docker socket":                   {bind("/var/run/docker.sock"), "every other container"},
 		"the docker socket's directory":       {bind("/run/"), "every other container"},
 		"the host's files":                    {bind("/"), "every other container"},

@@ -71,6 +71,7 @@ The protected services are `ProtectedServices` in `internal/terminal/protected.g
 - `qits-onboarding`: the installation of new computers, whose credential makes an admin account at the identity provider
 - `qits-githost`: all source code, with the token that pushes to protected branches
 - `qits-gateway`: the way into the private network, with its key
+- `nodes-control`: the control of the computers, which starts containers on the platform's own one
 
 Two more kinds of container are protected, because the list would mean nothing without them:
 

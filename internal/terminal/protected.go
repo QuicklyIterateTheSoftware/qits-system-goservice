@@ -22,6 +22,7 @@ var ProtectedServices = []struct{ Application, Reason string }{
 	{"qits-onboarding", "the installation of new computers, whose credential makes an admin account at the identity provider"},
 	{"qits-githost", "all source code, with the token that pushes to protected branches"},
 	{"qits-gateway", "the way into the private network, with its key"},
+	{"nodes-control", "the control of the computers, which starts containers on the platform's own one"},
 }
 
 // What the platform says a container is. Swarm sets the first on every task, the deployer the second.
