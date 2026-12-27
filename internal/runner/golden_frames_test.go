@@ -50,6 +50,8 @@ func TestTheSocketTakesEveryGoldenFrameARunnerSends(t *testing.T) {
 		protocol.TypeSignIn, protocol.TypeSignInCancel, protocol.TypeSignInCode, protocol.TypeUpgrade, protocol.TypeImageBuild,
 		// The runners' vocabulary has them and no target runner sends them.
 		"backlog", "nothing", "reserve",
+		// Not here yet: qits-5338.
+		"image-build", "image-build-result",
 	}
 	slices.Sort(want)
 	if !slices.Equal(ignored, want) {
