@@ -221,8 +221,8 @@ type TargetsConfig struct {
 	EgressURL   string
 	// OnboardingURL is qits-onboarding's private base (QITS_ONBOARDING_URL, default
 	// https://onboarding.qits.<domain>/onboarding): every install line mints a TARGET token there
-	// (qits-4232). OnboardingPublicBase is the public one-line script the line pipes
-	// (QITS_ONBOARDING_PUBLIC_BASE, default https://public.qits.<domain>/onboarding).
+	// (qits-4232). OnboardingPublicBase is QITS_ONBOARDING_PUBLIC_BASE, the public one-line script
+	// the line pipes, and empty when unset: runner.Addresses then takes the minted token's.
 	OnboardingURL        string
 	OnboardingPublicBase string
 	// ArtifactsURL is qits-artifacts' private base (QITS_ARTIFACTS_URL, default
@@ -281,9 +281,6 @@ func FromEnv() Config {
 		artifactsURL = fmt.Sprintf("https://registry.qits.%s/artifacts", domain)
 	}
 	onboardingPublicBase := strings.TrimRight(strings.TrimSpace(os.Getenv("QITS_ONBOARDING_PUBLIC_BASE")), "/")
-	if onboardingPublicBase == "" && domain != "" {
-		onboardingPublicBase = fmt.Sprintf("https://public.qits.%s/onboarding", domain)
-	}
 
 	telemetryURL := strings.TrimSpace(os.Getenv("QITS_TELEMETRY_ENDPOINT"))
 	if telemetryURL == "" && domain != "" {

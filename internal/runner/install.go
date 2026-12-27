@@ -6,6 +6,8 @@ package runner
 import (
 	_ "embed"
 	"fmt"
+	"log/slog"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -71,6 +73,8 @@ type Addresses struct {
 	// onboardingPublic is qits-onboarding's public one-line script, the base every install line
 	// pipes (qits-4232).
 	onboardingPublic string
+	// onboardingSet says an operator named that base, which then beats the minted token's.
+	onboardingSet bool
 	// goModulePrefix is what the platform's own Go modules start with (qits-4823): no address, so
 	// it need not be the domain's.
 	goModulePrefix string
@@ -88,6 +92,7 @@ func NewAddresses(cfg config.Config) *Addresses {
 		onboardingPublic: strings.TrimRight(strings.TrimSpace(cfg.Targets.OnboardingPublicBase), "/"),
 		goModulePrefix:   cfg.GoModulePrefix(),
 	}
+	a.onboardingSet = a.onboardingPublic != ""
 	if d != "" {
 		a.serviceBase = "https://system.qits." + d
 		a.networkAccess = "https://network-access.qits." + d + "/network-access"
@@ -135,9 +140,32 @@ func (a *Addresses) GithostURL() string   { return a.githostURL }
 func (a *Addresses) ArtifactsURL() string { return a.artifactsURL }
 
 // OnboardingPublicBase is qits-onboarding's public base, https://public.qits.<domain>/onboarding
-// unless QITS_ONBOARDING_PUBLIC_BASE names another: GET on it answers the one-line script.
+// unless QITS_ONBOARDING_PUBLIC_BASE names another: GET on it answers the one-line script. An
+// install line takes the minted token's base instead where it may (onboardingBase).
 func (a *Addresses) OnboardingPublicBase() string { return a.onboardingPublic }
-func (a *Addresses) Domain() string               { return a.domain }
+
+// onboardingBase is the base one install line pipes. qits-onboarding knows its public address and
+// answers it in the pageUrl of each token, so that wins over our default, but only on one of the
+// platform's two public hosts: the line runs as root. pageURL holds the token, so it is never logged.
+func (a *Addresses) onboardingBase(targetID, pageURL string) string {
+	if a.onboardingSet {
+		return a.onboardingPublic
+	}
+	base := pageURL
+	if i := strings.IndexAny(base, "?#"); i >= 0 {
+		base = base[:i]
+	}
+	base = strings.TrimRight(base, "/")
+	if strings.HasPrefix(base, "https://") && reURL.MatchString(base) {
+		if u, err := url.Parse(base); err == nil && (u.Hostname() == "public.qits."+a.domain || u.Hostname() == "qits.public."+a.domain) {
+			return base
+		}
+	}
+	slog.Warn("the onboarding token's pageUrl is missing or not on this platform's public host, so the install line pipes the default",
+		"targetId", targetID, "base", a.onboardingPublic)
+	return a.onboardingPublic
+}
+func (a *Addresses) Domain() string { return a.domain }
 func (a *Addresses) MirrorHost() string {
 	return a.registryHost
 }
@@ -473,14 +501,17 @@ func (s *InstallScript) render(image, ver string) (string, error) {
 // Qits-Key header of the curl, which the public entry asks of every request that is not on an open path;
 // an old-shape token has none and the line is as it was:
 //
-//	curl -fsSL [-H 'Qits-Key: <key>'] https://public.qits.<d>/onboarding | sudo env QITS_ONBOARDING_TOKEN='<t>' \
+//	curl -fsSL [-H 'Qits-Key: <key>'] <onboarding base> | sudo env QITS_ONBOARDING_TOKEN='<t>' \
 //	  QITS_SYSTEM_RUNNER_URL='…' QITS_SYSTEM_RUNNER_ID='…' QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='…' QITS_SYSTEM_RUNNER_SLOTS='…' sh
-func (s *InstallScript) Line(targetID, registrationToken, onboardingToken string, slots int) (string, error) {
+//
+// pageURL is the pageUrl the onboarding token was minted with, empty when there is none
+// (onboardingBase).
+func (s *InstallScript) Line(targetID, registrationToken, onboardingToken, pageURL string, slots int) (string, error) {
 	base := strings.TrimRight(s.addresses.ServiceBase(), "/")
 	if !reURL.MatchString(base) {
 		return "", syserr.ServiceUnavailable("", fmt.Sprintf("A runner install script cannot carry the service base '%s'", base))
 	}
-	public := s.addresses.OnboardingPublicBase()
+	public := s.addresses.onboardingBase(targetID, pageURL)
 	if !reURL.MatchString(public) {
 		return "", syserr.ServiceUnavailable("", fmt.Sprintf("A runner install line cannot carry the onboarding base '%s'", public))
 	}

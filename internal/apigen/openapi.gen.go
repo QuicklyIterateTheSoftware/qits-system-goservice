@@ -1921,11 +1921,12 @@ type TargetRegistration struct {
 	// The runner's one-use registration token. Returned once
 	RegistrationToken string `json:"registrationToken"`
 	// The one line that installs the target's runner, with no tunnel needed (qits-4232): it pipes
-	// qits-onboarding's public one-line script (QITS_ONBOARDING_PUBLIC_BASE, default
-	// https://public.qits.<domain>/onboarding; with -H 'Qits-Key: <key>' when the token carries a
-	// download key, qits-5197) into sudo env QITS_ONBOARDING_TOKEN=<single-use TARGET token, 7
-	// days> plus the runner's URL, ID, REGISTRATION_TOKEN and SLOTS ... sh, which redeems the
-	// token for the node's tunnel and then runs install.sh. Returned once
+	// qits-onboarding's public one-line script (from the pageUrl of the minted token, on
+	// public.qits.<domain> or qits.public.<domain>, else https://public.qits.<domain>/onboarding;
+	// QITS_ONBOARDING_PUBLIC_BASE overrides both; with -H 'Qits-Key: <key>' when the token
+	// carries a download key, qits-5197) into sudo env QITS_ONBOARDING_TOKEN=<single-use TARGET
+	// token, 7 days> plus the runner's URL, ID, REGISTRATION_TOKEN and SLOTS ... sh, which
+	// redeems the token for the node's tunnel and then runs install.sh. Returned once
 	InstallLine string `json:"installLine"`
 }
 

@@ -4,6 +4,8 @@ import (
 	"crypto/ed25519"
 	"time"
 
+	"bytes"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,7 +64,7 @@ func TestLineGoesThroughOnboarding(t *testing.T) {
 	cfg.Targets.RunnerPin = "1.2.3"
 	s := NewInstallScript(NewAddresses(cfg), NewPins(cfg))
 	onb := "qits_onb_t_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
-	got, err := s.Line("00000000-0000-4000-8000-000000000001", "qits_tok_reg-1", onb, 3)
+	got, err := s.Line("00000000-0000-4000-8000-000000000001", "qits_tok_reg-1", onb, "", 3)
 	if err != nil {
 		t.Fatalf("Line: %v", err)
 	}
@@ -82,7 +84,7 @@ func TestLineTakesTheOnboardingPublicBaseFromConfig(t *testing.T) {
 	cfg.Targets.OnboardingPublicBase = "https://public.example.net/onboarding/"
 	s := NewInstallScript(NewAddresses(cfg), NewPins(cfg))
 	got, err := s.Line("00000000-0000-4000-8000-000000000001", "qits_tok_reg-1",
-		"qits_onb_t_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", 1)
+		"qits_onb_t_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", "", 1)
 	if err != nil {
 		t.Fatalf("Line: %v", err)
 	}
@@ -95,7 +97,7 @@ func TestLineRefusesAnOnboardingTokenItCannotCarry(t *testing.T) {
 	cfg := config.Config{Domain: "example.org"}
 	s := NewInstallScript(NewAddresses(cfg), NewPins(cfg))
 	for _, tok := range []string{"", "qits_onb_d_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", "qits_onb_t_x'; rm -rf /", "qits_onb_t_short"} {
-		if _, err := s.Line("00000000-0000-4000-8000-000000000001", "qits_tok_reg-1", tok, 1); err == nil {
+		if _, err := s.Line("00000000-0000-4000-8000-000000000001", "qits_tok_reg-1", tok, "", 1); err == nil {
 			t.Errorf("Line carried the onboarding token %q", tok)
 		}
 	}
@@ -180,7 +182,7 @@ func TestLineSendsTheDownloadKeyOfTheToken(t *testing.T) {
 	}
 	key := downloadkey.Issue(ed25519.NewKeyFromSeed(seed), id, time.Unix(4102444800, 0))
 	secret := "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
-	got, err := s.Line("00000000-0000-4000-8000-000000000001", "qits_tok_reg-1", "qits_onb_t_"+key+"~"+secret, 1)
+	got, err := s.Line("00000000-0000-4000-8000-000000000001", "qits_tok_reg-1", "qits_onb_t_"+key+"~"+secret, "", 1)
 	if err != nil {
 		t.Fatalf("Line: %v", err)
 	}
@@ -200,8 +202,57 @@ func TestLineSendsTheDownloadKeyOfTheToken(t *testing.T) {
 		"qits_onb_t_" + key + "~" + secret + "x",
 		"qits_onb_t_" + key + secret,
 	} {
-		if _, err := s.Line("00000000-0000-4000-8000-000000000001", "qits_tok_reg-1", tok, 1); err == nil {
+		if _, err := s.Line("00000000-0000-4000-8000-000000000001", "qits_tok_reg-1", tok, "", 1); err == nil {
 			t.Errorf("Line carried the onboarding token %q", tok)
 		}
+	}
+}
+
+func TestLineTakesTheOnboardingBaseFromTheTokensPageURL(t *testing.T) {
+	const tok = "qits_onb_t_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+	const def = "https://public.qits.example.org/onboarding"
+	const tail = "/?k=qk1.a.b.c#t=" + tok
+	for _, c := range []struct {
+		name, override, pageURL, want string
+		warns                         bool
+	}{
+		{name: "old host", pageURL: def + tail, want: def},
+		{name: "old shape token", pageURL: def + "/#t=" + tok, want: def},
+		{name: "new host with port", pageURL: "https://qits.public.example.org:8443/onboarding" + tail, want: "https://qits.public.example.org:8443/onboarding"},
+		{name: "new host without port", pageURL: "https://qits.public.example.org/onboarding" + tail, want: "https://qits.public.example.org/onboarding"},
+		{name: "foreign host", pageURL: "https://qits.public.example.net/onboarding" + tail, want: def, warns: true},
+		{name: "host under a foreign one", pageURL: "https://qits.public.example.org.evil.test/onboarding" + tail, want: def, warns: true},
+		{name: "userinfo", pageURL: "https://qits.public.example.org@evil.test/onboarding" + tail, want: def, warns: true},
+		{name: "not https", pageURL: "http://qits.public.example.org/onboarding" + tail, want: def, warns: true},
+		{name: "shell in the path", pageURL: "https://qits.public.example.org/onboarding;reboot" + tail, want: def, warns: true},
+		{name: "space", pageURL: "https://qits.public.example.org/on boarding" + tail, want: def, warns: true},
+		{name: "bad port", pageURL: "https://qits.public.example.org:x/onboarding" + tail, want: def, warns: true},
+		{name: "not a URL", pageURL: "#t=" + tok, want: def, warns: true},
+		{name: "missing", want: def, warns: true},
+		{name: "override", override: "https://public.example.net/onboarding", pageURL: "https://qits.public.example.org/onboarding" + tail, want: "https://public.example.net/onboarding"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var logged bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+
+			cfg := config.Config{Domain: "example.org"}
+			cfg.Targets.OnboardingPublicBase = c.override
+			got, err := NewInstallScript(NewAddresses(cfg), NewPins(cfg)).Line(
+				"00000000-0000-4000-8000-000000000001", "qits_tok_reg-1", tok, c.pageURL, 1)
+			if err != nil {
+				t.Fatalf("Line: %v", err)
+			}
+			if !strings.HasPrefix(got, "curl -fsSL "+c.want+" | sudo env ") {
+				t.Errorf("line does not pipe %s: %s", c.want, got)
+			}
+			if warned := logged.Len() > 0; warned != c.warns {
+				t.Errorf("warned = %v: %s", warned, logged.String())
+			}
+			if strings.Contains(logged.String(), tok) {
+				t.Errorf("the log holds the token: %s", logged.String())
+			}
+		})
 	}
 }
