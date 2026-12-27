@@ -78,7 +78,7 @@ pull) send none.
 `GET /system/api/live` sends every change of a lease after its commit, as server-sent events (package
 `live` of qits-integrations-golib): first the leases that `listLeases` answers for the caller, then
 `ready`, then the changes. Roles, scope and the filters `slotType`, `targetId` and `ownerApp` are those of
-`listLeases` (`leaseScope`). qits-system-golib has the client (`leases.Client.Follow`).
+`listLeases` (`leaseScope`). qits-system-golib has the client (`leases.Client.FollowLeases`).
 
 `internal/targets/live.go`: a commit only wakes one reader, which reads the leases by index and
 publishes them; the hub sends each connection what is new to it. So a write of a lease cannot be
