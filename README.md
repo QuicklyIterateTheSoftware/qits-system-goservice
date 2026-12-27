@@ -311,10 +311,12 @@ A target may carry its own mirror image instead, so a mirror is tried on one tar
 - **A change reaches a connected runner at once**, as `nodeMirror.image` of a new Ack; no lease is
   drained and the runner does not restart. A target without a connected runner takes it with the Ack of
   its next Hello. The runner (from 2026.1224.80916 on) pulls the image first and keeps the old mirror
-  until it is there; then it waits for a moment in which no release step and no image build runs, 2 hours
-  at most, sends the routing back to the platform, replaces the container once and keeps its volumes.
-  Nothing is held up by the wait (qits-5569; the runner's README, "Replacing the node mirror"). An Ack that
-  names the image that runs replaces nothing. An image that does not serve goes, the one before runs
+  until it is there; then it waits for a moment in which no release step and no image build runs. After 2
+  hours without one it drains the node: nothing new starts until what runs has ended, 10 minutes at most.
+  Then it sends the routing back to the platform, replaces the container once and keeps its volumes.
+  The wait itself holds nothing up (qits-5569; the runner's README, "Replacing the node mirror"). An Ack that
+  names the image that runs replaces nothing. Workspaces and agents that read through the mirror are not
+  waited for: a download of theirs may fail at the swap. An image that does not serve goes, the one before runs
   again, and the health check has `failedImage`.
 
 ## Resetting a node mirror (qits-5511)
