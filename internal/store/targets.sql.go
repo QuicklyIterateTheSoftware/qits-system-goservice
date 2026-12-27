@@ -590,7 +590,7 @@ func (q *Queries) GetTargetForUpdate(ctx context.Context, id string) (Target, er
 }
 
 const listTargetImagesInUse = `-- name: ListTargetImagesInUse :many
-select target_id, images, unnamed, read_at from target_images_in_use
+select target_id, images, unnamed, read_at, digests from target_images_in_use
 `
 
 func (q *Queries) ListTargetImagesInUse(ctx context.Context) ([]TargetImagesInUse, error) {
@@ -607,6 +607,7 @@ func (q *Queries) ListTargetImagesInUse(ctx context.Context) ([]TargetImagesInUs
 			&i.Images,
 			&i.Unnamed,
 			&i.ReadAt,
+			&i.Digests,
 		); err != nil {
 			return nil, err
 		}
@@ -2116,16 +2117,17 @@ func (q *Queries) UpdateTargetSlotsTotal(ctx context.Context, arg UpdateTargetSl
 }
 
 const upsertTargetImagesInUse = `-- name: UpsertTargetImagesInUse :exec
-insert into target_images_in_use (target_id, images, unnamed, read_at)
-values ($1, $2, $3, $4)
+insert into target_images_in_use (target_id, images, digests, unnamed, read_at)
+values ($1, $2, $3, $4, $5)
 on conflict (target_id) do update
-    set images = excluded.images, unnamed = excluded.unnamed, read_at = excluded.read_at
+    set images = excluded.images, digests = excluded.digests, unnamed = excluded.unnamed, read_at = excluded.read_at
     where target_images_in_use.read_at <= excluded.read_at
 `
 
 type UpsertTargetImagesInUseParams struct {
 	TargetID string
 	Images   []string
+	Digests  []string
 	Unnamed  int32
 	ReadAt   time.Time
 }
@@ -2135,6 +2137,7 @@ func (q *Queries) UpsertTargetImagesInUse(ctx context.Context, arg UpsertTargetI
 	_, err := q.db.Exec(ctx, upsertTargetImagesInUse,
 		arg.TargetID,
 		arg.Images,
+		arg.Digests,
 		arg.Unnamed,
 		arg.ReadAt,
 	)

@@ -210,6 +210,7 @@ erDiagram
   %% target_images_in_use: qits.wohlben.eu/qits-system-goservice/internal/store.TargetImagesInUse (service)
   target_images_in_use {
     uuid target_id PK, FK "not null"
+    text[] digests "not null"
     text[] images "not null"
     timestamptz read_at "not null"
     integer unnamed "not null"

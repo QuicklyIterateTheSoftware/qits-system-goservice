@@ -319,7 +319,7 @@ every node that has the artifacts mirror on, so set it before the first node.
   and counts each version as deployed by the repository that publishes the image, so the mirror's pacts
   are among the deployed ones (qits-5095). Both readers refuse the whole answer for one malformed
   pin, so an image that is not `<repo>/<image>` and a tag is logged and left out.
-- **`GET /system/api/pins/images-in-use`** (qits-5448) answers every tag of the platform's registry that
+- **`GET /system/api/pins/images-in-use`** (qits-5448) answers every tag and digest of the platform's registry that
   a container on a target uses, whoever started it: ad-hoc agents, the network-access companion, what a
   person runs. qits-orchestrator's registry gc keeps these too. Same roles. They are not in
   `GET /system/api/pins`, because qits-maintenance counts the versions there as deployed.
@@ -328,14 +328,21 @@ every node that has the artifacts mirror on, so set it before the first node.
     container counts as well, as it does in the host cleanup.
   - **A target that is not connected** counts with its last list (`LAST_KNOWN`, with `readAt`), however
     old, until the target is deleted. `target_images_in_use` holds it; every connected target is read
-    every `QITS_SYSTEM_TARGETS_IMAGES_IN_USE_INTERVAL` (default `5m`).
+    every `QITS_SYSTEM_TARGETS_IMAGES_IN_USE_INTERVAL` (default `5m`), and at once when its runner connects,
+    so after a restart of this service too.
   - **No answer is ever short.** A connected target that fails, is too old or does not answer within
     `QITS_SYSTEM_TARGETS_IMAGES_IN_USE_TIMEOUT` (default `60s`) makes the whole call a 503
     `IMAGES_IN_USE_UNREADABLE` that names it, and the gc then deletes nothing. So does a target that is
     not connected and never gave a list, for 24 hours after it was last seen. After that it is listed as
     `NEVER` and logged, and holds nothing up.
+  - **Digests.** `pins` has the tags, `digests` the same images by digest: a container started by digest
+    (each release lease's) has no tag on its node, and the tag of a running one may have moved in the
+    registry. They are the image's `RepoDigests` and the digest in the container's own image reference.
+    The registry may lack some of them (an index and the platform's manifest are two digests). A runner
+    from before the digests names none; its images without a tag are only counted.
   - **Left out**: images of other registries, those pulled through ours (`hub`, `quay`, `redhat`), and
-    images without a tag on the target, which no pin can name; `unnamed` counts these per target.
+    images with neither a tag nor a digest on the target, which no pin can name; `unnamed` counts these
+    per target.
 - **A pin must be in the registry.** `PUT /system/api/targets/{id}/runner-image` first asks
   qits-artifacts for the image's tags (`GET /artifacts/api/repositories/{repo}/images/{image}/tags`,
   with this service's own token). A tag it does not hold answers 422 `RUNNER_IMAGE_NOT_IN_REGISTRY`;

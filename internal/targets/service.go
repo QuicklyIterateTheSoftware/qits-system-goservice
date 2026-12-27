@@ -112,6 +112,9 @@ type Service struct {
 	stopCh      chan struct{}
 	stopOnce    sync.Once
 
+	// runnerConnected are the targets whose runner just connected, for RunImagesInUse (qits-5448).
+	runnerConnected chan string
+
 	// In-memory live usage samples (by design)
 	usageMu        sync.Mutex
 	usages         map[string]UsageSample
@@ -158,28 +161,29 @@ func NewService(
 		log = slog.Default()
 	}
 	s := &Service{
-		pool:           pool,
-		q:              store.New(pool),
-		cfg:            cfg,
-		registry:       registry,
-		health:         health,
-		docker:         docker,
-		execs:          execs,
-		signIns:        signIns,
-		addresses:      addresses,
-		pins:           pins,
-		mirrorPins:     runner.NewMirrorPins(cfg),
-		install:        install,
-		commissioner:   commissioner,
-		projects:       projects,
-		events:         events,
-		loginIssues:    loginIssues,
-		log:            log,
-		allocCh:        make(chan struct{}, 1),
-		stopCh:         make(chan struct{}),
-		usages:         map[string]UsageSample{},
-		publishedUsage: map[string]publishedUsage{},
-		usageNames:     map[string]string{},
+		pool:            pool,
+		q:               store.New(pool),
+		cfg:             cfg,
+		registry:        registry,
+		health:          health,
+		docker:          docker,
+		execs:           execs,
+		signIns:         signIns,
+		addresses:       addresses,
+		pins:            pins,
+		mirrorPins:      runner.NewMirrorPins(cfg),
+		install:         install,
+		commissioner:    commissioner,
+		projects:        projects,
+		events:          events,
+		loginIssues:     loginIssues,
+		log:             log,
+		allocCh:         make(chan struct{}, 1),
+		runnerConnected: make(chan string, 64),
+		stopCh:          make(chan struct{}),
+		usages:          map[string]UsageSample{},
+		publishedUsage:  map[string]publishedUsage{},
+		usageNames:      map[string]string{},
 	}
 	// Wire connection state changes to publish TargetConnectionChanged.
 	registry.SetConnectionListener(func(targetID string, connected bool, state apigen.TargetConnectionState, upgradingTo, runnerVersion *string) {
