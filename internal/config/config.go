@@ -188,6 +188,12 @@ type TargetsConfig struct {
 	// cleared. Placement and the reads never wait for it.
 	MaintenanceInterval time.Duration
 
+	// ImagesInUseInterval is how often every connected target is asked which images its containers
+	// use (qits-5448), so a target that goes away is remembered by a recent list.
+	ImagesInUseInterval time.Duration
+	// ImagesInUseTimeout is how long one target may take to answer that.
+	ImagesInUseTimeout time.Duration
+
 	// Memory & release
 	NodeMemoryReserve       string
 	ReleaseIdleMemory       string
@@ -393,6 +399,8 @@ func FromEnv() Config {
 			OfflineGrace:            envDuration("QITS_SYSTEM_TARGETS_OFFLINE_GRACE", 5*time.Minute),
 			OfflineInterval:         envDuration("QITS_SYSTEM_TARGETS_OFFLINE_INTERVAL", 30*time.Second),
 			MaintenanceInterval:     envDuration("QITS_SYSTEM_TARGETS_MAINTENANCE_CHECK_INTERVAL", 30*time.Second),
+			ImagesInUseInterval:     envDuration("QITS_SYSTEM_TARGETS_IMAGES_IN_USE_INTERVAL", 5*time.Minute),
+			ImagesInUseTimeout:      envDuration("QITS_SYSTEM_TARGETS_IMAGES_IN_USE_TIMEOUT", 60*time.Second),
 			NodeMemoryReserve:       envOr("QITS_SYSTEM_TARGETS_NODE_MEMORY_RESERVE", "2g"),
 			ReleaseIdleMemory:       envOr("QITS_SYSTEM_TARGETS_RELEASE_IDLE_MEMORY", "128m"),
 			ReleaseCheckoutMemory:   envOr("QITS_SYSTEM_TARGETS_RELEASE_CHECKOUT_MEMORY", "512m"),

@@ -193,3 +193,14 @@ returning *;
 
 -- name: GetTargetByRegistrationSubject :one
 select * from target where registration_token_subject = $1;
+
+-- The images a target's containers use (qits-5448). A list asked for earlier never replaces a later one.
+-- name: UpsertTargetImagesInUse :exec
+insert into target_images_in_use (target_id, images, unnamed, read_at)
+values ($1, $2, $3, $4)
+on conflict (target_id) do update
+    set images = excluded.images, unnamed = excluded.unnamed, read_at = excluded.read_at
+    where target_images_in_use.read_at <= excluded.read_at;
+
+-- name: ListTargetImagesInUse :many
+select * from target_images_in_use;

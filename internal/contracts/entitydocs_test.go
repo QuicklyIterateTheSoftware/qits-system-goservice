@@ -59,7 +59,8 @@ var entityDocs = entitydocs.Options{
 			"stopTargetContainer", "submitTargetSignInCode", "targetAudit",
 			"targetContainerLogs", "targetDiskUsage", "targetVolumeSizes",
 		),
-		"target_audit": entitydocs.Domain("targetAudit"),
+		"target_audit":         entitydocs.Domain("targetAudit"),
+		"target_images_in_use": entitydocs.Domain("listImagesInUse"),
 		"target_maintenance_schedule": entitydocs.Domain(
 			"addTargetMaintenanceSchedule", "clearTargetMaintenance", "createTarget", "getTarget",
 			"greenlightTarget", "listTargetMaintenanceSchedules", "listTargets", "patchTarget",

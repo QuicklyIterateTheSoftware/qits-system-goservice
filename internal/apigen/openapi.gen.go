@@ -1050,6 +1050,86 @@ type RunnerImagePinTarget struct {
 	Reason RunnerImagePinTargetReason `json:"reason"`
 }
 
+// ImagesInUse: The images of the platform's own registry that containers on the targets use
+// (qits-5448). It is complete: a target whose list is missing makes the call answer 503
+type ImagesInUse struct {
+	GeneratedAt time.Time `json:"generatedAt"`
+	// One entry per image and tag, by image then version
+	Pins []ImageInUse `json:"pins"`
+	// Every target and where its list comes from, by name
+	Targets []ImagesInUseTarget `json:"targets"`
+}
+
+// ImageInUse is the document's schema.
+type ImageInUse struct {
+	// <repo>/<image> without the registry host, e.g. qits/workspace
+	Image string `json:"image"`
+	// The tag
+	Version string `json:"version"`
+	// The names of the targets with a container of it, running or stopped
+	Targets []string `json:"targets"`
+}
+
+// ImagesInUseTargetReading: NOW: its runner answered this call. LAST_KNOWN: it is not
+// connected, and the list is the last one it gave, however old. NEVER: it is not connected
+// and never gave one, so nothing of it is listed
+type ImagesInUseTargetReading struct{ isImagesInUseTargetReading string }
+
+// The values of ImagesInUseTargetReading. There are no others: the zero ImagesInUseTargetReading is no value, and is not written.
+var (
+	ImagesInUseTargetReadingNow       = ImagesInUseTargetReading{"NOW"}
+	ImagesInUseTargetReadingLastKnown = ImagesInUseTargetReading{"LAST_KNOWN"}
+	ImagesInUseTargetReadingNever     = ImagesInUseTargetReading{"NEVER"}
+)
+
+// ParseImagesInUseTargetReading is the ImagesInUseTargetReading that s names, or an *apicall.EnumError.
+func ParseImagesInUseTargetReading(s string) (ImagesInUseTargetReading, error) {
+	switch s {
+	case "NOW":
+		return ImagesInUseTargetReadingNow, nil
+	case "LAST_KNOWN":
+		return ImagesInUseTargetReadingLastKnown, nil
+	case "NEVER":
+		return ImagesInUseTargetReadingNever, nil
+	}
+	return ImagesInUseTargetReading{}, &apicall.EnumError{Enum: "ImagesInUseTargetReading", Value: s}
+}
+
+// String is the value as the document writes it, "" for the zero ImagesInUseTargetReading.
+func (e ImagesInUseTargetReading) String() string { return e.isImagesInUseTargetReading }
+
+// IsZero reports whether e is no value.
+func (e ImagesInUseTargetReading) IsZero() bool { return e == ImagesInUseTargetReading{} }
+
+// MarshalText refuses the zero ImagesInUseTargetReading.
+func (e ImagesInUseTargetReading) MarshalText() ([]byte, error) {
+	if e.IsZero() {
+		return nil, &apicall.EnumError{Enum: "ImagesInUseTargetReading"}
+	}
+	return []byte(e.isImagesInUseTargetReading), nil
+}
+
+// UnmarshalText refuses a value the document lacks.
+func (e *ImagesInUseTargetReading) UnmarshalText(text []byte) (err error) {
+	*e, err = ParseImagesInUseTargetReading(string(text))
+	return err
+}
+
+// ImagesInUseTarget is the document's schema.
+type ImagesInUseTarget struct {
+	// The target's name
+	Name string `json:"name"`
+	// NOW: its runner answered this call. LAST_KNOWN: it is not connected, and the list is the
+	// last one it gave, however old. NEVER: it is not connected and never gave one, so nothing of
+	// it is listed
+	Reading ImagesInUseTargetReading `json:"reading"`
+	// When the list was read; absent for NEVER
+	ReadAt *time.Time `json:"readAt,omitempty"`
+	// How many images its containers use that have no tag on the target. No pin can name one, so
+	// the registry does not keep it for this target
+	Unnamed int32 `json:"unnamed"`
+}
+
 // SetTargetRunnerImageRequest is the document's schema.
 type SetTargetRunnerImageRequest struct {
 	// A full image reference of the Go runner's repository,
@@ -3837,6 +3917,47 @@ func ListRunnerImagePins400(body ErrorBody) ListRunnerImagePinsAnswer {
 	return ListRunnerImagePinsAnswer{apicall.JSON(400, body)}
 }
 
+// OpListImagesInUse is the operation listImagesInUse.
+var OpListImagesInUse = apicall.Operation{ID: "listImagesInUse", Pattern: "GET /system/api/pins/images-in-use"}
+
+// ListImagesInUseCall is a call of listImagesInUse.
+type ListImagesInUseCall struct{ isListImagesInUseCall apicall.Call }
+
+// ListImagesInUseAnswer is an answer of listImagesInUse. Only the functions below make one.
+type ListImagesInUseAnswer struct{ isListImagesInUseAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a ListImagesInUseAnswer) With(name, value string) ListImagesInUseAnswer {
+	return ListImagesInUseAnswer{a.isListImagesInUseAnswer.With(name, value)}
+}
+
+// ListImagesInUse200 answers 200. The tags to keep, by image then version
+func ListImagesInUse200(body ImagesInUse) ListImagesInUseAnswer {
+	return ListImagesInUseAnswer{apicall.JSON(200, body)}
+}
+
+// ListImagesInUse401 answers 401. Not Authorized
+func ListImagesInUse401(body ErrorBody) ListImagesInUseAnswer {
+	return ListImagesInUseAnswer{apicall.JSON(401, body)}
+}
+
+// ListImagesInUse403 answers 403. Not Allowed
+func ListImagesInUse403(body ErrorBody) ListImagesInUseAnswer {
+	return ListImagesInUseAnswer{apicall.JSON(403, body)}
+}
+
+// ListImagesInUse400 answers 400. A malformed request
+func ListImagesInUse400(body ErrorBody) ListImagesInUseAnswer {
+	return ListImagesInUseAnswer{apicall.JSON(400, body)}
+}
+
+// ListImagesInUse503 answers 503. IMAGES_IN_USE_UNREADABLE: a connected target did not say,
+// or one that was seen within the last day never did. The list would lack its images, so
+// there is none
+func ListImagesInUse503(body ErrorBody) ListImagesInUseAnswer {
+	return ListImagesInUseAnswer{apicall.JSON(503, body)}
+}
+
 // OpListTargets is the operation listTargets.
 var OpListTargets = apicall.Operation{ID: "listTargets", Pattern: "GET /system/api/targets"}
 
@@ -6619,6 +6740,9 @@ type TargetControllerEndpoints interface {
 	// ListRunnerImagePins answers GET /system/api/pins.
 	// The runner and node mirror image tags the registry gc must keep (qits-4786, qits-5049)
 	ListRunnerImagePins(ctx context.Context, call ListRunnerImagePinsCall) (ListRunnerImagePinsAnswer, error)
+	// ListImagesInUse answers GET /system/api/pins/images-in-use.
+	// The images containers on the targets use, for the registry gc (qits-5448)
+	ListImagesInUse(ctx context.Context, call ListImagesInUseCall) (ListImagesInUseAnswer, error)
 	// ListTargets answers GET /system/api/targets.
 	// Every target, by name
 	ListTargets(ctx context.Context, call ListTargetsCall) (ListTargetsAnswer, error)
@@ -6708,6 +6832,10 @@ func RegisterTargetController(mux apicall.Mux, h TargetControllerEndpoints, gate
 	mux.Handle(OpListRunnerImagePins.Pattern, gate(OpListRunnerImagePins, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.ListRunnerImagePins(ctx, ListRunnerImagePinsCall{c})
 		return a.isListRunnerImagePinsAnswer, err
+	}, options...)))
+	mux.Handle(OpListImagesInUse.Pattern, gate(OpListImagesInUse, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.ListImagesInUse(ctx, ListImagesInUseCall{c})
+		return a.isListImagesInUseAnswer, err
 	}, options...)))
 	mux.Handle(OpListTargets.Pattern, gate(OpListTargets, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.ListTargets(ctx, ListTargetsCall{c})

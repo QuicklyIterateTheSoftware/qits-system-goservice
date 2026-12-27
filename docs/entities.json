@@ -778,6 +778,25 @@
       ]
     },
     {
+      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.TargetImagesInUse",
+      "table": "target_images_in_use",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "listImagesInUse",
+          "method": "GET",
+          "path": "/system/api/pins/images-in-use",
+          "dto": "ImagesInUse",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
       "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.TargetMaintenanceSchedule",
       "table": "target_maintenance_schedule",
       "marking": "domain",

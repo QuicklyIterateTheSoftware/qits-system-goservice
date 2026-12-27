@@ -589,6 +589,35 @@ func (q *Queries) GetTargetForUpdate(ctx context.Context, id string) (Target, er
 	return i, err
 }
 
+const listTargetImagesInUse = `-- name: ListTargetImagesInUse :many
+select target_id, images, unnamed, read_at from target_images_in_use
+`
+
+func (q *Queries) ListTargetImagesInUse(ctx context.Context) ([]TargetImagesInUse, error) {
+	rows, err := q.db.Query(ctx, listTargetImagesInUse)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TargetImagesInUse
+	for rows.Next() {
+		var i TargetImagesInUse
+		if err := rows.Scan(
+			&i.TargetID,
+			&i.Images,
+			&i.Unnamed,
+			&i.ReadAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTargets = `-- name: ListTargets :many
 select id, name, description, slots_total, reserved_workspace, reserved_desk, max_workspace, max_desk, slots_reported, slots_setting, slots_by_memory, capabilities, credential_volume, login_claude, login_kimi, login_checked_at, registration_token_id, registration_token_subject, client_id, quarantined_at, quarantine_reason, last_health_check_at, last_health_check_ok, health, runner_version, registered_at, last_seen_at, created_at, causation_id, node_oom_kills, kernel_oom_kills, memory_max_bytes, memory_reported_at, memory_total_bytes, builder_memory_bytes, builder_concurrent_builds, node_memory_reserve_bytes, memory_available_bytes, swap_total_bytes, swap_free_bytes, memory_pressure_full_avg300, git_mirror, node_mirror_client_id, node_mirror_client_secret, node_mirror_git_reset_generation, node_mirror_git_reset_at, artifacts_mirror, node_mirror_artifacts_reset_generation, node_mirror_artifacts_reset_at, image_mirror, node_mirror_images_reset_generation, node_mirror_images_reset_at, max_release_memory, unstarted_lease_id, unstarted_lease_granted_at, unstarted_lease_at, cpu_count, cpu_load, dropped_at, maintenance_starts_at, maintenance_until, maintenance_reason, maintenance_leases, maintenance_set_by, maintenance_set_at, maintenance_leases_ended_at, maintenance_announced_at, host_cleanup, onboarding_token_id, runner_image, login_read_at, login_unanswered_since, node_mirror_image, login_agy from target order by name
 `
@@ -2084,4 +2113,30 @@ func (q *Queries) UpdateTargetSlotsTotal(ctx context.Context, arg UpdateTargetSl
 		&i.LoginAgy,
 	)
 	return i, err
+}
+
+const upsertTargetImagesInUse = `-- name: UpsertTargetImagesInUse :exec
+insert into target_images_in_use (target_id, images, unnamed, read_at)
+values ($1, $2, $3, $4)
+on conflict (target_id) do update
+    set images = excluded.images, unnamed = excluded.unnamed, read_at = excluded.read_at
+    where target_images_in_use.read_at <= excluded.read_at
+`
+
+type UpsertTargetImagesInUseParams struct {
+	TargetID string
+	Images   []string
+	Unnamed  int32
+	ReadAt   time.Time
+}
+
+// The images a target's containers use (qits-5448). A list asked for earlier never replaces a later one.
+func (q *Queries) UpsertTargetImagesInUse(ctx context.Context, arg UpsertTargetImagesInUseParams) error {
+	_, err := q.db.Exec(ctx, upsertTargetImagesInUse,
+		arg.TargetID,
+		arg.Images,
+		arg.Unnamed,
+		arg.ReadAt,
+	)
+	return err
 }
