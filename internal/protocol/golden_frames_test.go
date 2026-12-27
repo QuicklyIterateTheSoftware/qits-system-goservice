@@ -42,14 +42,19 @@ var received = map[string]func(m map[string]any) (any, error){
 
 // unread is what a runner sends and this service does not read.
 var unread = map[string]string{
-	"healthChecked.checks.data": "a check's machine-readable facts; the health view shows its detail",
+	"healthChecked.checks.data": "a check's machine-readable facts; the health view shows its detail, and of nodeMirror's the resets are read",
 }
+
+const nodeMirrorRead = "read from the nodeMirror check's data, checked by TestLeaseATargetShowsWhatItsResetWaitsFor"
 
 // derived is the decoded fields that are no member of their own on the wire.
 var derived = map[string]string{
-	"hello.CredentialVolume":        "read from the capabilities, checked by TestAHelloGoldenFramesCapabilitiesAreRead",
-	"hello.PullsBeforeDrain":        "read from the capabilities, checked by TestAHelloGoldenFramesCapabilitiesAreRead",
-	"inventory.leases.HasResolvers": "says whether resolvers was there",
+	"hello.CredentialVolume":                     "read from the capabilities, checked by TestAHelloGoldenFramesCapabilitiesAreRead",
+	"hello.PullsBeforeDrain":                     "read from the capabilities, checked by TestAHelloGoldenFramesCapabilitiesAreRead",
+	"inventory.leases.HasResolvers":              "says whether resolvers was there",
+	"healthChecked.checks.NodeMirror":            nodeMirrorRead,
+	"healthChecked.checks.nodemirror.Resets":     nodeMirrorRead,
+	"healthChecked.checks.nodemirror.ResetWaits": nodeMirrorRead,
 }
 
 func TestEveryGoldenFrameARunnerSendsArrivesWhole(t *testing.T) {

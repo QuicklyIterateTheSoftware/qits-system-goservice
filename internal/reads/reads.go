@@ -686,11 +686,27 @@ func secretSummaryFrom(node map[string]any, services []map[string]any) SecretSum
 	}
 }
 
+// Identity is what docker says a container is, never what its caller called it. Labels and mounts are
+// fixed when a container is created. The zero value is a container nothing is known about.
+type Identity struct {
+	Labels     map[string]string `json:"labels"`
+	Mounts     []Mount           `json:"mounts"`
+	Privileged bool              `json:"privileged"`
+	PidMode    string            `json:"pidMode"`
+}
+
+// Mount is one mount of a container, as docker inspect prints it.
+type Mount struct {
+	Type   string
+	Source string
+}
+
 // ContainerTarget is the verified canonical container target for exec terminals.
 type ContainerTarget struct {
-	ID      string
-	Name    string
-	Running bool
+	ID       string
+	Name     string
+	Running  bool
+	Identity Identity
 }
 
 // --- Readers ---
@@ -698,7 +714,8 @@ type ContainerTarget struct {
 const (
 	LocalAlias = "local"
 
-	probeFormat = "{{.Id}}|{{.State.Running}}|{{.Name}}"
+	// The last field is Identity's. One inspect answers it with the id, so both are the same container's.
+	probeFormat = `{{.Id}}|{{.State.Running}}|{{.Name}}|{"labels":{{json .Config.Labels}},"mounts":{{json .Mounts}},"privileged":{{json .HostConfig.Privileged}},"pidMode":{{json .HostConfig.PidMode}}}`
 	idOnly      = "{{.ID}}"
 	secretUsage = `{"name":{{json .Spec.Name}},"secrets":{{json .Spec.TaskTemplate.ContainerSpec.Secrets}}}`
 	secretRow   = `{"ID":{{json .ID}},"Name":{{json .Spec.Name}},"Driver":{{if .Spec.Driver}}{{json .Spec.Driver.Name}}{{else}}""{{end}},"CreatedAt":{{json .CreatedAt}},"UpdatedAt":{{json .UpdatedAt}},"Labels":{{json .Spec.Labels}}}`
@@ -941,7 +958,7 @@ func (r *Reader) RequireRunningContainer(ctx context.Context, ref string) (Conta
 		}
 		return ContainerTarget{}, r.docker.Unavailable(argv, res)
 	}
-	parts := strings.Split(strings.TrimSpace(res.Output), "|")
+	parts := strings.SplitN(strings.TrimSpace(res.Output), "|", 4)
 	if len(parts) < 3 {
 		return ContainerTarget{}, syserr.NotFound("no such container: " + ref)
 	}
@@ -954,7 +971,14 @@ func (r *Reader) RequireRunningContainer(ctx context.Context, ref string) (Conta
 	if !running {
 		return ContainerTarget{}, syserr.Conflict("", "container "+name+" is not running")
 	}
-	return ContainerTarget{ID: id, Name: name, Running: true}, nil
+	target := ContainerTarget{ID: id, Name: name, Running: true}
+	if len(parts) == 4 {
+		var identity Identity
+		if json.Unmarshal([]byte(parts[3]), &identity) == nil {
+			target.Identity = identity
+		}
+	}
+	return target, nil
 }
 
 func (r *Reader) Nodes(ctx context.Context) ([]NodeSummary, error) {

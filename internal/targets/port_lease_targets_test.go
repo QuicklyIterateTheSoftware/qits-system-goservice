@@ -488,6 +488,58 @@ func TestLeaseResetNodeMirrorBumpsItsGeneration(t *testing.T) {
 	}
 }
 
+// qits-5511: a target says what its reset waits for, in the runner's words, and that it is done.
+func TestLeaseATargetShowsWhatItsResetWaitsFor(t *testing.T) {
+	r := leaseNewRig(t, nil, nil)
+	id := r.target("lab", 0)
+	s := r.connect(id)
+	asked := func() int { return len(s.typed(protocol.TypeHealthCheck)) }
+	before := asked()
+	r.svc.ResetTick(r.ctx)
+	if asked() != before {
+		t.Fatal("no reset was asked for")
+	}
+	if _, err := r.svc.ResetNodeMirror(r.ctx, id, "git"); err != nil {
+		t.Fatal(err)
+	}
+	r.svc.ResetTick(r.ctx)
+	if asked() != before+1 {
+		t.Fatal("the runner was not asked how far the reset is")
+	}
+
+	says := func(git float64, waits map[string]any) targets.TargetMirrorResetView {
+		t.Helper()
+		data := map[string]any{"resets": map[string]any{"git": git, "artifacts": 0.0, "images": 0.0}}
+		if waits != nil {
+			data["resetWaits"] = map[string]any{"git": waits}
+		}
+		r.svc.OnHealthChecked(r.ctx, id, protocol.DecodeHealthChecked(map[string]any{"ok": true, "checks": []any{
+			map[string]any{"name": "docker", "ok": true, "data": map[string]any{"resets": "of something else"}},
+			map[string]any{"name": "nodeMirror", "ok": true, "data": data}}}))
+		v, err := r.svc.GetTargetView(r.ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.MirrorResets["git"]
+	}
+	const why = "it waits for the end of workspace lease l9 in ws9, which mounts it and is not interrupted"
+	got := says(0, map[string]any{"generation": 1.0, "since": "2026-12-27T12:00:00Z", "waits": why})
+	if got.Waits != why || got.Applied == nil || *got.Applied != 0 {
+		t.Fatalf("the waiting reset = %+v", got)
+	}
+	r.svc.ResetTick(r.ctx)
+	if asked() != before+2 {
+		t.Fatal("a reset that waits is asked after again")
+	}
+	if got = says(1, nil); got.Waits != "" || got.Applied == nil || *got.Applied != 1 {
+		t.Fatalf("the reset that is done = %+v", got)
+	}
+	r.svc.ResetTick(r.ctx)
+	if asked() != before+2 {
+		t.Fatal("a reset that is done is not asked after")
+	}
+}
+
 func TestLeaseRecalculateTargetsBySizeAfterTheirMemory(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
 	id := r.target("lab", 0)

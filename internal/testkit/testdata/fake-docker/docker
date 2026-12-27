@@ -348,6 +348,11 @@ JSON
   container)
     # `container inspect [--format F] <ref>` — the reference is always the LAST argument.
     ref=$(eval "echo \${$#}")
+    # A test's own container: this file holds the whole answer to `container inspect --format`.
+    if [ "$3" = --format ] && [ -f "$here/container-$ref" ]; then
+      cat "$here/container-$ref"
+      exit 0
+    fi
     case "$ref" in
       "$KNOWN_ID"|dev-qits-ci.1.k4g0nn1ld7o272jl7fciatg6m|b248472f7a8e)
         state=true; id=$KNOWN_ID; name=/dev-qits-ci.1.k4g0nn1ld7o272jl7fciatg6m ;;
@@ -360,7 +365,7 @@ JSON
     esac
     case "$3" in
       --format)
-        printf '%s|%s|%s\n' "$id" "$state" "$name"
+        printf '%s|%s|%s|%s\n' "$id" "$state" "$name" '{"labels":{"com.docker.swarm.service.name":"dev-qits-ci","qits.platform.deployments.app-name":"qits-ci"},"mounts":[{"Type":"volume","Source":"/var/lib/docker/volumes/qits-shared-m2/_data"}],"privileged":false,"pidMode":""}'
         ;;
       *)
         cat <<JSON
