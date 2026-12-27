@@ -20,7 +20,6 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/dockercli"
-	"qits.wohlben.eu/qits-system-goservice/internal/reads"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
@@ -38,8 +37,6 @@ type Launch struct {
 	ContainerID   string
 	ContainerName string
 	Shell         string // "bash" or "sh"
-	// Identity is what docker answered together with ContainerID; Protection judges by it.
-	Identity reads.Identity
 }
 
 // The shapes of the API, as docs/openapi.yml has them.
@@ -86,9 +83,6 @@ type Session struct {
 	exited       bool
 	exitCode     int
 }
-
-// Protection is Launch.Protection of the container the session runs in.
-func (s *Session) Protection() string { return s.launch.Protection() }
 
 func (s *Session) View() View {
 	s.mu.Lock()
