@@ -56,7 +56,7 @@ the one line it answers, as root, on the node:
 ## How long the events are kept (qits-5391)
 
 Each event declares it (`internal/targets/events.go`): `TargetDeleted` for good;
-`TargetLeaseChanged` and `TargetUsageChanged` 10 days; `TargetLoginChanged`,
+`TargetLeaseChanged` 10 days; `TargetLoginChanged`,
 `TargetConnectionChanged`, `TargetRenamed`, `TargetOomKilled`, `TargetMaintenanceStarted` and
 `TargetMaintenanceEnded` 30 days.
 
@@ -292,7 +292,8 @@ with nothing to warn beforehand and no history to read afterwards. Now:
   after them. While the database takes no writes, up to a day waits in memory. The rows older than 10
   days go with the hourly clean-up of the leases (`QITS_SYSTEM_LEASES_RETENTION_INTERVAL`).
   The days before the release of this table are only in the events log, in `TargetUsageChanged`
-  (`diskUsedBytes`, `diskTotalBytes`), which qits-events keeps for 10 days after each event:
+  (`diskUsedBytes`, `diskTotalBytes`). It is no longer sent, as measurements are no events, and
+  qits-events keeps each one for 10 days, so 10 days after that release the last is gone:
   `qits events query --filter=TargetUsageChanged --since 1d --limit 1000`.
 
 ## A runner image per target (qits-4294)

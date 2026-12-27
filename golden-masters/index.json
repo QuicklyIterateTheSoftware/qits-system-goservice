@@ -5283,26 +5283,6 @@
           }
         }
       ]
-    },
-    {
-      "name": "usage-reported",
-      "events": [
-        {
-          "name": "TargetUsageChanged",
-          "file": "events/usage-reported.TargetUsageChanged.json",
-          "frozen": {
-            "ids": [
-              "$.eventId",
-              "$.targetId"
-            ],
-            "instants": [
-              "$.occurredAt",
-              "$.sampledAt"
-            ],
-            "strings": []
-          }
-        }
-      ]
     }
   ]
 }

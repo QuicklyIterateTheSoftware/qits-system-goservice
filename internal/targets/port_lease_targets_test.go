@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
-	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
@@ -728,31 +727,25 @@ func TestLeaseAHealthReportQuarantinesAndGreenlights(t *testing.T) {
 	r.svc.OnHealthChecked(r.ctx, "00000000-0000-4000-8000-000000000999", protocol.HealthReport{OK: true})
 }
 
-func TestLeaseUsageIsPublishedWhenItMovesAndReadPerTarget(t *testing.T) {
-	r := leaseNewRig(t, func(c *config.Config) {
-		c.Targets.UsagePublishInterval = 0
-		c.Targets.UsageHeartbeatInterval = 0
-	}, nil)
+func TestLeaseUsageIsReadPerTargetAndPublishedNever(t *testing.T) {
+	r := leaseNewRig(t, nil, nil)
 	lab := r.target("lab", 8000)
 	idle := r.target("idle", 0)
 	r.connect(lab)
+	r.outbox.reset()
 	r.svc.OnUsage(r.ctx, lab, protocol.NodeUsage{
 		CPUBusyPercent: leasePtr(12.5), CPUCount: leasePtr(8),
 		MemoryTotalBytes: leasePtr(16 * leaseGiB), MemoryAvailableBytes: leasePtr(4 * leaseGiB),
 		DiskTotalBytes: leasePtr(100 * leaseGiB), DiskUsedBytes: leasePtr(40 * leaseGiB),
 	})
-	// The same figures again publish nothing; a CPU move of a point does.
-	r.svc.RecordUsage(r.ctx, lab, protocol.NodeUsage{CPUBusyPercent: leasePtr(12.9), CPUCount: leasePtr(8),
-		MemoryTotalBytes: leasePtr(16 * leaseGiB), MemoryAvailableBytes: leasePtr(4 * leaseGiB),
-		DiskTotalBytes: leasePtr(100 * leaseGiB), DiskUsedBytes: leasePtr(40 * leaseGiB)})
+	// Every figure moved, and memory is unknown now.
 	r.svc.RecordUsage(r.ctx, lab, protocol.NodeUsage{CPUBusyPercent: leasePtr(20.0), CPUCount: leasePtr(8),
-		MemoryTotalBytes: leasePtr(16 * leaseGiB), MemoryAvailableBytes: leasePtr(4 * leaseGiB),
-		DiskTotalBytes: leasePtr(100 * leaseGiB), DiskUsedBytes: leasePtr(40 * leaseGiB)})
-	// Memory unknown now: a move too.
-	r.svc.RecordUsage(r.ctx, lab, protocol.NodeUsage{CPUBusyPercent: leasePtr(20.0), CPUCount: leasePtr(8),
-		DiskTotalBytes: leasePtr(100 * leaseGiB), DiskUsedBytes: leasePtr(40 * leaseGiB)})
-	if n := len(r.outbox.named("TargetUsageChanged")); n != 3 {
-		t.Fatalf("TargetUsageChanged events = %d, want 3", n)
+		DiskTotalBytes: leasePtr(100 * leaseGiB), DiskUsedBytes: leasePtr(90 * leaseGiB)})
+	r.outbox.mu.Lock()
+	sent := len(r.outbox.events)
+	r.outbox.mu.Unlock()
+	if sent != 0 {
+		t.Fatalf("%d events for measurements, want none", sent)
 	}
 
 	wk := "rel-rr-1"
@@ -803,4 +796,24 @@ func TestLeaseServiceHandsOutItsParts(t *testing.T) {
 	if _, ok, err := r.svc.FindTargetIDByClientID(r.ctx, "nobody"); err != nil || ok {
 		t.Fatalf("find an unknown client = %v %v", ok, err)
 	}
+}
+
+// The gauges name a target as a person knows it: from its first report on, and after a rename.
+func TestTheGaugesNameTheTarget(t *testing.T) {
+	r := leaseNewRig(t, nil, nil)
+	lab := r.target("lab", 0)
+	named := func(want string) {
+		t.Helper()
+		r.svc.RecordUsage(r.ctx, lab, protocol.NodeUsage{DiskTotalBytes: leasePtr(100 * leaseGiB), DiskUsedBytes: leasePtr(40 * leaseGiB)})
+		if got := r.svc.StorageReadings(time.Now()); len(got) != 1 || got[0].TargetName != want || got[0].TargetID != lab {
+			t.Errorf("readings = %+v, want %s", got, want)
+		}
+	}
+	named("lab")
+	if _, err := r.svc.PatchTarget(r.ctx, lab, targets.PatchTargetInput{Name: leasePtr("workshop")}); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	named("workshop")
+	r.svc.ResetInMemory() // as after a restart
+	named("workshop")
 }

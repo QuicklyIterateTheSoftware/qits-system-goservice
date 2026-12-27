@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -62,11 +61,6 @@ type UsageSample struct {
 	SampledAt        time.Time
 }
 
-type publishedUsage struct {
-	sample UsageSample
-	at     time.Time
-}
-
 // Operator carries the authenticated caller's identity for operator audit rows.
 type Operator struct {
 	Actor string
@@ -119,10 +113,9 @@ type Service struct {
 	runnerConnected chan string
 
 	// In-memory live usage samples (by design)
-	usageMu        sync.Mutex
-	usages         map[string]UsageSample
-	publishedUsage map[string]publishedUsage
-	usageNames     map[string]string // target id -> name, as last read with a published usage
+	usageMu    sync.Mutex
+	usages     map[string]UsageSample
+	usageNames map[string]string // target id -> name, for the gauges
 
 	// disks is what the disk history takes in (qits-5566), behind its own lock.
 	disks diskHistory
@@ -188,7 +181,6 @@ func NewService(
 		runnerConnected: make(chan string, 64),
 		stopCh:          make(chan struct{}),
 		usages:          map[string]UsageSample{},
-		publishedUsage:  map[string]publishedUsage{},
 		usageNames:      map[string]string{},
 	}
 	// Wire connection state changes to publish TargetConnectionChanged.
@@ -250,7 +242,6 @@ func (s *Service) revokeOnboarding(ctx context.Context, id *string) error {
 func (s *Service) ResetInMemory() {
 	s.usageMu.Lock()
 	s.usages = map[string]UsageSample{}
-	s.publishedUsage = map[string]publishedUsage{}
 	s.usageNames = map[string]string{}
 	s.usageMu.Unlock()
 	s.disks.reset()
@@ -1346,6 +1337,8 @@ func (s *Service) ListAudit(ctx context.Context, targetID, leaseID *string, limi
 
 // --- Live Target Usage (GET /targets/usage) ---
 
+// RecordUsage keeps a runner's figures for the reads, the gauges and the disk history. They are
+// measurements, so no event tells of them (qits-5566).
 func (s *Service) RecordUsage(ctx context.Context, targetID string, u protocol.NodeUsage) {
 	now := time.Now().UTC()
 	var memUsed *int64
@@ -1369,77 +1362,19 @@ func (s *Service) RecordUsage(ctx context.Context, targetID string, u protocol.N
 
 	s.usageMu.Lock()
 	s.usages[targetID] = sample
-	prev, hadPrev := s.publishedUsage[targetID]
-	shouldPublish := usageDue(hadPrev, prev, sample, now, s.cfg.Targets.UsagePublishInterval, s.cfg.Targets.UsageHeartbeatInterval)
-	if shouldPublish {
-		s.publishedUsage[targetID] = publishedUsage{sample: sample, at: now}
-	}
+	_, named := s.usageNames[targetID]
 	s.usageMu.Unlock()
 	s.recordDisk(ctx, targetID, sample.DiskUsedBytes, sample.DiskTotalBytes, now)
 
-	if shouldPublish {
-		t, err := s.q.GetTarget(ctx, targetID)
-		if err == nil {
+	if !named {
+		if t, err := s.q.GetTarget(ctx, targetID); err == nil {
 			s.usageMu.Lock()
-			s.usageNames[targetID] = t.Name
+			if _, named := s.usageNames[targetID]; !named { // renamed may have come first
+				s.usageNames[targetID] = t.Name
+			}
 			s.usageMu.Unlock()
-			s.events.UsageChanged(ctx, targetID, t.Name, sample.CPUBusyPercent, sample.CPUCount,
-				sample.MemoryUsedBytes, sample.MemoryTotalBytes, sample.DiskUsedBytes, sample.DiskTotalBytes, sample.SampledAt)
 		}
 	}
-}
-
-// usageDue: whether a target's new sample is published as TargetUsageChanged — its first, and
-// after that at most once per publish interval when a figure moved, and at least once per
-// heartbeat interval even when none did (qits-4266), so the events log keeps every target's disk
-// history with no gap longer than the heartbeat. A heartbeat of 0 publishes only on a move.
-func usageDue(hadPrev bool, prev publishedUsage, sample UsageSample, now time.Time, interval, heartbeat time.Duration) bool {
-	if !hadPrev {
-		return true
-	}
-	elapsed := now.Sub(prev.at)
-	if elapsed < interval {
-		return false
-	}
-	return usageMoved(prev.sample, sample) || (heartbeat > 0 && elapsed >= heartbeat)
-}
-
-func usageMoved(a, b UsageSample) bool {
-	const bytesStep = 64 * 1024 * 1024
-	if floatMoved(a.CPUBusyPercent, b.CPUBusyPercent, 1.0) {
-		return true
-	}
-	if int64Moved(a.MemoryUsedBytes, b.MemoryUsedBytes, bytesStep) {
-		return true
-	}
-	if int64Moved(a.DiskUsedBytes, b.DiskUsedBytes, bytesStep) {
-		return true
-	}
-	return false
-}
-
-func floatMoved(a, b *float64, step float64) bool {
-	if a == nil && b == nil {
-		return false
-	}
-	if a == nil || b == nil {
-		return true
-	}
-	return math.Abs(*a-*b) >= step
-}
-
-func int64Moved(a, b *int64, step int64) bool {
-	if a == nil && b == nil {
-		return false
-	}
-	if a == nil || b == nil {
-		return true
-	}
-	d := *a - *b
-	if d < 0 {
-		d = -d
-	}
-	return d >= step
 }
 
 func (s *Service) TargetsUsage(ctx context.Context) (TargetsUsageView, error) {

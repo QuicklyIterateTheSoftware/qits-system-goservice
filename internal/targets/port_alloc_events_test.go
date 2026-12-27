@@ -88,7 +88,6 @@ func TestAllocANilOrUnwiredEventsPublishNothing(t *testing.T) {
 	nilEvents.ConnectionChanged(ctx, "t", "n", true, apigen.TargetConnectionStateConnected, nil, nil)
 	nilEvents.TargetDeleted(ctx, "t", "n")
 	nilEvents.OomKilled(ctx, store.Target{}, 1, nil, nil)
-	nilEvents.UsageChanged(ctx, "t", "n", nil, nil, nil, nil, nil, nil, time.Time{})
 	nilEvents.MaintenanceStarted(ctx, "t", "n", MaintenanceStatus{})
 	nilEvents.MaintenanceEnded(ctx, "t", "n", nil, time.Time{}, "")
 
@@ -146,13 +145,6 @@ func TestAllocEveryEventCarriesWhatItsJavaRecordCarried(t *testing.T) {
 	}
 	if l := oom[0]["leaseIds"].([]any); len(l) != 0 {
 		t.Fatalf("lease ids default to empty: %v", l)
-	}
-
-	busy, cores := 12.5, 8
-	used, total := int64(1), int64(2)
-	e.UsageChanged(ctx, "t1", "lab", &busy, &cores, &used, &total, nil, nil, checked)
-	if u := o.named("TargetUsageChanged"); len(u) != 1 || u[0]["cpuBusyPercent"] != 12.5 || u[0]["diskUsedBytes"] != nil {
-		t.Fatalf("usage %v", u)
 	}
 
 	until := checked.Add(time.Hour)
@@ -246,10 +238,9 @@ func TestAllocAFailedPublishOfEveryOtherEventIsLoggedNotRaised(t *testing.T) {
 	e.ConnectionChanged(ctx, "t", "n", true, apigen.TargetConnectionStateConnected, nil, nil)
 	e.TargetDeleted(ctx, "t", "n")
 	e.OomKilled(ctx, store.Target{ID: "t"}, 1, nil, []string{"l"})
-	e.UsageChanged(ctx, "t", "n", nil, nil, nil, nil, nil, nil, time.Now())
 	e.MaintenanceStarted(ctx, "t", "n", MaintenanceStatus{})
 	e.MaintenanceEnded(ctx, "t", "n", nil, time.Now(), "ops")
-	for _, name := range []string{"TargetLoginChanged", "TargetConnectionChanged", "TargetDeleted", "TargetOomKilled", "TargetUsageChanged", "TargetMaintenanceStarted", "TargetMaintenanceEnded"} {
+	for _, name := range []string{"TargetLoginChanged", "TargetConnectionChanged", "TargetDeleted", "TargetOomKilled", "TargetMaintenanceStarted", "TargetMaintenanceEnded"} {
 		if !strings.Contains(buf.String(), "failed to publish "+name) {
 			t.Errorf("%s: not logged", name)
 		}
