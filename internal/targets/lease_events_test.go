@@ -1,140 +1,111 @@
 package targets_test
 
 import (
-	"context"
-	"errors"
-	"fmt"
-	"log/slog"
+	"slices"
 	"testing"
+	"time"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
-	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
 
-// TargetLeaseChanged is published when a lease's state changes or a process in it is OOM-killed
-// (qits-4152, qits-5566). Its memory and its detail are read from the lease. The one other event
-// tells qits-release that a limit it waits for is applied.
-
-func (o *recordingOutbox) leaseEvents(leaseID string) []recordedEvent {
+// leaseStates are the states of the TargetLeaseChanged published for leaseID, in order.
+func (o *recordingOutbox) leaseStates(leaseID string) []string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	var out []recordedEvent
+	var out []string
 	for _, e := range o.events {
 		if e.name == "TargetLeaseChanged" && e.payload["leaseId"] == leaseID {
-			out = append(out, e)
+			state, _ := e.payload["state"].(string)
+			out = append(out, state)
 		}
 	}
 	return out
 }
 
-func (f *offlineFleet) wantLeaseEvents(id, when string, want int) {
+// qits-events hears only how a lease came out. The live stream tells each state before it, each OOM
+// kill and each applied limit, on which qits-release and qits-workspaces go on (qits-5566).
+func TestOnlyTheOutcomeOfALeaseIsAnEventAndTheLiveStreamTellsAll(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// out brings the running lease to its first outcome.
+		out  func(f *offlineFleet, s *liveStream, id string)
+		want []string
+	}{
+		{"exited", func(f *offlineFleet, s *liveStream, id string) { f.report(id, protocol.LeaseReport{State: "EXITED"}) }, []string{"EXITED", "ENDED"}},
+		{"failed", func(f *offlineFleet, s *liveStream, id string) { f.report(id, protocol.LeaseReport{State: "FAILED"}) }, []string{"FAILED", "ENDED"}},
+		{"ended by its owner", func(f *offlineFleet, s *liveStream, id string) {
+			f.end(id)
+			s.until(id, "its ending", inState("ENDING"))
+			f.report("", protocol.LeaseReport{}) // its container is gone
+		}, []string{"ENDED"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newOfflineFleet(t)
+			id := f.lease("RELEASE", admitRelease, "life", nil, nil, nil, "QUEUED")
+			f.svc.StartLive(t.Context())
+			s := openLive(t, f.svc, targets.LeaseFilter{})
+			if len(s.state) != 1 || s.state[0].Row.State != "QUEUED" {
+				t.Fatalf("the state = %+v, want the queued lease", s.state)
+			}
+			s.within = 2 * time.Second // the look for other instances comes only every 5 s
+
+			f.allocPass()
+			granted := s.until(id, "its grant", inState("GRANTED"))
+			if granted.Row.TargetID == nil {
+				t.Fatal("the grant names no target")
+			}
+			f.lab = *granted.Row.TargetID
+			f.report(id, protocol.LeaseReport{State: "RUNNING"})
+			s.until(id, "its start", inState("RUNNING"))
+
+			f.resize(id, 3000)
+			f.allocPass()
+			limit, generation := int64(3000)<<20, f.leaseRow(id).MemoryGeneration
+			f.report(id, protocol.LeaseReport{State: "RUNNING", MemoryLimitBytes: &limit, MemoryLimitGeneration: &generation})
+			s.until(id, "the applied limit", func(f liveFrame) bool {
+				return f.Row.State == "RUNNING" && f.Row.ReleaseMemory != nil && *f.Row.ReleaseMemory == 3000 &&
+					f.Row.MemoryLimitBytes != nil && *f.Row.MemoryLimitBytes == limit
+			})
+			for _, kills := range []int64{1, 3} {
+				f.report(id, protocol.LeaseReport{State: "RUNNING", OomKills: &kills, OomEvents: &kills})
+				s.until(id, "its OOM kills", func(f liveFrame) bool {
+					return f.Row.State == "RUNNING" && f.Row.OomKills != nil && *f.Row.OomKills == kills &&
+						f.Row.OomScope != nil && *f.Row.OomScope == "LEASE"
+				})
+			}
+			if got := f.outbox.leaseStates(id); len(got) != 0 {
+				t.Fatalf("a lease that did not end yet sent %v", got)
+			}
+
+			c.out(f, s, id)
+			if c.want[0] != "ENDED" {
+				s.until(id, "its outcome", inState(c.want[0]))
+				f.end(id)
+			}
+			s.until(id, "its end", inState("ENDED"))
+			f.end(id) // ending it again changes nothing
+			if got := f.outbox.leaseStates(id); !slices.Equal(got, c.want) {
+				t.Fatalf("the events tell %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// report is an inventory of lab that holds leaseID alone, or nothing without one.
+func (f *offlineFleet) report(leaseID string, r protocol.LeaseReport) {
 	f.t.Helper()
-	if evs := f.outbox.leaseEvents(id); len(evs) != want {
-		f.t.Fatalf("events %s = %d (%v), want %d", when, len(evs), evs, want)
+	var inv protocol.Inventory
+	if leaseID != "" {
+		r.LeaseID = leaseID
+		inv.Leases = []protocol.LeaseReport{r}
 	}
+	f.svc.OnInventory(f.ctx, f.lab, inv)
 }
 
-func TestAMemoryChangeNobodyWaitsForPublishesNothing(t *testing.T) {
-	f := newOfflineFleet(t)
-	id := runningReleaseAt6000(f, "resize-quiet")
-	seen := len(f.outbox.leaseEvents(id))
-
-	// It gives its memory back, and the runner lowers the limit.
-	zero := 0
-	if _, err := f.svc.ResizeLease(f.ctx, id, admitRelease, &zero); err != nil {
-		t.Fatalf("resize to 0: %v", err)
-	}
-	g := f.leaseRow(id).MemoryGeneration
-	f.reportLimit(id, 128<<20, &g)
-	f.wantLeaseEvents(id, "after it gave memory back", seen)
-
-	// It asks for more: the ask alone is no event.
-	six := 6000
-	if _, err := f.svc.ResizeLease(f.ctx, id, admitRelease, &six); err != nil {
-		t.Fatalf("resize to 6000: %v", err)
-	}
-	f.wantLeaseEvents(id, "after it asked for more", seen)
-
-	// Its end is another state: one event each.
-	f.svc.OnInventory(f.ctx, f.lab, protocol.Inventory{Leases: []protocol.LeaseReport{{LeaseID: id, State: "EXITED"}}})
-	f.wantLeaseEvents(id, "after it exited", seen+1)
-	if evs := f.outbox.leaseEvents(id); evs[seen].payload["state"] != "EXITED" {
-		t.Fatalf("the last event = %v, want EXITED", evs[seen].payload)
-	}
-}
-
-// Each OOM kill in a running lease is told: qits-workspaces tells the workspace's agent of it.
-func TestEachOomKillOfARunningLeaseIsPublishedOnce(t *testing.T) {
-	f := newOfflineFleet(t)
-	id := runningReleaseAt6000(f, "oom-kills")
-	f.svc.OnInventory(f.ctx, f.lab, protocol.Inventory{Leases: []protocol.LeaseReport{{LeaseID: id, State: "RUNNING"}}})
-	before := len(f.outbox.leaseEvents(id))
-	for i, kills := range []int64{1, 1, 2, 2, 3} {
-		f.svc.OnInventory(f.ctx, f.lab, protocol.Inventory{Leases: []protocol.LeaseReport{{
-			LeaseID: id, State: "RUNNING", OomKills: &kills, OomEvents: &kills}}})
-		f.wantLeaseEvents(id, fmt.Sprintf("after report %d", i+1), before+int(kills))
-		evs := f.outbox.leaseEvents(id)
-		if last := evs[len(evs)-1].payload; last["oomKills"] != float64(kills) || last["state"] != "RUNNING" {
-			t.Fatalf("the event = %v, want RUNNING with %d kills", last, kills)
-		}
-	}
-}
-
-type failingOutbox struct {
-	fail  bool
-	names []string
-}
-
-func (o *failingOutbox) Publish(_ context.Context, name string, _ any) error {
-	if o.fail {
-		return errors.New("outbox down")
-	}
-	o.names = append(o.names, name)
-	return nil
-}
-
-func TestLeaseChangedPublishesEachViewOnce(t *testing.T) {
-	ctx := context.Background()
-	out := &failingOutbox{}
-	ev := targets.NewEvents(out, nil, slog.Default())
-	tid := "target-1"
-	l := store.Lease{ID: "lease-1", OwnerApp: admitRelease, OwnerRef: "rr-1", SlotType: "RELEASE", TargetID: &tid, State: "RUNNING"}
-
-	ev.LeaseChanged(ctx, l, nil)
-	mb := int32(512)
-	limit := int64(512) << 20
-	why := "waits to grow"
-	l.ReleaseMemory, l.MemoryLimitBytes, l.Detail = &mb, &limit, &why // no part of the view
-	ev.LeaseChanged(ctx, l, nil)
-	if len(out.names) != 1 {
-		t.Fatalf("published %d events for one view, want 1", len(out.names))
-	}
-
-	kills := int64(1)
-	l.OomKills = &kills
-	ev.LeaseChanged(ctx, l, nil)
-	if len(out.names) != 2 {
-		t.Fatalf("published %d events after an OOM kill, want 2", len(out.names))
-	}
-
-	// A publish that fails is tried again on the next call with the same view.
-	l.State = "ENDING"
-	out.fail = true
-	ev.LeaseChanged(ctx, l, nil)
-	out.fail = false
-	ev.LeaseChanged(ctx, l, nil)
-	if len(out.names) != 3 {
-		t.Fatalf("published %d events after a failed publish and its retry, want 3", len(out.names))
-	}
-
-	// An ended lease is forgotten; another lease has its own view.
-	l.State = "ENDED"
-	ev.LeaseChanged(ctx, l, nil)
-	other := l
-	other.ID = "lease-2"
-	ev.LeaseChanged(ctx, other, nil)
-	if len(out.names) != 5 {
-		t.Fatalf("published %d events, want 5", len(out.names))
+func (f *offlineFleet) end(leaseID string) {
+	f.t.Helper()
+	if _, err := f.svc.EndLeaseByOwner(f.ctx, leaseID, admitRelease, "done"); err != nil {
+		f.t.Fatalf("end: %v", err)
 	}
 }

@@ -1012,26 +1012,7 @@
             ],
             "strings": [],
             "listFilteredTo": null
-          },
-          "publishes": [
-            "TargetLeaseChanged"
-          ],
-          "events": [
-            {
-              "name": "TargetLeaseChanged",
-              "file": "a-queued-release-lease/createLease.TargetLeaseChanged.json",
-              "frozen": {
-                "ids": [
-                  "$.eventId",
-                  "$.leaseId"
-                ],
-                "instants": [
-                  "$.occurredAt"
-                ],
-                "strings": []
-              }
-            }
-          ]
+          }
         },
         {
           "operationId": "endLease",
@@ -1194,26 +1175,7 @@
             ],
             "strings": [],
             "listFilteredTo": null
-          },
-          "publishes": [
-            "TargetLeaseChanged"
-          ],
-          "events": [
-            {
-              "name": "TargetLeaseChanged",
-              "file": "a-queued-workspace-lease/createLease.TargetLeaseChanged.json",
-              "frozen": {
-                "ids": [
-                  "$.eventId",
-                  "$.leaseId"
-                ],
-                "instants": [
-                  "$.occurredAt"
-                ],
-                "strings": []
-              }
-            }
-          ]
+          }
         },
         {
           "operationId": "endLease",
@@ -1485,27 +1447,7 @@
             ],
             "strings": [],
             "listFilteredTo": null
-          },
-          "publishes": [
-            "TargetLeaseChanged"
-          ],
-          "events": [
-            {
-              "name": "TargetLeaseChanged",
-              "file": "a-running-release-lease/endLease.TargetLeaseChanged.json",
-              "frozen": {
-                "ids": [
-                  "$.eventId",
-                  "$.leaseId",
-                  "$.targetId"
-                ],
-                "instants": [
-                  "$.occurredAt"
-                ],
-                "strings": []
-              }
-            }
-          ]
+          }
         },
         {
           "operationId": "getLease",
@@ -1855,26 +1797,7 @@
             ],
             "strings": [],
             "listFilteredTo": null
-          },
-          "publishes": [
-            "TargetLeaseChanged"
-          ],
-          "events": [
-            {
-              "name": "TargetLeaseChanged",
-              "file": "a-running-release-lease-with-a-read-only-git-store/createLease.TargetLeaseChanged.json",
-              "frozen": {
-                "ids": [
-                  "$.eventId",
-                  "$.leaseId"
-                ],
-                "instants": [
-                  "$.occurredAt"
-                ],
-                "strings": []
-              }
-            }
-          ]
+          }
         },
         {
           "operationId": "getLease",
@@ -1934,27 +1857,7 @@
             ],
             "strings": [],
             "listFilteredTo": null
-          },
-          "publishes": [
-            "TargetLeaseChanged"
-          ],
-          "events": [
-            {
-              "name": "TargetLeaseChanged",
-              "file": "a-running-workspace-lease/endLease.TargetLeaseChanged.json",
-              "frozen": {
-                "ids": [
-                  "$.eventId",
-                  "$.leaseId",
-                  "$.targetId"
-                ],
-                "instants": [
-                  "$.occurredAt"
-                ],
-                "strings": []
-              }
-            }
-          ]
+          }
         },
         {
           "operationId": "getLease",
@@ -2311,27 +2214,7 @@
               "$.leases[*].ownerRef"
             ],
             "listFilteredTo": null
-          },
-          "publishes": [
-            "TargetLeaseChanged"
-          ],
-          "events": [
-            {
-              "name": "TargetLeaseChanged",
-              "file": "a-standing-release-preparer/deleteReleasePreparer.TargetLeaseChanged.json",
-              "frozen": {
-                "ids": [
-                  "$.eventId",
-                  "$.leaseId",
-                  "$.targetId"
-                ],
-                "instants": [
-                  "$.occurredAt"
-                ],
-                "strings": []
-              }
-            }
-          ]
+          }
         },
         {
           "operationId": "getReleasePreparer",
@@ -4898,26 +4781,9 @@
             "listFilteredTo": null
           },
           "publishes": [
-            "TargetLeaseChanged",
             "TargetMaintenanceStarted"
           ],
           "events": [
-            {
-              "name": "TargetLeaseChanged",
-              "file": "a-target-asked-for-by-its-name/setTargetMaintenance.TargetLeaseChanged.json",
-              "frozen": {
-                "ids": [
-                  "$.eventId",
-                  "$.leaseId",
-                  "$.ownerRef",
-                  "$.targetId"
-                ],
-                "instants": [
-                  "$.occurredAt"
-                ],
-                "strings": []
-              }
-            },
             {
               "name": "TargetMaintenanceStarted",
               "file": "a-target-asked-for-by-its-name/setTargetMaintenance.TargetMaintenanceStarted.json",
@@ -5125,21 +4991,6 @@
     {
       "name": "lease-oom-killed",
       "events": [
-        {
-          "name": "TargetLeaseChanged",
-          "file": "events/lease-oom-killed.TargetLeaseChanged.json",
-          "frozen": {
-            "ids": [
-              "$.eventId",
-              "$.leaseId",
-              "$.targetId"
-            ],
-            "instants": [
-              "$.occurredAt"
-            ],
-            "strings": []
-          }
-        },
         {
           "name": "TargetOomKilled",
           "file": "events/lease-oom-killed.TargetOomKilled.json",

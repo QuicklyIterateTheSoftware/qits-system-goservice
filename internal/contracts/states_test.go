@@ -9,9 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
-	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 	"qits.wohlben.eu/qits-system-goservice/internal/terminal"
 	"qits.wohlben.eu/qits-system-goservice/internal/testkit"
@@ -104,16 +102,6 @@ func (p *providerStates) closeRunner() {
 func (p *providerStates) dropRunner() {
 	p.env.Registry.ResetInMemory()
 	p.closeRunner()
-}
-
-// forgetLeaseViews lets the next change of every seeded lease publish. The service publishes no
-// lease view twice in a row (qits-4152), and the states seed the same leases again and again, so what
-// one state publishes would depend on the states before it. The view of an ended lease is forgotten.
-func (p *providerStates) forgetLeaseViews() {
-	for _, id := range []string{gmLeaseID, gmDeskLeaseID, gmWorkspaceLeaseID, gmQueuedReleaseID, gmSizingLeaseID} {
-		p.env.Targets.Events().LeaseChanged(context.Background(),
-			store.Lease{ID: id, State: apigen.ListLeasesStateEnded.String()}, nil)
-	}
 }
 
 func (p *providerStates) handlers() map[string]func() map[string]string {

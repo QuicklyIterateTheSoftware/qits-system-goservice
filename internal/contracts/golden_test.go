@@ -352,7 +352,6 @@ func (p *providerStates) setUp(t *testing.T, state string) map[string]string {
 	p.t = t
 	p.dropRunner()
 	p.env.Reset(t)
-	p.forgetLeaseViews()
 	p.env.Projects.Add(gmProjectID, gmProjectSlug)
 	return setup()
 }

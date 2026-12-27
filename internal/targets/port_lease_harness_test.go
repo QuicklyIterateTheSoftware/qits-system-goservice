@@ -42,8 +42,6 @@ type leaseEvent struct {
 type leaseOutbox struct {
 	mu     sync.Mutex
 	events []leaseEvent
-	// onNext runs once, inside the next publish.
-	onNext func()
 }
 
 func (o *leaseOutbox) Publish(_ context.Context, name string, payload any) error {
@@ -52,19 +50,8 @@ func (o *leaseOutbox) Publish(_ context.Context, name string, payload any) error
 	_ = json.Unmarshal(raw, &m)
 	o.mu.Lock()
 	o.events = append(o.events, leaseEvent{name: name, payload: m})
-	fn := o.onNext
-	o.onNext = nil
 	o.mu.Unlock()
-	if fn != nil {
-		fn()
-	}
 	return nil
-}
-
-func (o *leaseOutbox) next(fn func()) {
-	o.mu.Lock()
-	o.onNext = fn
-	o.mu.Unlock()
 }
 
 func (o *leaseOutbox) named(name string) []leaseEvent {
@@ -94,6 +81,8 @@ type leaseSender struct {
 	frames  []map[string]any
 	closed  bool
 	onBuild func(frame map[string]any) *protocol.ImageBuildResult
+	// onEstate runs once, inside the send of the next estate.
+	onEstate func()
 }
 
 func (s *leaseSender) ID() string { return s.id }
@@ -106,7 +95,14 @@ func (s *leaseSender) Send(frame map[string]any) error {
 	}
 	s.frames = append(s.frames, frame)
 	build := s.onBuild
+	var estate func()
+	if frame["type"] == protocol.TypeEstate {
+		estate, s.onEstate = s.onEstate, nil
+	}
 	s.mu.Unlock()
+	if estate != nil {
+		estate()
+	}
 	if frame["type"] == protocol.TypeImageBuild && build != nil {
 		if res := build(frame); res != nil {
 			res.RequestID, _ = frame["requestId"].(string)
@@ -132,6 +128,12 @@ func (s *leaseSender) IsOpen() bool {
 func (s *leaseSender) answerBuilds(fn func(frame map[string]any) *protocol.ImageBuildResult) {
 	s.mu.Lock()
 	s.onBuild = fn
+	s.mu.Unlock()
+}
+
+func (s *leaseSender) nextEstate(fn func()) {
+	s.mu.Lock()
+	s.onEstate = fn
 	s.mu.Unlock()
 }
 

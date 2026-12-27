@@ -287,7 +287,7 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 	for _, r := range inv.Leases {
 		reported[r.LeaseID] = r
 	}
-	var changed, applied []store.Lease
+	var changed []store.Lease
 	var credited []string
 	freed := false
 
@@ -305,7 +305,6 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 				cp := rep
 				repPtr = &cp
 			}
-			beforeLimit := AppliedMemoryLimitBytes(l)
 			beforeHold := s.poolHoldOf(l)
 			killed := applyLeaseMemory(&l, repPtr)
 			if killed {
@@ -316,18 +315,13 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 			freed = freed || s.poolHoldOf(l) < beforeHold
 			beforeState := l.State
 			moved := transitionLease(&l, repPtr, now)
-			limitApplied := !int64PtrEq(beforeLimit, AppliedMemoryLimitBytes(l))
-			if moved || killed || limitApplied {
+			if moved || killed {
 				upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l))
 				if uerr != nil {
 					return uerr
 				}
-				switch {
-				case upd.State != beforeState || killed:
+				if upd.State != beforeState {
 					changed = append(changed, upd)
-				case limitApplied && AppliedMemoryLimitBytes(upd) != nil && int32OrZero(upd.ReleaseMemory) > 0 &&
-					upd.State == apigen.ListLeasesStateRunning.String():
-					applied = append(applied, upd)
 				}
 			} else if repPtr != nil {
 				_, _ = q.UpdateLease(ctx, leaseToUpdateParams(l))
@@ -360,9 +354,6 @@ func (s *Service) OnInventory(ctx context.Context, targetID string, inv protocol
 
 	for _, l := range changed {
 		s.publishLeaseChanged(ctx, l)
-	}
-	for _, l := range applied {
-		s.events.LeaseMemoryApplied(ctx, l, s.targetNameOf(ctx, l))
 	}
 
 	// 3. Apply node memory & CPU facts
@@ -896,7 +887,6 @@ func (s *Service) requeueGranted(ctx context.Context, granted store.Lease, detai
 		return nil
 	})
 	if queued != nil {
-		s.events.LeaseChanged(ctx, *queued, nil)
 		if oldTarget != "" {
 			s.PushEstate(ctx, oldTarget)
 		}

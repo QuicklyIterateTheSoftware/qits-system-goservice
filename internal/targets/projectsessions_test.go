@@ -109,12 +109,6 @@ func TestProjectALeaseWaitsForARunnerThatKeepsSessionsApart(t *testing.T) {
 			if l := r.leaseRow(plain); l.State != "GRANTED" {
 				t.Fatalf("a lease without a project = %s %s", l.State, allocDeref(l.Detail))
 			}
-			// The same wait says the same, so it publishes nothing.
-			before := len(r.outbox.named("TargetLeaseChanged"))
-			r.projPass()
-			if got := len(r.outbox.named("TargetLeaseChanged")); got != before {
-				t.Fatalf("an unchanged wait published %d lease change(s)", got-before)
-			}
 			// Its runner is upgraded: one target is enough, and the other holds nothing up.
 			s := r.projConnect(silent, projCaps)
 			r.projPass()

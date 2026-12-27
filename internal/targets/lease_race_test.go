@@ -95,23 +95,10 @@ func (r *leaseRig) endAs(id, owner, want string) {
 	}
 }
 
-// changedLeases are the ids of the leases a TargetLeaseChanged was published for.
-func (r *leaseRig) changedLeases() []string {
-	var out []string
-	for _, e := range r.outbox.named("TargetLeaseChanged") {
-		id, _ := e.payload["leaseId"].(string)
-		out = append(out, id)
-	}
-	return out
-}
-
 func (r *leaseRig) wantSkipped(id string, decisions []targets.AllocDecision) {
 	r.t.Helper()
 	if slices.ContainsFunc(decisions, func(d targets.AllocDecision) bool { return d.LeaseID == id }) {
 		r.t.Errorf("the pass answered a decision for the changed lease: %+v", decisions)
-	}
-	if slices.Contains(r.changedLeases(), id) {
-		r.t.Error("the pass published a TargetLeaseChanged for the changed lease")
 	}
 }
 
@@ -152,9 +139,6 @@ func TestRaceALeaseEndedDuringItsGrantStaysEndedAndTheOthersAreGranted(t *testin
 	}
 	if len(decisions) != 1 || decisions[0].LeaseID != other || !decisions[0].Granted() {
 		t.Errorf("decisions = %+v, want the other lease's grant alone", decisions)
-	}
-	if got := r.changedLeases(); !slices.Equal(got, []string{other}) {
-		t.Errorf("published changes of %v, want %s", got, other)
 	}
 	if _, err := r.q.GetWorkVolume(r.ctx, store.GetWorkVolumeParams{OwnerApp: leaseRelease, WorkKey: otherKey}); err != nil {
 		t.Errorf("the other lease's work volume: %v", err)

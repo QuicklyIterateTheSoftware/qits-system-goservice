@@ -56,9 +56,7 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 	defer s.allocMu.Unlock()
 
 	var decisions []AllocDecision
-	var granted []store.Lease
 	grantedTargets := map[string]struct{}{}
-	targetNames := map[string]string{}
 
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		queued, err := q.ListQueuedLeases(ctx)
@@ -79,7 +77,6 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 		byID := make(map[string]store.Target, len(targetRows))
 		for _, t := range targetRows {
 			byID[t.ID] = t
-			targetNames[t.ID] = t.Name
 		}
 
 		allVols, err := q.ListAllWorkVolumes(ctx)
@@ -233,7 +230,7 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 			}
 
 			target := byID[dec.TargetID]
-			upd, err := q.GrantQueuedLease(ctx, store.GrantQueuedLeaseParams{
+			_, err = q.GrantQueuedLease(ctx, store.GrantQueuedLeaseParams{
 				ID:                         l.ID,
 				TargetID:                   target.ID,
 				GrantedAt:                  now,
@@ -264,7 +261,6 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 					return cerr
 				}
 			}
-			granted = append(granted, upd)
 			grantedTargets[target.ID] = struct{}{}
 			decisions = append(decisions, dec)
 		}
@@ -274,18 +270,6 @@ func (s *Service) Pass(ctx context.Context) ([]AllocDecision, error) {
 		return nil, err
 	}
 
-	// Only a lease in another state is told. Why one still waits is read from it, and a growth
-	// counts once its runner has applied it: OnInventory tells that (qits-5566).
-	for _, l := range granted {
-		var tname *string
-		if l.TargetID != nil {
-			if n, ok := targetNames[*l.TargetID]; ok {
-				cp := n
-				tname = &cp
-			}
-		}
-		s.events.LeaseChanged(ctx, l, tname)
-	}
 	for tid := range grantedTargets {
 		s.PushEstate(ctx, tid)
 	}

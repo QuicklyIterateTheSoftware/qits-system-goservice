@@ -216,7 +216,7 @@ func eventScenarios(t *testing.T, env *testkit.Env, ps *providerStates, bus *eve
 				Claude: "ABSENT", Kimi: "ABSENT", Agy: "UNKNOWN", CheckedAt: "2026-01-01T00:00:00Z"})
 			return nil
 		}),
-		publishes("lease-oom-killed", []string{evLeaseChanged, evOomKilled}, declared, aWorkspaceOfAProject,
+		publishes("lease-oom-killed", []string{evOomKilled}, declared, aWorkspaceOfAProject,
 			func(ctx context.Context) error {
 				env.Targets.OnInventory(ctx, gmTargetID, inventory(1, "RUNNING"))
 				return nil

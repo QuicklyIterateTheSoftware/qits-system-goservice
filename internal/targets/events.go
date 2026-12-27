@@ -4,9 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strconv"
-	"strings"
-	"sync"
 	"time"
 
 	"qits.wohlben.eu/qits-eventstream-golib"
@@ -76,58 +73,19 @@ func (o EventstreamOutbox) Publish(ctx context.Context, name string, payload any
 	return err
 }
 
-// Events publishes all 9 qits-system domain events matching targets/events/*.java.
+// Events publishes this service's domain events. What may be one, and why, is allowedEvents
+// (allowedevents_test.go).
 type Events struct {
 	outbox   Outbox
 	projects *peers.ProjectsClient
 	log      *slog.Logger
-
-	// qits-4152, qits-5566: what of each live lease was last published (its
-	// state, node and OOM kills), so a write that changes none of it (its
-	// memory, its detail) publishes nothing.
-	leaseMu   sync.Mutex
-	leaseSent map[string]string
 }
 
 func NewEvents(outbox Outbox, projects *peers.ProjectsClient, log *slog.Logger) *Events {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Events{outbox: outbox, projects: projects, log: log, leaseSent: map[string]string{}}
-}
-
-// leaseSentLimit bounds leaseSent: past it the map starts again empty, which
-// at worst publishes one repeated view per lease.
-const leaseSentLimit = 10000
-
-// forgetLeaseView drops the view recorded for a lease, so its next change publishes.
-func (e *Events) forgetLeaseView(leaseID string) {
-	e.leaseMu.Lock()
-	delete(e.leaseSent, leaseID)
-	e.leaseMu.Unlock()
-}
-
-// leaseViewChanged answers whether ev's lease is in another state, or on
-// another node, or had another OOM kill than last published, and records it. A
-// lease that reached an end state is forgotten after this publish.
-func (e *Events) leaseViewChanged(ev targetLeaseChangedEvent) bool {
-	key := strings.Join([]string{ev.State, strOrEmpty(ev.TargetID), strOrEmpty(ev.OomScope),
-		strconv.FormatInt(oomKillsOf(ev.OomKills), 10), strconv.FormatBool(ev.OomKilled != nil && *ev.OomKilled)}, "|")
-	e.leaseMu.Lock()
-	defer e.leaseMu.Unlock()
-	if e.leaseSent == nil || len(e.leaseSent) >= leaseSentLimit {
-		e.leaseSent = map[string]string{}
-	}
-	if prev, ok := e.leaseSent[ev.LeaseID]; ok && prev == key {
-		return false
-	}
-	switch ev.State {
-	case apigen.ListLeasesStateExited.String(), apigen.ListLeasesStateFailed.String(), apigen.ListLeasesStateEnded.String():
-		delete(e.leaseSent, ev.LeaseID)
-	default:
-		e.leaseSent[ev.LeaseID] = key
-	}
-	return true
+	return &Events{outbox: outbox, projects: projects, log: log}
 }
 
 // SetOutbox installs or replaces the eventstream outbox after bootstrap.
@@ -212,25 +170,16 @@ func OomScope(l store.Lease) *string {
 	return &s
 }
 
-// LeaseChanged publishes a TargetLeaseChanged when lease's state changed, or a
-// process in it was OOM-killed. A change of its memory limit or its detail is
-// no event (qits-5566): whoever shows it reads the lease.
+// LeaseChanged publishes the TargetLeaseChanged of a lease whose state changed, if the state is an
+// outcome: EXITED, FAILED or ENDED. Every other change is on the live stream alone (live.go,
+// qits-5566).
 func (e *Events) LeaseChanged(ctx context.Context, lease store.Lease, targetName *string) {
-	e.leaseChanged(ctx, lease, targetName, false)
-}
-
-// LeaseMemoryApplied publishes a TargetLeaseChanged for a running lease that holds
-// release memory and whose runner has now applied the container's limit for it. It
-// is the one event without a new state: a command of qits-release starts only once
-// the limit is applied, and without the event it waits for that service's next
-// pass, up to 10 s. A lease that holds no release memory is not told: every
-// command needs some, so none waits for the idle limit.
-func (e *Events) LeaseMemoryApplied(ctx context.Context, lease store.Lease, targetName *string) {
-	e.leaseChanged(ctx, lease, targetName, true)
-}
-
-func (e *Events) leaseChanged(ctx context.Context, lease store.Lease, targetName *string, always bool) {
 	if e == nil || e.outbox == nil {
+		return
+	}
+	switch lease.State {
+	case apigen.ListLeasesStateExited.String(), apigen.ListLeasesStateFailed.String(), apigen.ListLeasesStateEnded.String():
+	default:
 		return
 	}
 	var projectSlug *string
@@ -257,12 +206,8 @@ func (e *Events) leaseChanged(ctx context.Context, lease store.Lease, targetName
 		OomKilled:        lease.OomKilled,
 		MemoryLimitBytes: AppliedMemoryLimitBytes(lease),
 	}
-	if !e.leaseViewChanged(ev) && !always {
-		return
-	}
 	if err := e.outbox.Publish(ctx, NameTargetLeaseChanged, ev); err != nil {
 		e.log.Warn("failed to publish TargetLeaseChanged", "leaseId", lease.ID, "error", err)
-		e.forgetLeaseView(lease.ID)
 	}
 }
 
@@ -487,11 +432,4 @@ func utcPtr(t *time.Time) *time.Time {
 	}
 	u := t.UTC()
 	return &u
-}
-
-func oomKillsOf(kills *int64) int64 {
-	if kills == nil {
-		return 0
-	}
-	return *kills
 }

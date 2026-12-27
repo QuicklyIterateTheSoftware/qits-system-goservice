@@ -24,6 +24,7 @@ type liveFrame struct {
 		ExitCode         *int
 		Detail           *string
 		OomKills         *int64
+		OomScope         *string
 		TargetID         *string
 		ReleaseMemory    *int
 		MemoryLimitBytes *int64

@@ -736,15 +736,16 @@ func TestLeaseAProjectWithoutASlugStopsNoLease(t *testing.T) {
 			if err != nil || len(rows) != 1 || rows[0].State != "GRANTED" || *r.leaseRow(v.ID).ProjectID != project || !reflect.DeepEqual(rows[0].ProjectSlug, c.slug) {
 				t.Fatalf("listed = %+v, %v", rows, err)
 			}
+			if _, err := r.svc.EndLeaseByOwner(r.ctx, v.ID, leaseRelease, "done"); err != nil {
+				t.Fatalf("end: %v", err)
+			}
+			r.svc.OnInventory(r.ctx, lab, protocol.Inventory{}) // its container is gone
 			evs := r.outbox.named("TargetLeaseChanged")
-			if len(evs) == 0 {
-				t.Fatal("no TargetLeaseChanged")
+			if len(evs) != 1 {
+				t.Fatalf("lease events = %+v, want its end", evs)
 			}
 			if got, _ := evs[0].payload["projectId"].(string); got != strOr(c.slug) {
 				t.Fatalf("the event names %q", got)
-			}
-			if _, err := r.svc.EndLeaseByOwner(r.ctx, v.ID, leaseRelease, "done"); err != nil {
-				t.Fatalf("end: %v", err)
 			}
 			if vols, err := r.svc.ListWorkVolumes(r.ctx, nil, nil); err != nil || len(vols) != 1 || vols[0].PurgeRequestedAt != nil || vols[0].LostAt != nil {
 				t.Fatalf("volumes = %+v, %v", vols, err)

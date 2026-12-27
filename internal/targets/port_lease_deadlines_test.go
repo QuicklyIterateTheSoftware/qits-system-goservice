@@ -26,17 +26,6 @@ func leaseEstateWants(s *leaseSender, leaseID, desired string) bool {
 	return false
 }
 
-// leaseQueuedAgain answers whether leaseID was announced QUEUED with detail. The row does not keep
-// that detail: the allocation pass a requeue asks for writes its own.
-func leaseQueuedAgain(r *leaseRig, leaseID, detail string) bool {
-	for _, e := range r.outbox.named("TargetLeaseChanged") {
-		if e.payload["leaseId"] == leaseID && e.payload["state"] == "QUEUED" && e.payload["detail"] == detail {
-			return true
-		}
-	}
-	return false
-}
-
 // aConnectedTargetIsNudgedOnceThenTheLeaseIsEndedAfterTheGrace.
 func TestLeaseAConnectedTargetIsNudgedOnceThenTheLeaseIsEnded(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
@@ -110,6 +99,7 @@ func TestLeaseAGrantedLeaseOfAGoneTargetIsQueuedAgainAfterTheGrace(t *testing.T)
 	keyed := r.lease("WORKSPACE", "qits-workspaces", "ws-2", leasePtr("ws-2"), &lab, "GRANTED")
 	r.drop(lab)
 	dropped := *r.reg.AbsentSince(r.ctx, lab)
+	r.svc.Close() // no pass writes its own detail over the requeue's
 
 	r.svc.EndingDeadlineTick(r.ctx, dropped.Add(r.cfg.Targets.ReconnectGrace-time.Second))
 	if l := r.leaseRow(granted); l.State != "GRANTED" {
@@ -118,7 +108,7 @@ func TestLeaseAGrantedLeaseOfAGoneTargetIsQueuedAgainAfterTheGrace(t *testing.T)
 	r.svc.EndingDeadlineTick(r.ctx, dropped.Add(r.cfg.Targets.ReconnectGrace+time.Second))
 	l := r.leaseRow(granted)
 	if l.State != "QUEUED" || l.TargetID != nil || l.GrantedAt != nil || l.AvoidTargetID != nil ||
-		!leaseQueuedAgain(r, granted, "target disconnected past reconnect grace") {
+		allocDeref(l.Detail) != "target disconnected past reconnect grace" {
 		t.Fatalf("requeued = %+v", l)
 	}
 	if k := r.leaseRow(keyed); k.State != "GRANTED" {
@@ -139,6 +129,7 @@ func TestLeaseAGrantedLeaseItsConnectedRunnerNeverStartedQuarantinesTheTarget(t 
 	starting := r.lease("WORKSPACE", "qits-workspaces", "ws-2", nil, &lab, "GRANTED")
 	r.exec("update lease set detail='pulling image' where id=$1", starting)
 	grantedAt := r.leaseRow(step).GrantedAt
+	r.svc.Close() // no pass writes its own detail over the requeue's
 
 	r.svc.EndingDeadlineTick(r.ctx, grantedAt.Add(r.cfg.Targets.GrantedDeadline-time.Second))
 	if r.leaseRow(step).State != "GRANTED" || r.targetRow(lab).QuarantinedAt != nil {
@@ -150,8 +141,8 @@ func TestLeaseAGrantedLeaseItsConnectedRunnerNeverStartedQuarantinesTheTarget(t 
 	if l := r.leaseRow(step); l.State != "FAILED" || *l.Detail != det || l.EndedAt == nil {
 		t.Fatalf("the release step = %s %v", l.State, l.Detail)
 	}
-	if l := r.leaseRow(ws); l.State != "QUEUED" || l.AvoidTargetID == nil || *l.AvoidTargetID != lab || !leaseQueuedAgain(r, ws, det) {
-		t.Fatalf("the workspace = %s avoid %v, announced %+v", l.State, l.AvoidTargetID, r.outbox.named("TargetLeaseChanged"))
+	if l := r.leaseRow(ws); l.State != "QUEUED" || l.AvoidTargetID == nil || *l.AvoidTargetID != lab || allocDeref(l.Detail) != det {
+		t.Fatalf("the workspace = %s avoid %v: %s", l.State, l.AvoidTargetID, allocDeref(l.Detail))
 	}
 	if l := r.leaseRow(starting); l.State != "GRANTED" {
 		t.Fatalf("a lease that reported STARTING = %s", l.State)
@@ -174,18 +165,20 @@ func TestLeaseAGrantedLeaseItsConnectedRunnerNeverStartedQuarantinesTheTarget(t 
 func TestLeaseAnUnstartedLeasesTargetIsQuarantinedBeforeTheLeaseIsQueuedAgain(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
 	lab := r.target("lab", 0)
-	r.connect(lab)
+	s := r.connect(lab)
 	ws := r.lease("WORKSPACE", "qits-workspaces", "ws-1", nil, &lab, "GRANTED")
 	due := r.leaseRow(ws).GrantedAt.Add(r.cfg.Targets.GrantedDeadline)
 
-	r.outbox.next(func() {
+	settled := false
+	s.nextEstate(func() {
+		settled = true
 		if r.leaseRow(ws).State != "QUEUED" || r.targetRow(lab).QuarantinedAt == nil {
 			t.Error("the lease could be granted back to its target")
 		}
 	})
 	r.svc.EndingDeadlineTick(r.ctx, due)
-	if l := r.leaseRow(ws); l.State != "QUEUED" {
-		t.Fatalf("the workspace = %s", l.State)
+	if l := r.leaseRow(ws); l.State != "QUEUED" || !settled {
+		t.Fatalf("the workspace = %s, looked at when it was settled: %v", l.State, settled)
 	}
 }
 
@@ -193,13 +186,13 @@ func TestLeaseAnUnstartedLeasesTargetIsQuarantinedBeforeTheLeaseIsQueuedAgain(t 
 func TestLeaseALeaseStartedDuringTheTickQuarantinesNothing(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
 	silent, lab := r.target("silent", 0), r.target("lab", 0)
-	r.connect(silent)
+	s := r.connect(silent)
 	r.connect(lab)
 	first := r.lease("WORKSPACE", "qits-workspaces", "ws-1", nil, &silent, "GRANTED")
 	starting := r.lease("WORKSPACE", "qits-workspaces", "ws-2", nil, &lab, "GRANTED")
 	due := r.leaseRow(starting).GrantedAt.Add(r.cfg.Targets.GrantedDeadline)
 
-	r.outbox.next(func() { r.exec("update lease set detail='pulling image' where id=$1", starting) })
+	s.nextEstate(func() { r.exec("update lease set detail='pulling image' where id=$1", starting) })
 	r.svc.EndingDeadlineTick(r.ctx, due)
 	if l := r.leaseRow(first); l.State != "QUEUED" || r.targetRow(silent).QuarantinedAt == nil {
 		t.Fatalf("the silent target's lease = %s", l.State)

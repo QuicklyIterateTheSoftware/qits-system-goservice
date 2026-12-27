@@ -277,7 +277,6 @@ func (s *Service) CreateLease(ctx context.Context, ownerApp string, in CreateLea
 		}
 		return LeaseView{}, err
 	}
-	s.events.LeaseChanged(ctx, created, nil)
 	s.RequestPass()
 	return s.leaseView(ctx, created), nil
 }
@@ -1140,7 +1139,7 @@ func (s *Service) ReconcileReleasePreparers(ctx context.Context) {
 			role := apigen.LeaseRolePreparer.String()
 			pin := t.ID
 			h := prep.SpecHash
-			created, cerr := s.q.CreateLease(ctx, store.CreateLeaseParams{
+			_, cerr := s.q.CreateLease(ctx, store.CreateLeaseParams{
 				ID:            ids.New().String(),
 				SlotType:      apigen.SlotTypeRelease.String(),
 				OwnerApp:      prep.OwnerApp,
@@ -1156,7 +1155,6 @@ func (s *Service) ReconcileReleasePreparers(ctx context.Context) {
 			})
 			if cerr == nil {
 				s.tellLive()
-				s.events.LeaseChanged(ctx, created, nil)
 				s.RequestPass()
 			}
 		}

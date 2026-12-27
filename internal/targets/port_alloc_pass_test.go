@@ -143,13 +143,6 @@ func TestAllocAReleaseLeaseWithAMountPolicyWaitsForIsolation(t *testing.T) {
 	if d := f.leaseRow(onVolume).Detail; d == nil || *d != "target lab-2: "+targets.WaitsForIsolation {
 		t.Fatalf("on its volume's target %v", d)
 	}
-	// A second pass changes no detail, so it publishes no lease change (other events, such as a
-	// background target refresh, may still arrive and are not this test's).
-	before := len(f.allocEvents("TargetLeaseChanged"))
-	f.allocPass()
-	if got := len(f.allocEvents("TargetLeaseChanged")); got != before {
-		t.Fatalf("an unchanged wait publishes nothing: %d lease changes, was %d", got, before)
-	}
 	// Once every release target supports it, the leases are placed.
 	f.allocExec(`update target set capabilities='{"releaseIsolation":true}'::jsonb`)
 	f.allocPass()
@@ -354,17 +347,12 @@ func TestAllocAnUnplacedIsolationWaitNamesTheSameTargetEveryPass(t *testing.T) {
 	}
 	isolated := `{"image":"` + allocRelImage + `","mountPolicy":"GIT_READ_ONLY"}`
 	id := f.allocLease(allocLeaseSpec{slot: "RELEASE", owner: admitRelease, ownerRef: "unplaced", state: "QUEUED", spec: isolated, releaseMB: allocI32(0)})
-	f.allocPass()
-	before := len(f.allocEvents("TargetLeaseChanged"))
 	for i := 0; i < 12; i++ {
 		f.allocPass()
 		// The first such target in the listed (name) order.
 		if d := f.leaseRow(id).Detail; d == nil || *d != "target lab: "+targets.WaitsForIsolation {
 			t.Fatalf("pass %d: %v", i, allocDeref(d))
 		}
-	}
-	if got := len(f.allocEvents("TargetLeaseChanged")); got != before {
-		t.Fatalf("an unchanged wait published %d lease change(s)", got-before)
 	}
 }
 

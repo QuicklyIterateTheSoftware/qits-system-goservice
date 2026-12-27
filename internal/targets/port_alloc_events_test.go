@@ -83,7 +83,7 @@ func TestAllocANilOrUnwiredEventsPublishNothing(t *testing.T) {
 	ctx := context.Background()
 	var nilEvents *Events
 	nilEvents.SetOutbox(&allocOutbox{})
-	nilEvents.LeaseChanged(ctx, store.Lease{}, nil)
+	nilEvents.LeaseChanged(ctx, store.Lease{State: "ENDED"}, nil)
 	nilEvents.LoginChanged(ctx, store.Target{})
 	nilEvents.ConnectionChanged(ctx, "t", "n", true, apigen.TargetConnectionStateConnected, nil, nil)
 	nilEvents.TargetDeleted(ctx, "t", "n")
@@ -92,7 +92,7 @@ func TestAllocANilOrUnwiredEventsPublishNothing(t *testing.T) {
 	nilEvents.MaintenanceEnded(ctx, "t", "n", nil, time.Time{}, "")
 
 	unwired := NewEvents(nil, nil, nil)
-	unwired.LeaseChanged(ctx, store.Lease{ID: "l"}, nil)
+	unwired.LeaseChanged(ctx, store.Lease{ID: "l", State: "ENDED"}, nil)
 	unwired.OomKilled(ctx, store.Target{}, 1, nil, nil)
 	if (EventstreamOutbox{}).Publish(ctx, "X", nil) != nil {
 		t.Fatal("an outbox without a bus publishes nothing and does not fail")
@@ -171,10 +171,10 @@ func TestAllocALeaseChangePublishesItsProjectAndOomScope(t *testing.T) {
 		project any
 		scope   any
 	}{
-		{store.Lease{ID: "a", ProjectID: allocStrp("p-1"), State: "RUNNING", OomKills: &one, OomEvents: &one}, "qits", "LEASE"},
-		{store.Lease{ID: "b", ProjectID: allocStrp("p-gone"), State: "RUNNING", OomKills: &one, OomKilled: &yes}, nil, "NODE"}, // docker's flag alone, no own oom events: NODE
-		{store.Lease{ID: "c", SlotType: "WORKSPACE", OwnerApp: "qits-projects", OwnerRef: "qits", State: "RUNNING", OomKills: &one}, nil, "NODE"},
-		{store.Lease{ID: "d", SlotType: "WORKSPACE", OwnerApp: "qits-workspaces", OwnerRef: "x", State: "RUNNING", OomKills: &zero}, nil, nil},
+		{store.Lease{ID: "a", ProjectID: allocStrp("p-1"), State: "EXITED", OomKills: &one, OomEvents: &one}, "qits", "LEASE"},
+		{store.Lease{ID: "b", ProjectID: allocStrp("p-gone"), State: "EXITED", OomKills: &one, OomKilled: &yes}, nil, "NODE"}, // docker's flag alone, no own oom events: NODE
+		{store.Lease{ID: "c", SlotType: "WORKSPACE", OwnerApp: "qits-projects", OwnerRef: "qits", State: "EXITED", OomKills: &one}, nil, "NODE"},
+		{store.Lease{ID: "d", SlotType: "WORKSPACE", OwnerApp: "qits-workspaces", OwnerRef: "x", State: "EXITED", OomKills: &zero}, nil, nil},
 	}
 	for _, c := range cases {
 		e.LeaseChanged(ctx, c.lease, allocStrp("lab"))
@@ -190,43 +190,12 @@ func TestAllocALeaseChangePublishesItsProjectAndOomScope(t *testing.T) {
 	}
 }
 
-func TestAllocALeaseViewIsPublishedOnceAndAFailedPublishIsRetried(t *testing.T) {
-	ctx := context.Background()
+func TestAllocAFailedPublishOfALeasesEndIsLogged(t *testing.T) {
 	log, buf := allocLogged()
-	o := &allocOutbox{fail: errors.New("bus down")}
-	e := NewEvents(o, nil, log)
-	l := store.Lease{ID: "l1", State: "RUNNING"}
-	e.LeaseChanged(ctx, l, nil)
+	e := NewEvents(&allocOutbox{fail: errors.New("bus down")}, nil, log)
+	e.LeaseChanged(context.Background(), store.Lease{ID: "l1", State: "ENDED"}, nil)
 	if !strings.Contains(buf.String(), "failed to publish TargetLeaseChanged") {
-		t.Fatalf("a failed publish is logged: %s", buf.String())
-	}
-	o.fail = nil
-	e.LeaseChanged(ctx, l, nil)
-	e.LeaseChanged(ctx, l, nil)
-	if n := len(o.named("TargetLeaseChanged")); n != 1 {
-		t.Fatalf("the failed view is published again, once: %d", n)
-	}
-	// An end state is forgotten after its publish, so the same end is published again.
-	l.State = "ENDED"
-	e.LeaseChanged(ctx, l, nil)
-	e.LeaseChanged(ctx, l, nil)
-	if n := len(o.named("TargetLeaseChanged")); n != 3 {
-		t.Fatalf("an ended lease is not remembered: %d", n)
-	}
-	// Past the bound the record starts again empty.
-	e.leaseMu.Lock()
-	e.leaseSent = nil
-	e.leaseMu.Unlock()
-	l.State = "RUNNING"
-	e.LeaseChanged(ctx, l, nil)
-	e.leaseMu.Lock()
-	for i := 0; i < leaseSentLimit; i++ {
-		e.leaseSent[string(rune(i))+"-x"] = "v"
-	}
-	e.leaseMu.Unlock()
-	e.LeaseChanged(ctx, l, nil)
-	if n := len(o.named("TargetLeaseChanged")); n != 5 {
-		t.Fatalf("a full record starts again: %d", n)
+		t.Fatalf("a failed publish is not logged: %s", buf.String())
 	}
 }
 
