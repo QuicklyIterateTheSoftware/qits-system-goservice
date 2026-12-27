@@ -19,10 +19,6 @@ var entityDocs = entitydocs.Options{
 			"stopTargetContainer", "targetContainerLogs",
 			"targetDiskUsage", "targetVolumeSizes",
 		),
-		"lease_exec": entitydocs.Technical(
-			"The commands qits-release ran in its leases until qits-5338. Nothing reads or writes it: it stands " +
-				"for a rollback to the release before, and the next release drops it.",
-		),
 		"login_issue": entitydocs.Technical(
 			"Once-per-case ledger of the sign-in issues this service filed at qits-projects; " +
 				"the issue itself is what a person reads, and the row only tells a pass whether one is open.",

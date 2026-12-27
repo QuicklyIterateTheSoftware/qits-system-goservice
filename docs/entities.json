@@ -182,16 +182,6 @@
       ]
     },
     {
-      "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.LeaseExec",
-      "table": "lease_exec",
-      "marking": "technical",
-      "reason": "The commands qits-release ran in its leases until qits-5338. Nothing reads or writes it: it stands for a rollback to the release before, and the next release drops it.",
-      "projectionOf": null,
-      "knownGap": null,
-      "dtos": [],
-      "operations": []
-    },
-    {
       "entity": "qits.wohlben.eu/qits-system-goservice/internal/store.LoginIssue",
       "table": "login_issue",
       "marking": "technical",
