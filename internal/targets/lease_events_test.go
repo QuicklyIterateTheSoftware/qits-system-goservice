@@ -3,6 +3,7 @@ package targets_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"testing"
 
@@ -11,9 +12,9 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
 
-// TargetLeaseChanged is published only when the lease's published view changes (qits-4152). A
-// memory resize changes nothing the event carries; each one used to publish, which woke
-// qits-release, whose next resize published again: about 1000 identical events a minute.
+// TargetLeaseChanged is published when a lease's state changes or a process in it is OOM-killed
+// (qits-4152, qits-5566). Its memory and its detail are read from the lease. The one other event
+// tells qits-release that a limit it waits for is applied.
 
 func (o *recordingOutbox) leaseEvents(leaseID string) []recordedEvent {
 	o.mu.Lock()
@@ -27,34 +28,56 @@ func (o *recordingOutbox) leaseEvents(leaseID string) []recordedEvent {
 	return out
 }
 
-func TestResizingARunningLeasePublishesNoRepeatedView(t *testing.T) {
+func (f *offlineFleet) wantLeaseEvents(id, when string, want int) {
+	f.t.Helper()
+	if evs := f.outbox.leaseEvents(id); len(evs) != want {
+		f.t.Fatalf("events %s = %d (%v), want %d", when, len(evs), evs, want)
+	}
+}
+
+func TestAMemoryChangeNobodyWaitsForPublishesNothing(t *testing.T) {
 	f := newOfflineFleet(t)
 	id := runningReleaseAt6000(f, "resize-quiet")
-	// The first write after a start publishes the view once: nothing is known of it yet.
-	same := 6000
-	if _, err := f.svc.ResizeLease(f.ctx, id, admitRelease, &same); err != nil {
-		t.Fatalf("resize: %v", err)
-	}
-	if got := len(f.outbox.leaseEvents(id)); got != 1 {
-		t.Fatalf("events after the first resize = %d, want 1", got)
-	}
+	seen := len(f.outbox.leaseEvents(id))
 
-	// Shrink, grow back through a pass, and resize to what it holds, again and again.
-	for i := 0; i < 20; i++ {
-		f.shrinkAndGrowBack(id)
-		if _, err := f.svc.ResizeLease(f.ctx, id, admitRelease, &same); err != nil {
-			t.Fatalf("resize %d: %v", i, err)
-		}
+	// It gives its memory back, and the runner lowers the limit.
+	zero := 0
+	if _, err := f.svc.ResizeLease(f.ctx, id, admitRelease, &zero); err != nil {
+		t.Fatalf("resize to 0: %v", err)
 	}
-	if got := len(f.outbox.leaseEvents(id)); got != 1 {
-		t.Fatalf("events after resizes that change no published field = %d, want 1", got)
-	}
+	g := f.leaseRow(id).MemoryGeneration
+	f.reportLimit(id, 128<<20, &g)
+	f.wantLeaseEvents(id, "after it gave memory back", seen)
 
-	// A real change publishes once.
+	// It asks for more: the ask alone is no event.
+	six := 6000
+	if _, err := f.svc.ResizeLease(f.ctx, id, admitRelease, &six); err != nil {
+		t.Fatalf("resize to 6000: %v", err)
+	}
+	f.wantLeaseEvents(id, "after it asked for more", seen)
+
+	// Its end is another state: one event each.
 	f.svc.OnInventory(f.ctx, f.lab, protocol.Inventory{Leases: []protocol.LeaseReport{{LeaseID: id, State: "EXITED"}}})
-	evs := f.outbox.leaseEvents(id)
-	if len(evs) != 2 || evs[1].payload["state"] != "EXITED" {
-		t.Fatalf("events after the lease exited = %d (%v), want 2, the last EXITED", len(evs), evs)
+	f.wantLeaseEvents(id, "after it exited", seen+1)
+	if evs := f.outbox.leaseEvents(id); evs[seen].payload["state"] != "EXITED" {
+		t.Fatalf("the last event = %v, want EXITED", evs[seen].payload)
+	}
+}
+
+// Each OOM kill in a running lease is told: qits-workspaces tells the workspace's agent of it.
+func TestEachOomKillOfARunningLeaseIsPublishedOnce(t *testing.T) {
+	f := newOfflineFleet(t)
+	id := runningReleaseAt6000(f, "oom-kills")
+	f.svc.OnInventory(f.ctx, f.lab, protocol.Inventory{Leases: []protocol.LeaseReport{{LeaseID: id, State: "RUNNING"}}})
+	before := len(f.outbox.leaseEvents(id))
+	for i, kills := range []int64{1, 1, 2, 2, 3} {
+		f.svc.OnInventory(f.ctx, f.lab, protocol.Inventory{Leases: []protocol.LeaseReport{{
+			LeaseID: id, State: "RUNNING", OomKills: &kills, OomEvents: &kills}}})
+		f.wantLeaseEvents(id, fmt.Sprintf("after report %d", i+1), before+int(kills))
+		evs := f.outbox.leaseEvents(id)
+		if last := evs[len(evs)-1].payload; last["oomKills"] != float64(kills) || last["state"] != "RUNNING" {
+			t.Fatalf("the event = %v, want RUNNING with %d kills", last, kills)
+		}
 	}
 }
 
@@ -80,7 +103,9 @@ func TestLeaseChangedPublishesEachViewOnce(t *testing.T) {
 
 	ev.LeaseChanged(ctx, l, nil)
 	mb := int32(512)
-	l.ReleaseMemory = &mb // memory is not part of the view
+	limit := int64(512) << 20
+	why := "waits to grow"
+	l.ReleaseMemory, l.MemoryLimitBytes, l.Detail = &mb, &limit, &why // no part of the view
 	ev.LeaseChanged(ctx, l, nil)
 	if len(out.names) != 1 {
 		t.Fatalf("published %d events for one view, want 1", len(out.names))
@@ -94,8 +119,7 @@ func TestLeaseChangedPublishesEachViewOnce(t *testing.T) {
 	}
 
 	// A publish that fails is tried again on the next call with the same view.
-	d := "waits"
-	l.Detail = &d
+	l.State = "ENDING"
 	out.fail = true
 	ev.LeaseChanged(ctx, l, nil)
 	out.fail = false

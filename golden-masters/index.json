@@ -1523,27 +1523,7 @@
             ],
             "strings": [],
             "listFilteredTo": null
-          },
-          "publishes": [
-            "TargetLeaseChanged"
-          ],
-          "events": [
-            {
-              "name": "TargetLeaseChanged",
-              "file": "a-release-lease-running-a-command/resizeLeaseMemory.TargetLeaseChanged.json",
-              "frozen": {
-                "ids": [
-                  "$.eventId",
-                  "$.leaseId",
-                  "$.targetId"
-                ],
-                "instants": [
-                  "$.occurredAt"
-                ],
-                "strings": []
-              }
-            }
-          ]
+          }
         },
         {
           "operationId": "startLeaseExec",
@@ -1876,27 +1856,7 @@
             ],
             "strings": [],
             "listFilteredTo": null
-          },
-          "publishes": [
-            "TargetLeaseChanged"
-          ],
-          "events": [
-            {
-              "name": "TargetLeaseChanged",
-              "file": "a-running-release-lease/resizeLeaseMemory.TargetLeaseChanged.json",
-              "frozen": {
-                "ids": [
-                  "$.eventId",
-                  "$.leaseId",
-                  "$.targetId"
-                ],
-                "instants": [
-                  "$.occurredAt"
-                ],
-                "strings": []
-              }
-            }
-          ]
+          }
         },
         {
           "operationId": "startLeaseExec",

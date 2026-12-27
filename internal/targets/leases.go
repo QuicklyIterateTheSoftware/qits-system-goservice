@@ -460,7 +460,6 @@ func (s *Service) ResizeLease(ctx context.Context, id, ownerApp string, memoryMB
 	if err != nil {
 		return LeaseView{}, err
 	}
-	s.publishLeaseChanged(ctx, resized)
 	if applied && resized.TargetID != nil {
 		s.PushEstate(ctx, *resized.TargetID)
 	}
@@ -756,14 +755,18 @@ func (s *Service) ReprioritizeLease(ctx context.Context, id, ownerApp string, pr
 }
 
 func (s *Service) publishLeaseChanged(ctx context.Context, lease store.Lease) {
-	var tname *string
-	if lease.TargetID != nil {
-		if t, err := s.q.GetTarget(ctx, *lease.TargetID); err == nil {
-			n := t.Name
-			tname = &n
-		}
+	s.events.LeaseChanged(ctx, lease, s.targetNameOf(ctx, lease))
+}
+
+func (s *Service) targetNameOf(ctx context.Context, lease store.Lease) *string {
+	if lease.TargetID == nil {
+		return nil
 	}
-	s.events.LeaseChanged(ctx, lease, tname)
+	t, err := s.q.GetTarget(ctx, *lease.TargetID)
+	if err != nil {
+		return nil
+	}
+	return &t.Name
 }
 
 // --- Work Volumes ---
