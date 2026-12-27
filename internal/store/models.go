@@ -59,24 +59,6 @@ type Lease struct {
 	Reserved                 bool
 }
 
-type LeaseExec struct {
-	ID        string
-	LeaseID   string
-	WorkKey   *string
-	Argv      []byte
-	EnvKeys   []byte
-	SecretEnv bool
-	Workdir   *string
-	StartKey  *string
-	State     string
-	ExitCode  *int32
-	OomKilled *bool
-	Detail    *string
-	CreatedAt time.Time
-	StartedAt *time.Time
-	EndedAt   *time.Time
-}
-
 type LoginIssue struct {
 	ID         string
 	Subject    string

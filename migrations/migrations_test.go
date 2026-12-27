@@ -161,9 +161,6 @@ func TestNoCISlotTypeClearsStoredCIState(t *testing.T) {
 	if n := count(`SELECT count(*) FROM lease WHERE slot_type = 'CI'`); n != 0 {
 		t.Errorf("CI leases left: %d", n)
 	}
-	if n := count(`SELECT count(*) FROM lease_exec WHERE id = '` + ciExec + `'`); n != 0 {
-		t.Errorf("CI lease execs left: %d", n)
-	}
 	if n := count(`SELECT count(*) FROM lease WHERE id = '` + workspace + `'`); n != 1 {
 		t.Errorf("workspace leases left: %d, want 1", n)
 	}

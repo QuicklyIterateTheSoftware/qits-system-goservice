@@ -2,9 +2,10 @@ package targets
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -83,10 +84,9 @@ type Events struct {
 	projects *peers.ProjectsClient
 	log      *slog.Logger
 
-	// qits-4152: the view of each live lease last published, so a write that
-	// changes nothing a TargetLeaseChanged carries (a memory resize) publishes
-	// nothing. Each such event woke qits-release, whose next resize published
-	// again: a loop of ~1000 identical events a minute.
+	// qits-4152, qits-5566: what of each live lease was last published (its
+	// state, node and OOM kills), so a write that changes none of it (its
+	// memory, its detail) publishes nothing.
 	leaseMu   sync.Mutex
 	leaseSent map[string]string
 }
@@ -109,18 +109,12 @@ func (e *Events) forgetLeaseView(leaseID string) {
 	e.leaseMu.Unlock()
 }
 
-// leaseViewChanged answers whether ev differs from the view last published
-// for its lease, and records it. A lease that reached an end state is
-// forgotten after this publish.
+// leaseViewChanged answers whether ev's lease is in another state, or on
+// another node, or had another OOM kill than last published, and records it. A
+// lease that reached an end state is forgotten after this publish.
 func (e *Events) leaseViewChanged(ev targetLeaseChangedEvent) bool {
-	view := ev
-	view.EventID = ""
-	view.OccurredAt = time.Time{}
-	raw, err := json.Marshal(view)
-	if err != nil {
-		return true
-	}
-	key := string(raw)
+	key := strings.Join([]string{ev.State, strOrEmpty(ev.TargetID), strOrEmpty(ev.OomScope),
+		strconv.FormatInt(oomKillsOf(ev.OomKills), 10), strconv.FormatBool(ev.OomKilled != nil && *ev.OomKilled)}, "|")
 	e.leaseMu.Lock()
 	defer e.leaseMu.Unlock()
 	if e.leaseSent == nil || len(e.leaseSent) >= leaseSentLimit {
@@ -234,7 +228,24 @@ func OomScope(l store.Lease) *string {
 	return &s
 }
 
+// LeaseChanged publishes a TargetLeaseChanged when lease's state changed, or a
+// process in it was OOM-killed. A change of its memory limit or its detail is
+// no event (qits-5566): whoever shows it reads the lease.
 func (e *Events) LeaseChanged(ctx context.Context, lease store.Lease, targetName *string) {
+	e.leaseChanged(ctx, lease, targetName, false)
+}
+
+// LeaseMemoryApplied publishes a TargetLeaseChanged for a running lease that holds
+// release memory and whose runner has now applied the container's limit for it. It
+// is the one event without a new state: a command of qits-release starts only once
+// the limit is applied, and without the event it waits for that service's next
+// pass, up to 10 s. A lease that holds no release memory is not told: every
+// command needs some, so none waits for the idle limit.
+func (e *Events) LeaseMemoryApplied(ctx context.Context, lease store.Lease, targetName *string) {
+	e.leaseChanged(ctx, lease, targetName, true)
+}
+
+func (e *Events) leaseChanged(ctx context.Context, lease store.Lease, targetName *string, always bool) {
 	if e == nil || e.outbox == nil {
 		return
 	}
@@ -262,7 +273,7 @@ func (e *Events) LeaseChanged(ctx context.Context, lease store.Lease, targetName
 		OomKilled:        lease.OomKilled,
 		MemoryLimitBytes: AppliedMemoryLimitBytes(lease),
 	}
-	if !e.leaseViewChanged(ev) {
+	if !e.leaseViewChanged(ev) && !always {
 		return
 	}
 	if err := e.outbox.Publish(ctx, NameTargetLeaseChanged, ev); err != nil {
@@ -514,4 +525,11 @@ func utcPtr(t *time.Time) *time.Time {
 	}
 	u := t.UTC()
 	return &u
+}
+
+func oomKillsOf(kills *int64) int64 {
+	if kills == nil {
+		return 0
+	}
+	return *kills
 }
