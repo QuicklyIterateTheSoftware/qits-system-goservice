@@ -201,6 +201,7 @@ var rules = map[apicall.Operation]rule{
 	apigen.OpListTargetVolumes:               {rolesOperator, false},
 	apigen.OpInspectTargetVolume:             {rolesOperator, false},
 	apigen.OpGreenlightTarget:                {rolesOperatorSystem, true},
+	apigen.OpGetTargetDiskHistory:            {rolesReadAll, true},
 	apigen.OpGetTargetHealth:                 {rolesReadAll, true},
 	apigen.OpRequestTargetHealthCheck:        {rolesOperatorSystem, true},
 	apigen.OpRequestTargetLoginCheck:         {rolesOperatorSystem, true},

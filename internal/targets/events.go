@@ -24,7 +24,6 @@ const (
 	NameTargetDeleted            = "TargetDeleted"
 	NameTargetRenamed            = "TargetRenamed"
 	NameTargetOomKilled          = "TargetOomKilled"
-	NameTargetUsageChanged       = "TargetUsageChanged"
 	NameTargetMaintenanceStarted = "TargetMaintenanceStarted"
 	NameTargetMaintenanceEnded   = "TargetMaintenanceEnded"
 )
@@ -36,7 +35,6 @@ var keeps = map[string]eventstream.Keep{
 	NameTargetDeleted: eventstream.KeepForever,
 
 	NameTargetLeaseChanged: eventstream.KeepDays(10),
-	NameTargetUsageChanged: eventstream.KeepDays(10),
 
 	NameTargetLoginChanged:       eventstream.KeepDays(30),
 	NameTargetConnectionChanged:  eventstream.KeepDays(30),
@@ -197,20 +195,6 @@ type targetOomKilledEvent struct {
 	ProjectIDs     []string  `json:"projectIds"`
 	LeaseIDs       []string  `json:"leaseIds"`
 	OccurredAt     time.Time `json:"occurredAt"`
-}
-
-type targetUsageChangedEvent struct {
-	EventID          string    `json:"eventId"`
-	TargetID         string    `json:"targetId"`
-	TargetName       string    `json:"targetName"`
-	CPUBusyPercent   *float64  `json:"cpuBusyPercent"`
-	CPUCount         *int      `json:"cpuCount"`
-	MemoryUsedBytes  *int64    `json:"memoryUsedBytes"`
-	MemoryTotalBytes *int64    `json:"memoryTotalBytes"`
-	DiskUsedBytes    *int64    `json:"diskUsedBytes"`
-	DiskTotalBytes   *int64    `json:"diskTotalBytes"`
-	SampledAt        time.Time `json:"sampledAt"`
-	OccurredAt       time.Time `json:"occurredAt"`
 }
 
 // OomScope derives LEASE vs NODE oomScope matching Lease.oomScope().
@@ -405,28 +389,6 @@ func (e *Events) OomKilled(ctx context.Context, target store.Target, delta int64
 	}
 	if err := e.outbox.Publish(ctx, NameTargetOomKilled, ev); err != nil {
 		e.log.Warn("failed to publish TargetOomKilled", "targetId", target.ID, "error", err)
-	}
-}
-
-func (e *Events) UsageChanged(ctx context.Context, targetID, targetName string, cpuBusy *float64, cpuCount *int, memUsed, memTotal, diskUsed, diskTotal *int64, sampledAt time.Time) {
-	if e == nil || e.outbox == nil {
-		return
-	}
-	ev := targetUsageChangedEvent{
-		EventID:          ids.New().String(),
-		TargetID:         targetID,
-		TargetName:       targetName,
-		CPUBusyPercent:   cpuBusy,
-		CPUCount:         cpuCount,
-		MemoryUsedBytes:  memUsed,
-		MemoryTotalBytes: memTotal,
-		DiskUsedBytes:    diskUsed,
-		DiskTotalBytes:   diskTotal,
-		SampledAt:        sampledAt,
-		OccurredAt:       time.Now().UTC(),
-	}
-	if err := e.outbox.Publish(ctx, NameTargetUsageChanged, ev); err != nil {
-		e.log.Warn("failed to publish TargetUsageChanged", "targetId", targetID, "error", err)
 	}
 }
 

@@ -56,6 +56,7 @@ var entityDocs = entitydocs.Options{
 			"targetContainerLogs", "targetDiskUsage", "targetVolumeSizes",
 		),
 		"target_audit":         entitydocs.Domain("targetAudit"),
+		"target_disk_history":  entitydocs.Domain("getTargetDiskHistory"),
 		"target_images_in_use": entitydocs.Domain("listImagesInUse"),
 		"target_maintenance_schedule": entitydocs.Domain(
 			"addTargetMaintenanceSchedule", "clearTargetMaintenance", "createTarget", "getTarget",

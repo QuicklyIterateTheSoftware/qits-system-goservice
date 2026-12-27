@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/runner"
@@ -245,6 +247,22 @@ func (s *Server) handleTargetsUsage(ctx context.Context, call apigen.GetTargetsU
 		return none, err
 	}
 	return apigen.GetTargetsUsage200(u), nil
+}
+
+func (s *Server) handleTargetDiskHistory(ctx context.Context, call apigen.GetTargetDiskHistoryCall) (none apigen.GetTargetDiskHistoryAnswer, _ error) {
+	back := 24 * time.Hour
+	hours, err := call.Hours()
+	if err != nil || (hours != nil && (*hours < 1 || time.Duration(*hours)*time.Hour > targets.DiskHistoryKeep)) {
+		return none, syserr.BadRequest(fmt.Sprintf("hours is a whole number from 1 to %d", int(targets.DiskHistoryKeep.Hours())))
+	}
+	if hours != nil {
+		back = time.Duration(*hours) * time.Hour
+	}
+	h, err := s.deps.Targets.DiskHistory(ctx, call.ID(), time.Now().Add(-back))
+	if err != nil {
+		return none, err
+	}
+	return apigen.GetTargetDiskHistory200(h), nil
 }
 
 func (s *Server) handleWarmImages(ctx context.Context, call apigen.ListWarmImagesCall) (none apigen.ListWarmImagesAnswer, _ error) {

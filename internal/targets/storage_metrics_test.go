@@ -147,32 +147,3 @@ func TestStorageGaugesExportNothingWithoutAFreshSample(t *testing.T) {
 		}
 	}
 }
-
-func TestUsageIsPublishedOnAMoveAndAtLeastOncePerHeartbeat(t *testing.T) {
-	at := time.Date(2026, 12, 20, 14, 0, 0, 0, time.UTC)
-	i64 := func(v int64) *int64 { return &v }
-	cpu := func(v float64) *float64 { return &v }
-	prev := publishedUsage{sample: UsageSample{CPUBusyPercent: cpu(10), DiskUsedBytes: i64(100 * gib)}, at: at}
-	same := UsageSample{CPUBusyPercent: cpu(10.2), DiskUsedBytes: i64(100 * gib)}
-	moved := UsageSample{CPUBusyPercent: cpu(10), DiskUsedBytes: i64(101 * gib)}
-	interval, heartbeat := 5*time.Second, 5*time.Minute
-
-	if !usageDue(false, publishedUsage{}, same, at, interval, heartbeat) {
-		t.Error("the first sample is published")
-	}
-	if usageDue(true, prev, moved, at.Add(4*time.Second), interval, heartbeat) {
-		t.Error("not within the publish interval")
-	}
-	if !usageDue(true, prev, moved, at.Add(5*time.Second), interval, heartbeat) {
-		t.Error("a move after the interval is published")
-	}
-	if usageDue(true, prev, same, at.Add(4*time.Minute), interval, heartbeat) {
-		t.Error("nothing moved, heartbeat not due")
-	}
-	if !usageDue(true, prev, same, at.Add(5*time.Minute), interval, heartbeat) {
-		t.Error("the heartbeat publishes even when nothing moved")
-	}
-	if usageDue(true, prev, same, at.Add(time.Hour), interval, 0) {
-		t.Error("a heartbeat of 0 publishes only on a move")
-	}
-}

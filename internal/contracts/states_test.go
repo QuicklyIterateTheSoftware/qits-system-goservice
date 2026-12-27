@@ -664,7 +664,10 @@ func (p *providerStates) aTargetReportingUsage() map[string]string {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if u, err := p.env.Targets.TargetsUsage(context.Background()); err == nil && len(u.Targets) == 1 && u.Targets[0].SampledAt != nil {
-			break
+			// Its disk history is written after the usage can be read.
+			if h, err := p.env.Targets.DiskHistory(context.Background(), gmTargetID, time.Time{}); err == nil && len(h.Points) == 1 {
+				return m
+			}
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

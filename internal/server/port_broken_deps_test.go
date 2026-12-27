@@ -116,6 +116,7 @@ func TestPortEveryDoorAnswersAFailingDependencyAsAnError(t *testing.T) {
 		{"POST", "/system/api/targets/" + tid + "/registration-check", `{"subject":"s"}`},
 		{"POST", "/system/api/targets/" + tid + "/greenlight", ""},
 		{"GET", "/system/api/targets/" + tid + "/health", ""},
+		{"GET", "/system/api/targets/" + tid + "/disk-history", ""},
 		{"POST", "/system/api/targets/" + tid + "/healthcheck", ""},
 		{"POST", "/system/api/targets/" + tid + "/login-check", ""},
 		{"POST", "/system/api/targets/" + tid + "/node-mirror/reset", `{"mirror":"git"}`},

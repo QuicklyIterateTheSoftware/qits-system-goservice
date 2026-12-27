@@ -253,12 +253,6 @@ func TestLeaseTargetSettingsHelpers(t *testing.T) {
 	if int64PtrEq(leaseP(int64(1)), nil) || !int64PtrEq(nil, nil) {
 		t.Fatal("int64PtrEq")
 	}
-	if floatMoved(nil, nil, 1) || !floatMoved(nil, leaseP(1.0), 1) || floatMoved(leaseP(1.0), leaseP(1.5), 1) || !floatMoved(leaseP(1.0), leaseP(2.0), 1) {
-		t.Fatal("floatMoved")
-	}
-	if int64Moved(nil, nil, 1) || !int64Moved(leaseP(int64(1)), nil, 1) || !int64Moved(leaseP(int64(5)), leaseP(int64(1)), 2) {
-		t.Fatal("int64Moved")
-	}
 	if HostCleanupOf(store.Target{HostCleanup: "NODE"}) != "NODE" || HostCleanupOf(store.Target{}) != "OWN" {
 		t.Fatal("HostCleanupOf")
 	}
