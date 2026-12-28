@@ -1824,8 +1824,9 @@ type TargetRegistration struct {
 	// The one line that installs the target's runner (qits-5481): curl loads
 	// /system/api/targets/install.sh of this service with the registration token and pipes it
 	// into sudo env with the runner's URL, ID, REGISTRATION_TOKEN and SLOTS ... sh. This service
-	// is private, so the machine has to reach the private network first; the script then joins it
-	// to the old VPN. Returned once
+	// is private, so the machine has to reach the private network first; one outside joins as a
+	// node and has its use of the shared network on. The script then joins it to the old VPN.
+	// Returned once
 	InstallLine string `json:"installLine"`
 }
 

@@ -61,7 +61,7 @@ func TestLineLoadsTheScriptFromThisService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Line: %v", err)
 	}
-	want := "curl -fsSL --connect-timeout 15 -H 'Authorization: Bearer qits_tok_reg-1'" +
+	want := "curl -fsSL --connect-timeout 15 --speed-limit 1 --speed-time 30 -H 'Authorization: Bearer qits_tok_reg-1'" +
 		" https://system.qits.example.org/system/api/targets/install.sh | sudo env" +
 		" QITS_SYSTEM_RUNNER_URL='https://system.qits.example.org'" +
 		" QITS_SYSTEM_RUNNER_ID='00000000-0000-4000-8000-000000000001'" +
@@ -94,7 +94,7 @@ func (j joinRun) run(t *testing.T) (calls, output string, err error) {
 	stub("date", fmt.Sprintf(`n=$(cat "$D/clock" 2>/dev/null || echo 0); echo $((n + %d)) > "$D/clock"; echo "$n"`, j.clockStep))
 	stub("helper", fmt.Sprintf(`echo "helper $*" >> "$D/calls"; exit %d`, j.join))
 	stub("curl", fmt.Sprintf(`for a in "$@"; do case "$a" in
-  */api/nodes/qits-node-tunnel) echo download >> "$D/calls"; cp "$D/helper" "$D/qits-node-tunnel.new"; exit 0 ;;
+  */api/nodes/qits-node-tunnel) echo "curl $*" >> "$D/argv"; cat > "$D/stdin"; echo download >> "$D/calls"; cp "$D/helper" "$D/qits-node-tunnel.new"; exit 0 ;;
   */q/health/ready)
     echo "health $a" >> "$D/calls"
     n=$(cat "$D/asked" 2>/dev/null || echo 0); echo $((n + 1)) > "$D/asked"
@@ -111,6 +111,15 @@ exit 1`, j.unanswered))
 	recorded, _ := os.ReadFile(filepath.Join(dir, "calls"))
 	if strings.Contains(string(combined)+string(recorded), "SECRET") {
 		t.Errorf("the token is shown: %s%s", combined, recorded)
+	}
+	if strings.Contains(string(recorded), "download") {
+		argv, _ := os.ReadFile(filepath.Join(dir, "argv"))
+		if strings.Contains(string(argv), "SECRET") || !strings.Contains(string(argv), " --connect-timeout 15 --speed-limit 1 --speed-time 30 -H @- ") {
+			t.Errorf("the download shows the token, or has no limits: %s", argv)
+		}
+		if stdin, _ := os.ReadFile(filepath.Join(dir, "stdin")); string(stdin) != "Authorization: Bearer SECRET\n" {
+			t.Errorf("the download's header: %q", stdin)
+		}
 	}
 	return string(recorded), string(combined), err
 }

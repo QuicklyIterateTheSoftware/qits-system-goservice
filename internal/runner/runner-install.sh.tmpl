@@ -35,8 +35,8 @@
 #      given is the one the runner registers with;
 #   6. starts the runner container, and prints how to watch it.
 #
-# The registration token appears in no line this script prints and in no command line: the login
-# reads it on stdin, and the container gets it as `-e {{ENV_PREFIX}}REGISTRATION_TOKEN`, docker's
+# The registration token appears in no line this script prints and in no command line it runs: curl and
+# the login read it on stdin, and the container gets it as `-e {{ENV_PREFIX}}REGISTRATION_TOKEN`, docker's
 # own "take the value from my environment" form.
 set -eu
 
@@ -70,7 +70,10 @@ join_network() {
   command -v systemctl >/dev/null 2>&1 \
     || { echo "warning: no systemd, so this node does not join the private network." >&2; return 0; }
   bin=/usr/local/bin/qits-node-tunnel
-  if ! curl -fsSL -H "Authorization: Bearer ${{{ENV_PREFIX}}REGISTRATION_TOKEN}" \
+  # The limits: no connection in 15 s, or nothing received for 30 s. No total one, so a slow link
+  # still finishes.
+  if ! printf 'Authorization: Bearer %s\n' "${{{ENV_PREFIX}}REGISTRATION_TOKEN}" \
+      | curl -fsSL --connect-timeout 15 --speed-limit 1 --speed-time 30 -H @- \
       "$url/api/nodes/qits-node-tunnel" -o "$bin.new"; then
     rm -f "$bin.new"
     echo "warning: could not download qits-node-tunnel from $url; the node does not join." >&2

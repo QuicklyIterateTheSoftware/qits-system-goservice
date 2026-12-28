@@ -24,13 +24,18 @@ the project, and reconciling the wrapper is what puts a stray one back.
 Declare a target (`POST /system/api/targets`, `qits targets create`, or System → Targets) and paste
 the one line it answers on the machine, as a user who may use `sudo`:
 
-    curl -fsSL --connect-timeout 15 -H 'Authorization: Bearer <registration token>' https://system.qits.<domain>/system/api/targets/install.sh | sudo env \
+    curl -fsSL --connect-timeout 15 --speed-limit 1 --speed-time 30 -H 'Authorization: Bearer <registration token>' https://system.qits.<domain>/system/api/targets/install.sh | sudo env \
       QITS_SYSTEM_RUNNER_URL='…' QITS_SYSTEM_RUNNER_ID='…' QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='…' QITS_SYSTEM_RUNNER_SLOTS='…' sh
 
-- **The machine has to reach the private network first**, as this service is private. One that has no way
-  joins as a node before (`qits nodes invite --outside`) and uses the shared network of the services
-  (nodes-15). Without a way the curl ends after 15 seconds with `Failed to connect` or a timeout, and
-  nothing is installed.
+- **The machine has to reach the private network first**, as this service is private. One outside
+  needs two things: it joins as a node (`qits nodes invite --node <name> --outside`), and its use of the
+  shared network of the services is on (nodes-15). `qits nodes shares use` switches it, first with
+  `--state trial`, then `--state on`; joining alone gives no way to this service while it is off. Without
+  a way the curl ends after 15 seconds with `Failed to connect` or a timeout, and nothing is installed.
+- **Each load has a limit**: 15 seconds to connect, and 30 seconds in which nothing arrives. There is no
+  total one, so a slow link still finishes.
+- **The token in the line is visible on the machine** (`ps` while it runs, the shell's history after). The
+  script itself hands it on by stdin or environment only.
 - **`install.sh` joins the old VPN** (`qits-node-tunnel join` at qits-network-access) with the registration
   token, as the runner and its leases use that VPN's DNS still. It does so on every run: a tunnel that is
   up may belong to a deleted target, whose peer is gone. For the same target and key the answer is the peer

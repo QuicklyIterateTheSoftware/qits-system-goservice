@@ -449,12 +449,13 @@ func (s *InstallScript) render(image, ver string) (string, error) {
 // the registration token and pipes it into a root shell, whose environment has the runner's four
 // values (qits-5481):
 //
-//	curl -fsSL --connect-timeout 15 -H 'Authorization: Bearer <t>' <service base>/system/api/targets/install.sh | sudo env \
+//	curl -fsSL --connect-timeout 15 --speed-limit 1 --speed-time 30 -H 'Authorization: Bearer <t>' <service base>/system/api/targets/install.sh | sudo env \
 //	  QITS_SYSTEM_RUNNER_URL='…' QITS_SYSTEM_RUNNER_ID='…' QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='<t>' QITS_SYSTEM_RUNNER_SLOTS='…' sh
 //
 // This service is private, so the machine must reach the private network before the line is run. The
 // script joins it to the old VPN. The connect timeout is for a machine that does not: it is told so
-// in 15 seconds and not in minutes.
+// in 15 seconds and not in minutes. The speed limits end a load that gets nothing for 30 seconds, and
+// leave a slow one its time. The token stays in curl's arguments: sudo's have it too, for longer.
 func (s *InstallScript) Line(targetID, registrationToken string, slots int) (string, error) {
 	base := strings.TrimRight(s.addresses.ServiceBase(), "/")
 	if !reURL.MatchString(base) {
@@ -470,7 +471,7 @@ func (s *InstallScript) Line(targetID, registrationToken string, slots int) (str
 		slots = 1
 	}
 	return fmt.Sprintf(
-		"curl -fsSL --connect-timeout 15 -H 'Authorization: Bearer %s' %s%s | sudo env %sURL='%s' %sID='%s' %sREGISTRATION_TOKEN='%s' %sSLOTS='%d' sh",
+		"curl -fsSL --connect-timeout 15 --speed-limit 1 --speed-time 30 -H 'Authorization: Bearer %s' %s%s | sudo env %sURL='%s' %sID='%s' %sREGISTRATION_TOKEN='%s' %sSLOTS='%d' sh",
 		registrationToken, base, InstallScriptPath,
 		protocol.EnvPrefix, base,
 		protocol.EnvPrefix, targetID,

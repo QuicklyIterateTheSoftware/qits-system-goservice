@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-var lineCurl = regexp.MustCompile(`^curl -fsSL --connect-timeout 15 -H 'Authorization: (Bearer [^']+)' https://system\.qits\.wohlben\.eu(/[^ ]+) \| sudo env (.*) sh$`)
+var lineCurl = regexp.MustCompile(`^curl -fsSL --connect-timeout 15 --speed-limit 1 --speed-time 30 -H 'Authorization: (Bearer [^']+)' https://system\.qits\.wohlben\.eu(/[^ ]+) \| sudo env (.*) sh$`)
 
 // loads runs the curl of an install line against the suite's service, and answers the rest of the line.
 func (s *maintenanceSuite) loads(line string) string {
