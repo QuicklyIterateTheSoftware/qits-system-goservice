@@ -340,7 +340,8 @@ while the others stay on the service pin:
 
 A target that keeps a git, artifacts or image mirror runs one mirror container. Its image is pinned for
 the whole service by `MIRROR_NODE` in `internal/config/Dockerfile.pins`, name and version together:
-`qits/qits-mirror-node` is the Java mirror, `qits/qits-mirror-node-go` the Go one. Two variables
+`qits/qits-mirror-node-go`, the Go mirror. `qits/qits-mirror-node` was the Java mirror, which every
+node left on 2026-12-27; a target can no longer be set to it. Two variables
 override the line, each its own half: `QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE` the name (without a
 registry host), `QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE_VERSION` the version. They are not checked: two
 images never share a version, so set both to use another image than the line's.
@@ -350,10 +351,11 @@ A target may carry its own mirror image instead, so a mirror is tried on one tar
 - `PUT /system/api/targets/{id}/mirror-image` `{"nodeMirrorImage": "registry.qits.<domain>/qits/qits-mirror-node-go:<tag>"}`
   sets it (`qits targets mirror-image set --target <name> --image <ref>`); `DELETE` on the same path
   clears it (`qits targets mirror-image clear --target <name>`), and the target follows the service pin
-  again. Roles and checks are the runner image's: only a tag of one of the two repositories on the
+  again. Roles and checks are the runner image's: only a tag of the Go mirror's repository on the
   service pin's registry (else 400), and only one the registry holds (422
   `MIRROR_IMAGE_NOT_IN_REGISTRY`, 503 `REGISTRY_UNAVAILABLE`). Each is a target audit row
-  (`MIRROR_IMAGE_SET`, `MIRROR_IMAGE_CLEAR`) with who.
+  (`MIRROR_IMAGE_SET`, `MIRROR_IMAGE_CLEAR`) with who. A target still stored with a Java mirror image
+  follows the service pin.
 - The Target resource shows `nodeMirrorImage` (null when none) and the effective `nodeMirrorPin`
   `{version, image, source: TARGET|SERVICE}`. It says what the mirror is held to, not what runs: the
   runner's `nodeMirror` health check has `stamp` and `configuredStamp`, which are equal once it runs.

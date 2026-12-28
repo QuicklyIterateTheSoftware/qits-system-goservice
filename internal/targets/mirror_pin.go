@@ -14,9 +14,9 @@ import (
 )
 
 // The per-target node mirror pin (qits-5049), after the runner's (runner_pin.go). A target may carry
-// its own mirror image, a tag of the Java mirror's repository or of the Go one's; without one it takes
-// the service pin, MIRROR_NODE in Dockerfile.pins. So the Go mirror is tried on one target by setting
-// its image, and taken back by clearing it.
+// its own mirror image, a tag of the Go mirror's repository; without one, or with one stored for the
+// Java mirror, it takes the service pin, MIRROR_NODE in Dockerfile.pins. So a mirror is tried on one
+// target by setting its image, and taken back by clearing it.
 //
 // The effective pin is the nodeMirror.image of the target's Ack and nothing else: no lease is
 // drained and no runner upgrades. A change sends a connected runner a new Ack at once. The runner
@@ -38,7 +38,7 @@ func (s *Service) MirrorPin(t store.Target) runner.Pin {
 	return s.mirrorPins.ForTarget(t.NodeMirrorImage)
 }
 
-// SetMirrorImage pins targetID's node mirror to image, a full reference of a mirror's repository on
+// SetMirrorImage pins targetID's node mirror to image, a full reference of the mirror's repository on
 // the service pin's registry (400 otherwise) that the registry holds (422), and sends it to a
 // connected runner at once. 404 for no such target.
 func (s *Service) SetMirrorImage(ctx context.Context, targetID, image string, op Operator) (TargetView, error) {

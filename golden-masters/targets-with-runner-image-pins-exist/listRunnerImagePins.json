@@ -2,7 +2,17 @@
   "generatedAt": "2026-01-01T00:00:00Z",
   "pins": [
     {
-      "image": "qits/qits-mirror-node",
+      "image": "qits/qits-mirror-node-go",
+      "version": "2026.1224.1",
+      "targets": [
+        {
+          "name": "qits-laptop",
+          "reason": "PINNED"
+        }
+      ]
+    },
+    {
+      "image": "qits/qits-mirror-node-go",
       "version": "frozen-token-2",
       "targets": [
         {
@@ -15,16 +25,6 @@
         }
       ],
       "service": true
-    },
-    {
-      "image": "qits/qits-mirror-node-go",
-      "version": "2026.1224.1",
-      "targets": [
-        {
-          "name": "qits-laptop",
-          "reason": "PINNED"
-        }
-      ]
     },
     {
       "image": "qits/qits-system-runner",

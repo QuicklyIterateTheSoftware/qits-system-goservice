@@ -1,7 +1,6 @@
 package runner
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -19,21 +18,17 @@ func mirrorPinsFor(image, version, registry string) *Pins {
 
 func TestMirrorPinIsTheTargetsOwnImageElseTheServicePin(t *testing.T) {
 	const registry = "registry.qits.example.org"
-	for _, service := range []string{JavaMirrorRepository, GoMirrorRepository} {
-		p := mirrorPinsFor(service, "2026.1224.1", registry)
-		want := Pin{Version: "2026.1224.1", Image: registry + "/" + service + ":2026.1224.1", Source: apigen.TargetRunnerPinSourceService.String()}
-		blank, stale := " ", "registry.other.org/"+GoMirrorRepository+":1"
-		for _, none := range []*string{nil, &blank, &stale} {
-			if got := p.ForTarget(none); got != want {
-				t.Errorf("ForTarget(%v) = %+v, want %+v", none, got, want)
-			}
+	p := mirrorPinsFor(GoMirrorRepository, "2026.1224.1", registry)
+	want := Pin{Version: "2026.1224.1", Image: registry + "/" + GoMirrorRepository + ":2026.1224.1", Source: apigen.TargetRunnerPinSourceService.String()}
+	blank, stale, java := " ", "registry.other.org/"+GoMirrorRepository+":1", registry+"/qits/qits-mirror-node:2026.1223.1"
+	for _, none := range []*string{nil, &blank, &stale, &java} {
+		if got := p.ForTarget(none); got != want {
+			t.Errorf("ForTarget(%v) = %+v, want %+v", none, got, want)
 		}
-		for _, own := range []string{JavaMirrorRepository, GoMirrorRepository} {
-			ref := registry + "/" + own + ":2026.1225.2"
-			if got := p.ForTarget(&ref); got != (Pin{Version: "2026.1225.2", Image: ref, Source: apigen.TargetRunnerPinSourceTarget.String()}) {
-				t.Errorf("ForTarget(%s) = %+v", ref, got)
-			}
-		}
+	}
+	ref := registry + "/" + GoMirrorRepository + ":2026.1225.2"
+	if got := p.ForTarget(&ref); got != (Pin{Version: "2026.1225.2", Image: ref, Source: apigen.TargetRunnerPinSourceTarget.String()}) {
+		t.Errorf("ForTarget(%s) = %+v", ref, got)
 	}
 	// Written as before qits-5049, whatever the settings look like.
 	if got := mirrorPinsFor("/qits/mirror-node", "1.2.3", "").Image(); got != "qits/mirror-node:1.2.3" {
@@ -44,13 +39,14 @@ func TestMirrorPinIsTheTargetsOwnImageElseTheServicePin(t *testing.T) {
 	}
 }
 
-func TestMirrorParseImageTakesOnlyATagOfAMirrorsRepository(t *testing.T) {
+func TestMirrorParseImageTakesOnlyATagOfTheGoMirrorsRepository(t *testing.T) {
 	const registry = "registry.qits.example.org"
-	p := mirrorPinsFor(JavaMirrorRepository, "1", registry)
-	want := "A target's nodeMirrorImage is " + registry + "/qits/qits-mirror-node:<tag> or " + registry + "/qits/qits-mirror-node-go:<tag>, not"
+	p := mirrorPinsFor(GoMirrorRepository, "1", registry)
+	want := "A target's nodeMirrorImage is " + registry + "/qits/qits-mirror-node-go:<tag>, not"
 	for _, bad := range []string{
 		"",
-		registry + "/qits/qits-mirror-node",
+		registry + "/qits/qits-mirror-node:1", // the Java mirror's
+		registry + "/qits/qits-mirror-node-go",
 		registry + "/qits/qits-mirror-node-go:",
 		registry + "/qits/qits-mirror-node-gox:1",
 		registry + "/qits/qits-mirror-node-go@sha256:abcd",
@@ -69,16 +65,16 @@ func TestMirrorParseImageTakesOnlyATagOfAMirrorsRepository(t *testing.T) {
 	}
 }
 
-// The line of Dockerfile.pins names a mirror a release produces, the Java one or the Go one.
-func TestTheMirrorLineNamesAMirror(t *testing.T) {
-	if !slices.Contains(mirrorRepositories, config.PinnedMirrorNodeImage) {
-		t.Fatalf("Dockerfile.pins names %q, want one of %v", config.PinnedMirrorNodeImage, mirrorRepositories)
+// The line of Dockerfile.pins names the Go mirror.
+func TestTheMirrorLineNamesTheGoMirror(t *testing.T) {
+	if config.PinnedMirrorNodeImage != GoMirrorRepository {
+		t.Fatalf("Dockerfile.pins names %q, want %q", config.PinnedMirrorNodeImage, GoMirrorRepository)
 	}
 }
 
 // What the readers of GET /system/api/pins refuse, and the whole answer with it, are no coordinates.
 func TestCoordinatesRefuseWhatTheReadersOfThePinsRefuse(t *testing.T) {
-	p := mirrorPinsFor(JavaMirrorRepository, "1", "registry.qits.example.org")
+	p := mirrorPinsFor(GoMirrorRepository, "1", "registry.qits.example.org")
 	if repo, tag, err := p.Coordinates("registry.qits.example.org/qits/qits-mirror-node-go:1"); err != nil || repo != GoMirrorRepository || tag != "1" {
 		t.Fatalf("Coordinates = %q %q %v", repo, tag, err)
 	}

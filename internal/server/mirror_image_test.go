@@ -18,7 +18,7 @@ func TestMirrorImageDoors(t *testing.T) {
 	s := connectedLab(t)
 	s.sql(`update target set git_mirror=true, node_mirror_client_id='m', node_mirror_client_secret='s' where id=$1`, s.lab)
 	path := "/system/api/targets/lab/mirror-image"
-	svc := "registry.qits.wohlben.eu/qits/qits-mirror-node:" + config.PinnedMirrorNodeImageVersion
+	svc := "registry.qits.wohlben.eu/qits/qits-mirror-node-go:" + config.PinnedMirrorNodeImageVersion
 	onService := map[string]any{"nodeMirrorPin.source": "SERVICE", "nodeMirrorPin.image": svc, "nodeMirrorPin.version": config.PinnedMirrorNodeImageVersion}
 
 	unpinned := func(t *testing.T) {
@@ -41,7 +41,8 @@ func TestMirrorImageDoors(t *testing.T) {
 		}
 	}
 	for _, body := range []string{`{}`, `{"nodeMirrorImage":null}`, `{"nodeMirrorImage":""}`, `{"nodeMirrorImage":42}`, `{"nodeMirrorImage":`,
-		`{"nodeMirrorImage":"registry.qits.wohlben.eu/qits/qits-system-runner-go:1"}`, `{"nodeMirrorImage":"ghcr.io/qits/qits-mirror-node-go:1"}`} {
+		`{"nodeMirrorImage":"registry.qits.wohlben.eu/qits/qits-system-runner-go:1"}`, `{"nodeMirrorImage":"ghcr.io/qits/qits-mirror-node-go:1"}`,
+		`{"nodeMirrorImage":"registry.qits.wohlben.eu/qits/qits-mirror-node:1"}`} {
 		if st, obj, _ := s.call(s.alice, "PUT", path, body); st != 400 {
 			t.Errorf("%s = %d %v, want 400", body, st, obj)
 		}
@@ -92,7 +93,7 @@ func TestMirrorImageDoors(t *testing.T) {
 		p := raw.(map[string]any)
 		kept[pstr(p, "image")+":"+pstr(p, "version")] = true
 	}
-	for _, want := range []string{"qits/qits-mirror-node-go:" + tag, "qits/qits-mirror-node:" + config.PinnedMirrorNodeImageVersion,
+	for _, want := range []string{"qits/qits-mirror-node-go:" + tag, "qits/qits-mirror-node-go:" + config.PinnedMirrorNodeImageVersion,
 		"qits/qits-system-runner-go:" + config.PinnedSystemRunnerVersion} {
 		if !kept[want] {
 			t.Errorf("%s is not in the pins %v", want, kept)

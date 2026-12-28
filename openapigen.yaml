@@ -7,3 +7,13 @@ exceptions:
     reason: the OpenAPI document
   - route: /system/targets/socket
     reason: the web socket of the target runners
+
+# The fields that keep a technical id beside a readable one. openapigen ids counts them as
+# excepted, and refuses one that is no finding any more.
+technicalIds:
+  - field: Target.id
+    reason: other services store it, as the name of a deleted target can be used again (qits-5081)
+  - field: Lease.targetId
+    reason: other services store it, as the name of a deleted target can be used again (qits-5081)
+  - field: TargetRegistrationCheck.targetId
+    reason: qits-network-access compares it with the target it asked about; it goes with that service (qits-4989)

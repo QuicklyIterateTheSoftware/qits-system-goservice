@@ -15,14 +15,14 @@ import (
 // instead of the service pin's, and nothing else of the Ack moves.
 
 const (
-	svcMirror = "registry.qits.wohlben.eu/qits/qits-mirror-node:1.2.3"
+	svcMirror = "registry.qits.wohlben.eu/qits/qits-mirror-node-go:1.2.3"
 	goMirror  = "registry.qits.wohlben.eu/qits/qits-mirror-node-go:2026.1224.7"
 )
 
 // mirrorRig has the target lab, which keeps every mirror, on the service pin svcMirror.
 func mirrorRig(t *testing.T) (*leaseRig, string) {
 	r := leaseNewRig(t, func(cfg *config.Config) {
-		cfg.Targets.MirrorNodeImage, cfg.Targets.MirrorNodeImageVersion = "qits/qits-mirror-node", "1.2.3"
+		cfg.Targets.MirrorNodeImage, cfg.Targets.MirrorNodeImageVersion = "qits/qits-mirror-node-go", "1.2.3"
 	}, nil)
 	lab := r.target("lab", 8000)
 	r.exec("update target set image_mirror=true, node_mirror_client_id='mirror-lab', node_mirror_client_secret='s' where id=$1", lab)
@@ -101,7 +101,8 @@ func TestMirrorPinAChangeReachesAConnectedRunnerAtOnce(t *testing.T) {
 }
 
 // Set while no runner is connected, the image comes with the Ack of the next Hello. A stored image
-// that no longer parses is the service pin's.
+// that is no longer accepted, the Java mirror's for one, is the service pin's in the Ack, the list of
+// targets and the pins.
 func TestMirrorPinReachesADisconnectedTargetAtItsNextHello(t *testing.T) {
 	r, lab := mirrorRig(t)
 	if _, err := r.svc.SetMirrorImage(r.ctx, lab, goMirror, pinOp); err != nil {
@@ -113,9 +114,30 @@ func TestMirrorPinReachesADisconnectedTargetAtItsNextHello(t *testing.T) {
 	if got := image(); got != goMirror {
 		t.Fatalf("image = %v", got)
 	}
-	r.exec("update target set node_mirror_image='registry.qits.wohlben.eu/qits/other:1' where id=$1", lab)
-	if got := image(); got != svcMirror {
-		t.Fatalf("image of a stale pin = %v", got)
+	for _, stale := range []string{"registry.qits.wohlben.eu/qits/other:1", "registry.qits.wohlben.eu/qits/qits-mirror-node:2026.1223.1"} {
+		r.exec("update target set node_mirror_image=$2 where id=$1", lab, stale)
+		if got := image(); got != svcMirror {
+			t.Fatalf("image of the stale pin %s = %v", stale, got)
+		}
+		// The view keeps the stored image and says what counts.
+		views, err := r.svc.ListTargets(r.ctx)
+		if err != nil || len(views) != 1 || views[0].NodeMirrorImage == nil || *views[0].NodeMirrorImage != stale ||
+			mirrorPinOf(views[0]) != (runner.Pin{Version: "1.2.3", Image: svcMirror, Source: apigen.TargetRunnerPinSourceService.String()}) {
+			t.Fatalf("list with the stale pin %s = %+v, %v", stale, views, err)
+		}
+		pins, err := r.svc.RunnerImagePins(r.ctx)
+		if err != nil {
+			t.Fatalf("pins: %v", err)
+		}
+		for _, p := range pins.Pins {
+			if strings.HasPrefix(p.Image, "qits/qits-mirror-node") && (p.Image != "qits/qits-mirror-node-go" || p.Version != "1.2.3") {
+				t.Errorf("pins with the stale pin %s hold %s:%s", stale, p.Image, p.Version)
+			}
+		}
+		r.exec("update target set registration_token_subject='reg-lab' where id=$1", lab)
+		if script, err := r.svc.InstallScriptFor(r.ctx, "reg-lab"); err != nil || !strings.Contains(script, svcImage) {
+			t.Fatalf("install with the stale pin %s: %v", stale, err)
+		}
 	}
 }
 
@@ -134,7 +156,7 @@ func TestMirrorPinStartsNoMirror(t *testing.T) {
 
 func TestMirrorPinRefusals(t *testing.T) {
 	r, lab := mirrorRig(t)
-	for _, bad := range []string{"", ownImage, "docker.io/library/alpine:3", "registry.qits.wohlben.eu/qits/qits-mirror-node-go"} {
+	for _, bad := range []string{"", ownImage, "registry.qits.wohlben.eu/qits/qits-mirror-node:2026.1223.1", "docker.io/library/alpine:3", "registry.qits.wohlben.eu/qits/qits-mirror-node-go"} {
 		_, err := r.svc.SetMirrorImage(r.ctx, lab, bad, pinOp)
 		leaseWant(t, err, 400, "")
 	}

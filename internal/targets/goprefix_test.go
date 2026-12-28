@@ -14,7 +14,7 @@ import (
 // while the setting is unset not a byte may move.
 const nodeMirrorBeforeGoPrefix = `{"artifacts":true,"clientId":"mirror-lab","clientSecret":"s",` +
 	`"eventsUrl":"https://events.qits.wohlben.eu","git":true,"githostUrl":"https://githost.qits.wohlben.eu/git",` +
-	`"goModulePrefix":"qits.wohlben.eu","image":"registry.qits.wohlben.eu/qits/qits-mirror-node:1.2.3",` +
+	`"goModulePrefix":"qits.wohlben.eu","image":"registry.qits.wohlben.eu/qits/qits-mirror-node-go:1.2.3",` +
 	`"imageMirrorUrl":"https://registry.qits.wohlben.eu","images":true,"mirrorUrl":"https://registry.qits.wohlben.eu",` +
 	`"projectsUrl":"https://projects.qits.wohlben.eu","registryUrl":"https://registry.qits.wohlben.eu",` +
 	`"tokenUrl":"https://idp.qits.wohlben.eu/idp/token"}`
@@ -24,7 +24,7 @@ func TestTheAckCarriesTheGoModulePrefix(t *testing.T) {
 	ack := func(prefix *string) (whole, nodeMirror string) {
 		r := leaseNewRig(t, func(cfg *config.Config) {
 			cfg.GoPrefix = prefix
-			cfg.Targets.MirrorNodeImage, cfg.Targets.MirrorNodeImageVersion = "qits/qits-mirror-node", "1.2.3"
+			cfg.Targets.MirrorNodeImage, cfg.Targets.MirrorNodeImageVersion = "qits/qits-mirror-node-go", "1.2.3"
 		}, nil)
 		lab := r.target("lab", 8000)
 		r.exec("update target set image_mirror=true, node_mirror_client_id='mirror-lab', node_mirror_client_secret='s' where id=$1", lab)

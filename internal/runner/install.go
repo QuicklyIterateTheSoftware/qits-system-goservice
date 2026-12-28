@@ -149,8 +149,8 @@ type Pins struct {
 	version      string
 	registryHost string
 	imageRepo    string
-	// repositories are those, without registry, a target's own image may be a tag of.
-	repositories []string
+	// ownRepo is the repository, without registry, a target's own image is a tag of.
+	ownRepo string
 	// field is what the API calls a target's own image.
 	field string
 }
@@ -160,19 +160,14 @@ func NewPins(cfg config.Config) *Pins {
 		version:      strings.TrimSpace(cfg.Targets.RunnerPin),
 		registryHost: strings.TrimRight(strings.TrimSpace(cfg.Targets.RunnerRegistry), "/"),
 		imageRepo:    strings.TrimLeft(strings.TrimSpace(cfg.Targets.RunnerImage), "/"),
-		repositories: runnerRepositories,
+		ownRepo:      GoImageRepository,
 		field:        "runnerImage",
 	}
 }
 
-// The node mirror's image repositories (qits-5049): the Java mirror's and that of its Go port, which
-// is published under a name of its own for its staged rollout. No other image is a target's mirror.
-const (
-	JavaMirrorRepository = "qits/qits-mirror-node"
-	GoMirrorRepository   = "qits/qits-mirror-node-go"
-)
-
-var mirrorRepositories = []string{JavaMirrorRepository, GoMirrorRepository}
+// GoMirrorRepository is the Go node mirror's image repository and the only one a target's own mirror
+// image may name (qits-5049). The Java mirror's, qits/qits-mirror-node, is no longer accepted.
+const GoMirrorRepository = "qits/qits-mirror-node-go"
 
 // NewMirrorPins are the node mirror's pins (qits-5049): the service pin is MIRROR_NODE in
 // Dockerfile.pins, or QITS_SYSTEM_TARGETS_MIRROR_NODE_IMAGE for its name and
@@ -182,7 +177,7 @@ func NewMirrorPins(cfg config.Config) *Pins {
 		version:      strings.TrimSpace(cfg.Targets.MirrorNodeImageVersion),
 		registryHost: strings.TrimRight(strings.TrimSpace(cfg.Targets.RunnerRegistry), "/"),
 		imageRepo:    strings.TrimLeft(strings.TrimSpace(cfg.Targets.MirrorNodeImage), "/"),
-		repositories: mirrorRepositories,
+		ownRepo:      GoMirrorRepository,
 		field:        "nodeMirrorImage",
 	}
 }
@@ -207,9 +202,9 @@ func (p *Pins) Repository() string {
 // never share one. It does not ask the
 // registry, so a registry outage cannot stop the service.
 func (p *Pins) Validate() error {
-	if !slices.Contains(runnerRepositories, p.imageRepo) {
+	if p.imageRepo != GoImageRepository {
 		return fmt.Errorf("the runner image %q (QITS_SYSTEM_TARGETS_RUNNER_IMAGE, else SYSTEM_RUNNER in Dockerfile.pins) is not one a release produces (released runner images: %s)",
-			p.imageRepo, strings.Join(runnerRepositories, ", "))
+			p.imageRepo, GoImageRepository)
 	}
 	if p.imageRepo != config.PinnedSystemRunnerImage && p.version == config.PinnedSystemRunnerVersion {
 		return fmt.Errorf("QITS_SYSTEM_TARGETS_RUNNER_IMAGE names %q, but version %s is pinned for %q: set QITS_SYSTEM_TARGETS_RUNNER_PIN to a version of %q too",
@@ -260,9 +255,6 @@ func (p *Pins) ForTarget(override *string) Pin {
 // and is no longer accepted, so the Go runner is the only runner.
 const GoImageRepository = "qits/qits-system-runner-go"
 
-// runnerRepositories are the repositories, without registry, a target's runner image may be a tag of.
-var runnerRepositories = []string{GoImageRepository}
-
 // keptRepositories are the repositories a version a runner reports may be a tag of, for the
 // registry gc (qits-4786): the Go runner's and the archived Java runner's (qits-4294). A runner
 // reports no repository, and one not yet upgraded off a Java version still runs that image, so a
@@ -277,18 +269,14 @@ func (p *Pins) repository(repo string) string {
 	return p.registryHost + "/" + repo
 }
 
-// ParseImage checks that ref is an image a target may be pinned to and answers its tag: a tag of one
-// of the pins' repositories on the service pin's registry, for a runner
+// ParseImage checks that ref is an image a target may be pinned to and answers its tag: a tag of the
+// pins' ownRepo on the service pin's registry, for a runner
 // <registry>/qits/qits-system-runner-go:<tag>, the Go runner's. The archived Java runner's repository is refused like any other (qits-4294). The install
 // script renders the target's full image and the runner's self-rollover pulls the same one. A
 // digest, another registry or another repository is refused.
 func (p *Pins) ParseImage(ref string) (string, error) {
 	ref = strings.TrimSpace(ref)
-	allowed := make([]string, len(p.repositories))
-	for i, repo := range p.repositories {
-		allowed[i] = p.repository(repo) + ":<tag>"
-	}
-	want := fmt.Sprintf("A target's %s is %s", p.field, strings.Join(allowed, " or "))
+	want := fmt.Sprintf("A target's %s is %s:<tag>", p.field, p.repository(p.ownRepo))
 	if ref == "" {
 		return "", syserr.BadRequest(want + ", not an empty value")
 	}
@@ -299,14 +287,7 @@ func (p *Pins) ParseImage(ref string) (string, error) {
 	if i < 0 || i < strings.LastIndex(ref, "/") {
 		return "", syserr.BadRequest(fmt.Sprintf("%s, not '%s', which names no tag", want, ref))
 	}
-	known := false
-	for _, repo := range p.repositories {
-		if ref[:i] == p.repository(repo) {
-			known = true
-			break
-		}
-	}
-	if !known {
+	if ref[:i] != p.repository(p.ownRepo) {
 		return "", syserr.BadRequest(fmt.Sprintf("%s, not '%s'", want, ref))
 	}
 	tag := ref[i+1:]
