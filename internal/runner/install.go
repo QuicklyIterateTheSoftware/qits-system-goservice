@@ -6,13 +6,10 @@ package runner
 import (
 	_ "embed"
 	"fmt"
-	"log/slog"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 
-	"qits.wohlben.eu/qits-integrations-golib/downloadkey"
 	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
@@ -51,12 +48,6 @@ var (
 	reVersion          = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
 	reRegistry         = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
 	reRunnerID         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-	// reOnboardingToken is a TARGET onboarding token: the old shape qits_onb_t_<base64url of 32
-	// bytes>, or, since qits-5197, qits_onb_t_<download key>~<that secret> (the key is 135
-	// characters of base64url and '.', and downloadkey.FromToken checks its shape as well).
-	reOnboardingToken = regexp.MustCompile(`^qits_onb_t_(?:[A-Za-z0-9_.-]{135}~)?[A-Za-z0-9_-]{43}$`)
-	// reDownloadKey is what the Qits-Key header of the line may carry: nothing a shell would touch.
-	reDownloadKey = regexp.MustCompile(`^qk1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`)
 )
 
 // Addresses derives the public URLs advertised to target runners.
@@ -70,11 +61,6 @@ type Addresses struct {
 	projectsURL   string
 	githostURL    string
 	artifactsURL  string
-	// onboardingPublic is qits-onboarding's public one-line script, the base every install line
-	// pipes (qits-4232).
-	onboardingPublic string
-	// onboardingSet says an operator named that base, which then beats the minted token's.
-	onboardingSet bool
 	// goModulePrefix is what the platform's own Go modules start with (qits-4823): no address, so
 	// it need not be the domain's.
 	goModulePrefix string
@@ -84,15 +70,13 @@ type Addresses struct {
 func NewAddresses(cfg config.Config) *Addresses {
 	d := strings.TrimSpace(cfg.Domain)
 	a := &Addresses{
-		domain:           d,
-		registryHost:     strings.TrimSpace(cfg.Targets.RunnerRegistry),
-		idpURL:           strings.TrimRight(strings.TrimSpace(cfg.IdpURL), "/"),
-		eventsURL:        serviceBase(cfg.EventsURL, "/events"),
-		projectsURL:      serviceBase(cfg.Targets.ProjectsURL, "/projects"),
-		onboardingPublic: strings.TrimRight(strings.TrimSpace(cfg.Targets.OnboardingPublicBase), "/"),
-		goModulePrefix:   cfg.GoModulePrefix(),
+		domain:         d,
+		registryHost:   strings.TrimSpace(cfg.Targets.RunnerRegistry),
+		idpURL:         strings.TrimRight(strings.TrimSpace(cfg.IdpURL), "/"),
+		eventsURL:      serviceBase(cfg.EventsURL, "/events"),
+		projectsURL:    serviceBase(cfg.Targets.ProjectsURL, "/projects"),
+		goModulePrefix: cfg.GoModulePrefix(),
 	}
-	a.onboardingSet = a.onboardingPublic != ""
 	if d != "" {
 		a.serviceBase = "https://system.qits." + d
 		a.networkAccess = "https://network-access.qits." + d + "/network-access"
@@ -104,9 +88,6 @@ func NewAddresses(cfg config.Config) *Addresses {
 		a.artifactsURL = "https://artifacts.qits." + d
 		if a.registryHost == "" {
 			a.registryHost = "registry.qits." + d
-		}
-		if a.onboardingPublic == "" {
-			a.onboardingPublic = "https://public.qits." + d + "/onboarding"
 		}
 	}
 	return a
@@ -139,32 +120,6 @@ func (a *Addresses) ProjectsURL() string  { return a.projectsURL }
 func (a *Addresses) GithostURL() string   { return a.githostURL }
 func (a *Addresses) ArtifactsURL() string { return a.artifactsURL }
 
-// OnboardingPublicBase is qits-onboarding's public base, https://public.qits.<domain>/onboarding
-// unless QITS_ONBOARDING_PUBLIC_BASE names another: GET on it answers the one-line script. An
-// install line takes the minted token's base instead where it may (onboardingBase).
-func (a *Addresses) OnboardingPublicBase() string { return a.onboardingPublic }
-
-// onboardingBase is the base one install line pipes. qits-onboarding knows its public address and
-// answers it in the pageUrl of each token, so that wins over our default, but only on one of the
-// platform's two public hosts: the line runs as root. pageURL holds the token, so it is never logged.
-func (a *Addresses) onboardingBase(targetID, pageURL string) string {
-	if a.onboardingSet {
-		return a.onboardingPublic
-	}
-	base := pageURL
-	if i := strings.IndexAny(base, "?#"); i >= 0 {
-		base = base[:i]
-	}
-	base = strings.TrimRight(base, "/")
-	if strings.HasPrefix(base, "https://") && reURL.MatchString(base) {
-		if u, err := url.Parse(base); err == nil && (u.Hostname() == "public.qits."+a.domain || u.Hostname() == "qits.public."+a.domain) {
-			return base
-		}
-	}
-	slog.Warn("the onboarding token's pageUrl is missing or not on this platform's public host, so the install line pipes the default",
-		"targetId", targetID, "base", a.onboardingPublic)
-	return a.onboardingPublic
-}
 func (a *Addresses) Domain() string { return a.domain }
 func (a *Addresses) MirrorHost() string {
 	return a.registryHost
@@ -394,9 +349,6 @@ func (s *InstallScript) RequireRenderable() error {
 	if err := s.addresses.RequireConfigured(); err != nil {
 		return err
 	}
-	if public := s.addresses.OnboardingPublicBase(); !reURL.MatchString(public) {
-		return syserr.ServiceUnavailable("", fmt.Sprintf("A runner install line cannot carry the onboarding base '%s'", public))
-	}
 	_, err := s.Script()
 	return err
 }
@@ -474,33 +426,24 @@ func (s *InstallScript) render(image, ver string) (string, error) {
 	return out, nil
 }
 
-// Line is the one line a target's runner is installed with (qits-4232). It needs no tunnel: it pipes
-// qits-onboarding's public one-line script into a root shell, which redeems the onboarding token
-// for the node's tunnel (qits-node-tunnel redeem), waits for qits-system over it, and then fetches
-// and runs this service's install.sh with the runner's four values, which it reads from the same
-// environment. A token that carries a download key (qits-5197, qits_onb_t_<key>~<secret>) puts it in the
-// Qits-Key header of the curl, which the public entry asks of every request that is not on an open path;
-// an old-shape token has none and the line is as it was:
+// Line is the one line a target's runner is installed with. It loads this service's install.sh with
+// the registration token and pipes it into a root shell, whose environment has the runner's four
+// values (qits-5481):
 //
-//	curl -fsSL [-H 'Qits-Key: <key>'] <onboarding base> | sudo env QITS_ONBOARDING_TOKEN='<t>' \
-//	  QITS_SYSTEM_RUNNER_URL='…' QITS_SYSTEM_RUNNER_ID='…' QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='…' QITS_SYSTEM_RUNNER_SLOTS='…' sh
+//	curl -fsSL --connect-timeout 15 --speed-limit 1 --speed-time 30 -H 'Authorization: Bearer <t>' <service base>/system/api/targets/install.sh | sudo env \
+//	  QITS_SYSTEM_RUNNER_URL='…' QITS_SYSTEM_RUNNER_ID='…' QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='<t>' QITS_SYSTEM_RUNNER_SLOTS='…' sh
 //
-// pageURL is the pageUrl the onboarding token was minted with, empty when there is none
-// (onboardingBase).
-func (s *InstallScript) Line(targetID, registrationToken, onboardingToken, pageURL string, slots int) (string, error) {
+// This service is private, so the machine must reach the private network before the line is run. The
+// script joins it to the old VPN. The connect timeout is for a machine that does not: it is told so
+// in 15 seconds and not in minutes. The speed limits end a load that gets nothing for 30 seconds, and
+// leave a slow one its time. The token stays in curl's arguments: sudo's have it too, for longer.
+func (s *InstallScript) Line(targetID, registrationToken string, slots int) (string, error) {
 	base := strings.TrimRight(s.addresses.ServiceBase(), "/")
 	if !reURL.MatchString(base) {
 		return "", syserr.ServiceUnavailable("", fmt.Sprintf("A runner install script cannot carry the service base '%s'", base))
 	}
-	public := s.addresses.onboardingBase(targetID, pageURL)
-	if !reURL.MatchString(public) {
-		return "", syserr.ServiceUnavailable("", fmt.Sprintf("A runner install line cannot carry the onboarding base '%s'", public))
-	}
 	if err := RequireCarriable(registrationToken); err != nil {
 		return "", err
-	}
-	if !reOnboardingToken.MatchString(onboardingToken) {
-		return "", syserr.OnboardingUnavailableError("qits-onboarding answered a token the install line cannot carry verbatim")
 	}
 	if !reRunnerID.MatchString(targetID) {
 		return "", syserr.BadRequest(fmt.Sprintf("A runner install line needs the runner's id, not '%s'", targetID))
@@ -508,19 +451,9 @@ func (s *InstallScript) Line(targetID, registrationToken, onboardingToken, pageU
 	if slots < 1 {
 		slots = 1
 	}
-	header := ""
-	if key, ok := downloadkey.FromToken(onboardingToken, "qits_onb_t_"); ok {
-		if !reDownloadKey.MatchString(key) {
-			return "", syserr.OnboardingUnavailableError("qits-onboarding answered a token whose download key the install line cannot carry verbatim")
-		}
-		header = "-H 'Qits-Key: " + key + "' "
-	} else if strings.Contains(onboardingToken, "~") {
-		return "", syserr.OnboardingUnavailableError("qits-onboarding answered a token whose download key is malformed")
-	}
 	return fmt.Sprintf(
-		"curl -fsSL %s%s | sudo env QITS_ONBOARDING_TOKEN='%s' %sURL='%s' %sID='%s' %sREGISTRATION_TOKEN='%s' %sSLOTS='%d' sh",
-		header, public,
-		onboardingToken,
+		"curl -fsSL --connect-timeout 15 --speed-limit 1 --speed-time 30 -H 'Authorization: Bearer %s' %s%s | sudo env %sURL='%s' %sID='%s' %sREGISTRATION_TOKEN='%s' %sSLOTS='%d' sh",
+		registrationToken, base, InstallScriptPath,
 		protocol.EnvPrefix, base,
 		protocol.EnvPrefix, targetID,
 		protocol.EnvPrefix, registrationToken,

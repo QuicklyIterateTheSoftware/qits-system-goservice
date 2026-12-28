@@ -10,11 +10,10 @@
 # over into (selfupdate.RunSuccessor): the runner's installscript_test.go runs this script against
 # a stub docker and holds the two to one argv, element for element, so change them together.
 #
-# Not run by hand: {{PAGE}} hands out ONE LINE that pipes qits-onboarding's public one-line script
-# into `sudo env QITS_ONBOARDING_TOKEN=... {{ENV_PREFIX}}URL=... {{ENV_PREFIX}}ID=...
-# {{ENV_PREFIX}}REGISTRATION_TOKEN=... {{ENV_PREFIX}}SLOTS=... sh` (qits-4232). That script redeems the
-# onboarding token for the node's tunnel (qits-node-tunnel redeem), waits for the platform over it,
-# and then downloads THIS script with the registration token and runs it in the same environment.
+# Not run by hand: {{PAGE}} hands out ONE LINE that downloads this script with the registration token
+# and pipes it into `sudo env {{ENV_PREFIX}}URL=... {{ENV_PREFIX}}ID=... {{ENV_PREFIX}}REGISTRATION_TOKEN=...
+# {{ENV_PREFIX}}SLOTS=... sh` (qits-5481). The server is private, so a machine that runs this already
+# reaches the private network some way, for example as a node of the nodes network.
 # So this script carries no secret and names no runner: the four values come from its environment,
 # and it runs in a shell of its own, so a refusal ends that shell and never the one it was pasted
 # into. Everything below is inside main(), called on the last line, so a download cut short runs
@@ -24,9 +23,9 @@
 #
 #   1. refuses, one sentence each, when a value is missing or carries a character this script will
 #      not hand to docker, or when docker does not answer;
-#   2. best effort, and only when the server named a network to join and the node is not on it yet
-#      (the onboarding line has normally joined it already): joins the platform's private network
-#      as a WireGuard peer (qits-1977), while the registration token still works;
+#   2. best effort, and only when the server named a network to join: joins the platform's private
+#      network (the old VPN) as a WireGuard peer (qits-1977), while the registration token still
+#      works, and waits until the platform answers over it;
 #   3. logs in to the platform's registry with the registration token, in a throwaway docker config
 #      that is deleted right after, and pulls the runner image — the host's own docker config is
 #      never written;
@@ -36,8 +35,8 @@
 #      given is the one the runner registers with;
 #   6. starts the runner container, and prints how to watch it.
 #
-# The registration token appears in no line this script prints and in no command line: the login
-# reads it on stdin, and the container gets it as `-e {{ENV_PREFIX}}REGISTRATION_TOKEN`, docker's
+# The registration token appears in no line this script prints and in no command line it runs: curl and
+# the login read it on stdin, and the container gets it as `-e {{ENV_PREFIX}}REGISTRATION_TOKEN`, docker's
 # own "take the value from my environment" form.
 set -eu
 
@@ -56,15 +55,12 @@ require() { # $1 = name, $2 = value
 }
 
 # The node joins the platform's private network as a WireGuard peer (qits-1977): a host-level
-# userspace tunnel to the private edge only, and split DNS for the platform's zone. A node that came
-# in through the onboarding line already runs qits-node-tunnel, redeemed with its onboarding token
-# (qits-4232), so there is nothing to join. Otherwise it is best effort: a node that cannot join
-# still installs its runner, but every platform host is private, so that runner reaches the
-# platform only if the node has another way onto the private network.
+# userspace tunnel to the private edge only, and split DNS for the platform's zone. The machine reaches
+# the platform already, or it would not have this script; the runner and its leases still need this
+# tunnel. It joins also when a tunnel is up: that one may belong to a target that was deleted, whose
+# peer is gone, while the helper still runs (qits-5481). For the same target and key the answer is
+# the peer it has. It is best effort: a node that cannot join still installs its runner.
 join_network() {
-  if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet qits-node-tunnel; then
-    return 0
-  fi
   url='{{NETWORK_ACCESS_URL}}'
   [ -n "$url" ] || return 0
   if [ "$(id -u)" != 0 ]; then
@@ -74,7 +70,10 @@ join_network() {
   command -v systemctl >/dev/null 2>&1 \
     || { echo "warning: no systemd, so this node does not join the private network." >&2; return 0; }
   bin=/usr/local/bin/qits-node-tunnel
-  if ! curl -fsSL -H "Authorization: Bearer ${{{ENV_PREFIX}}REGISTRATION_TOKEN}" \
+  # The limits: no connection in 15 s, or nothing received for 30 s. No total one, so a slow link
+  # still finishes.
+  if ! printf 'Authorization: Bearer %s\n' "${{{ENV_PREFIX}}REGISTRATION_TOKEN}" \
+      | curl -fsSL --connect-timeout 15 --speed-limit 1 --speed-time 30 -H @- \
       "$url/api/nodes/qits-node-tunnel" -o "$bin.new"; then
     rm -f "$bin.new"
     echo "warning: could not download qits-node-tunnel from $url; the node does not join." >&2
@@ -83,7 +82,17 @@ join_network() {
   chmod 0755 "$bin.new" && mv -f "$bin.new" "$bin"
   QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN="${{{ENV_PREFIX}}REGISTRATION_TOKEN}" \
     "$bin" join --url "$url" --target "${{{ENV_PREFIX}}ID}" --name "$(hostname -s)" \
-    || echo "warning: qits-node-tunnel join failed (exit $?); the runner is installed without the private network." >&2
+    || { echo "warning: qits-node-tunnel join failed (exit $?); the runner is installed without joining." >&2; return 0; }
+  # The join has just (re)started the tunnel, and the platform's addresses lead into it from now on.
+  # A request that starts before it carries traffic may never be answered (qits-4391), so each one
+  # has its own limit, and the 60 s are real time.
+  started=$(date +%s)
+  until curl -fsS --connect-timeout 5 --max-time 10 -o /dev/null \
+      "${{{ENV_PREFIX}}URL}/system/q/health/ready" 2>/dev/null; do
+    [ "$(($(date +%s) - started))" -lt 60 ] \
+      || refuse "joined, but ${{{ENV_PREFIX}}URL} does not answer over the tunnel; see: systemctl status qits-node-tunnel"
+    sleep 2
+  done
 }
 
 main() {

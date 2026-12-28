@@ -2248,17 +2248,16 @@ components:
           $ref: "#/components/schemas/Target"
         registrationToken:
           type: string
-          description: The runner's one-use registration token. Returned once
+          description: The runner's one-use registration token, good for 24 hours. Returned once
         installLine:
           type: string
-          description: "The one line that installs the target's runner, with no tunnel\
-            \ needed (qits-4232): it pipes qits-onboarding's public one-line script\
-            \ (from the pageUrl of the minted token, on public.qits.<domain> or qits.public.<domain>,\
-            \ else https://public.qits.<domain>/onboarding; QITS_ONBOARDING_PUBLIC_BASE overrides\
-            \ both; with -H 'Qits-Key: <key>' when the token carries a download key, qits-5197)\
-            \ into sudo env QITS_ONBOARDING_TOKEN=<single-use TARGET token, 7 days> plus\
-            \ the runner's URL, ID, REGISTRATION_TOKEN and SLOTS ... sh, which redeems\
-            \ the token for the node's tunnel and then runs install.sh. Returned once"
+          description: "The one line that installs the target's runner (qits-5481):\
+            \ curl loads /system/api/targets/install.sh of this service with the registration\
+            \ token and pipes it into sudo env with the runner's URL, ID, REGISTRATION_TOKEN and\
+            \ SLOTS ... sh. This service is private, so the machine has to reach the private\
+            \ network first; one outside joins as a node and has its use of the shared\
+            \ network on. The script then joins it to the old VPN. Good for 24 hours; a registration\
+            \ token rotation answers a new one. Returned once"
     TargetRegistrationCheck:
       type: object
       required: [targetId, targetName]
@@ -5032,9 +5031,7 @@ paths:
                 $ref: "#/components/schemas/ErrorBody"
         "503":
           description: "Commissioning is off, RUNNER_PLANE_UNCONFIGURED, or no runner\
-            \ version is pinned; or ONBOARDING_UNAVAILABLE (error onboarding-unavailable):\
-            \ qits-onboarding could not mint the line's token, the target stays declared\
-            \ and a rotation gives a line"
+            \ version is pinned"
           content:
             application/json:
               schema:
@@ -7881,9 +7878,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
         "503":
-          description: "Commissioning is off, or RUNNER_PLANE_UNCONFIGURED; or ONBOARDING_UNAVAILABLE\
-            \ (error onboarding-unavailable): qits-onboarding could not revoke the previous\
-            \ line's token or mint the new one, and the target keeps its registration token"
+          description: "Commissioning is off, or RUNNER_PLANE_UNCONFIGURED"
           content:
             application/json:
               schema:

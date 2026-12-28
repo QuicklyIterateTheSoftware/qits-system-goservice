@@ -259,102 +259,6 @@ func TestFakeDockerMarkers(t *testing.T) {
 	}
 }
 
-func onbMint(t *testing.T, o *Onboarding, auth string, body any) (int, map[string]any) {
-	t.Helper()
-	code, raw := do(t, http.MethodPost, o.URL+"/onboarding/api/tokens", auth, body)
-	var m map[string]any
-	_ = json.Unmarshal(raw, &m)
-	return code, m
-}
-
-func TestOnboardingFake(t *testing.T) {
-	o := NewOnboarding(t)
-	const bearer = "Bearer x"
-	target := map[string]any{"kind": "TARGET", "targetId": "t-1", "label": "lab"}
-
-	if code, m := onbMint(t, o, "", target); code != 401 || m["error"] != "unauthorized" {
-		t.Errorf("no bearer = %d %v", code, m)
-	}
-	if code, m := onbMint(t, o, bearer, map[string]any{"kind": "USER"}); code != 400 || m["error"] != "bad-request" {
-		t.Errorf("not TARGET = %d %v", code, m)
-	}
-	if code, _ := onbMint(t, o, bearer, "{nope"); code != 400 {
-		t.Errorf("bad json = %d", code)
-	}
-	code, m := onbMint(t, o, bearer, target)
-	if code != 201 || m["state"] != "ACTIVE" || m["id"] != "00000000-0000-4000-9000-000000000001" {
-		t.Fatalf("mint = %d %v", code, m)
-	}
-	id := m["id"].(string)
-	tok, ok := o.Token(id)
-	if !ok || !tok.Active || tok.TargetID != "t-1" || tok.Label != "lab" || tok.Token != m["token"] {
-		t.Errorf("Token(%s) = %+v, %v", id, tok, ok)
-	}
-	if !strings.HasPrefix(tok.Token, "qits_onb_t_qk1.") || !strings.Contains(tok.Token, "~suite-") || !strings.Contains(m["line"].(string), tok.Token) {
-		t.Errorf("token %q / line %v", tok.Token, m["line"])
-	}
-	if _, ok := o.Token("missing"); ok {
-		t.Error("Token(missing) found one")
-	}
-
-	// CheckTarget refuses an unknown target, but the body is still recorded.
-	o.CheckTarget = func(id string) bool { return id == "t-1" }
-	if code, m := onbMint(t, o, bearer, map[string]any{"kind": "TARGET", "targetId": "t-2"}); code != 400 || !strings.Contains(fmt.Sprint(m["detail"]), "t-2") {
-		t.Errorf("unknown target = %d %v", code, m)
-	}
-	if got := len(o.Mints()); got != 2 {
-		t.Errorf("Mints = %d, want 2", got)
-	}
-
-	revoke := func(id string) (int, map[string]any) {
-		code, raw := do(t, http.MethodDelete, o.URL+"/onboarding/api/tokens/"+id, bearer, nil)
-		var m map[string]any
-		_ = json.Unmarshal(raw, &m)
-		return code, m
-	}
-	if code, m := revoke("nope"); code != 404 || m["error"] != "not-found" {
-		t.Errorf("revoke unknown = %d %v", code, m)
-	}
-	if code, m := revoke(id); code != 200 || m["state"] != "REVOKED" {
-		t.Errorf("revoke = %d %v", code, m)
-	}
-	if code, m := revoke(id); code != 409 || m["error"] != "not-active" {
-		t.Errorf("revoke twice = %d %v", code, m)
-	}
-	if got := o.Revoked(); len(got) != 1 || got[0] != id {
-		t.Errorf("Revoked = %v", got)
-	}
-
-	// A spent token cannot be revoked either.
-	_, m2 := onbMint(t, o, bearer, target)
-	id2 := m2["id"].(string)
-	o.Spend(id2)
-	o.Spend("unknown") // no effect
-	if code, _ := revoke(id2); code != 409 {
-		t.Errorf("revoke spent = %d, want 409", code)
-	}
-
-	o.SetDown(true)
-	if code, m := onbMint(t, o, bearer, target); code != 503 || m["error"] != "down" {
-		t.Errorf("mint while down = %d %v", code, m)
-	}
-	if code, _ := revoke(id2); code != 503 {
-		t.Errorf("revoke while down = %d", code)
-	}
-	o.SetDown(false)
-
-	o.Reset()
-	if len(o.Mints()) != 0 || len(o.Revoked()) != 0 || o.CheckTarget != nil {
-		t.Error("Reset kept state")
-	}
-	if _, ok := o.Token(id); ok {
-		t.Error("Reset kept a token")
-	}
-	if _, m := onbMint(t, o, bearer, target); m["id"] != "00000000-0000-4000-9000-000000000001" {
-		t.Errorf("after Reset id = %v, want counting from 1", m["id"])
-	}
-}
-
 func registeredTarget(t *testing.T, env *Env, targetID, clientID string) {
 	t.Helper()
 	ctx := context.Background()
@@ -369,7 +273,7 @@ func registeredTarget(t *testing.T, env *Env, targetID, clientID string) {
 
 func TestStartServesAndResetCleans(t *testing.T) {
 	env := Start(t)
-	if env.URL == "" || env.Pool == nil || env.Targets == nil || env.Onboarding == nil {
+	if env.URL == "" || env.Pool == nil || env.Targets == nil {
 		t.Fatalf("Start left parts unwired: %+v", env)
 	}
 	if code, _ := do(t, http.MethodGet, env.URL+"/system/q/health/ready", "", nil); code != 200 {
@@ -396,7 +300,6 @@ func TestStartServesAndResetCleans(t *testing.T) {
 
 	registeredTarget(t, env, "00000000-0000-4000-8000-0000000000a1", "client-a1")
 	_ = env.FakeDocker.SetMarker("no-nodes", true)
-	env.Onboarding.SetDown(true)
 	env.Reset(t)
 	var n int
 	if err := env.Pool.QueryRow(context.Background(), `SELECT count(*) FROM target`).Scan(&n); err != nil || n != 0 {
@@ -405,9 +308,7 @@ func TestStartServesAndResetCleans(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(env.FakeDocker.Dir, "no-nodes")); !os.IsNotExist(err) {
 		t.Error("Reset kept a fake docker marker")
 	}
-	if code, _ := onbMint(t, env.Onboarding, "Bearer x", map[string]any{"kind": "TARGET", "targetId": "x"}); code != 201 {
-		t.Errorf("onboarding after Reset = %d, want serving again", code)
-	}
+
 	if code, _ := do(t, http.MethodGet, env.URL+"/system/api/targets", "Bearer qits_tok_operator", nil); code != 401 {
 		t.Errorf("an opaque bearer survived Reset: %d", code)
 	}

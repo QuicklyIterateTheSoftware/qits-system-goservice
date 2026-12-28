@@ -111,7 +111,7 @@ func TestRegistrationToken(t *testing.T) {
 	}
 	r := p.requests()[0]
 	if r.Method != "POST" || r.Path != "/api/tokens" || !strings.HasPrefix(r.Auth, "Basic ") ||
-		r.Body["contextKind"] != RegistrationKind || r.Body["contextId"] != "target-1" {
+		r.Body["contextKind"] != RegistrationKind || r.Body["contextId"] != "target-1" || r.Body["expiresIn"] != 86400.0 {
 		t.Fatalf("%+v", r)
 	}
 
@@ -315,13 +315,6 @@ func TestBadURLsFailFast(t *testing.T) {
 	}
 	if _, err := NewEgressClient("http://bad host", nil, nil, nil).ClaudeCredential(context.Background()); err == nil {
 		t.Fatal("egress")
-	}
-	oc := NewOnboardingClient("http://bad host", nil, nil, nil)
-	if _, err := oc.MintTargetToken(context.Background(), "t", "l"); err == nil {
-		t.Fatal("mint")
-	}
-	if err := oc.RevokeToken(context.Background(), "t"); err == nil {
-		t.Fatal("revoke")
 	}
 }
 
@@ -548,67 +541,13 @@ func TestClaudeCredential(t *testing.T) {
 	}
 }
 
-// --- OnboardingClient ---
-
-func TestMintTargetToken(t *testing.T) {
-	ctx := context.Background()
-	p := newPeer(t, answer(201, `{"id":"ot-1","token":"qits_onb_x","pageUrl":"https://h/onboarding/#t=qits_onb_x"}`))
-	o := NewOnboardingClient(p.URL+"/onboarding/", bearer("Bearer suite"), nil, nil)
-	tok, err := o.MintTargetToken(ctx, "target-1", "build-box")
-	if err != nil || tok != (OnboardingToken{ID: "ot-1", Token: "qits_onb_x", PageURL: "https://h/onboarding/#t=qits_onb_x"}) {
-		t.Fatalf("%+v %v", tok, err)
-	}
-	r := p.requests()[0]
-	if r.Method != "POST" || r.Path != "/onboarding/api/tokens" || r.Auth != "Bearer suite" ||
-		r.Body["kind"] != "TARGET" || r.Body["label"] != "build-box" || r.Body["targetId"] != "target-1" || r.Body["ttl"] != OnboardingTTL {
-		t.Fatalf("%+v", r)
-	}
-	for name, c := range map[string]*OnboardingClient{
-		"nil":       nil,
-		"no url":    NewOnboardingClient("", nil, nil, nil),
-		"refused":   NewOnboardingClient(newPeer(t, answer(503, `{"error":"down"}`)).URL, nil, nil, nil),
-		"garbled":   NewOnboardingClient(newPeer(t, answer(201, `nope`)).URL, nil, nil, nil),
-		"no token":  NewOnboardingClient(newPeer(t, answer(201, `{"id":"x"}`)).URL, nil, nil, nil),
-		"bearer":    NewOnboardingClient("http://x", failingBearer, nil, nil),
-		"unreached": NewOnboardingClient("http://127.0.0.1:1", nil, nil, nil),
-	} {
-		if _, err := c.MintTargetToken(ctx, "t", "l"); err == nil {
-			t.Errorf("%s: no error", name)
-		}
-	}
-}
-
-func TestRevokeToken(t *testing.T) {
-	ctx := context.Background()
-	for status, ok := range map[int]bool{200: true, 409: true, 404: true, 500: false, 401: false} {
-		p := newPeer(t, answer(status, `{}`))
-		err := NewOnboardingClient(p.URL+"/onboarding/api", bearer(""), nil, nil).RevokeToken(ctx, "ot 1")
-		if (err == nil) != ok {
-			t.Errorf("status %d: %v", status, err)
-		}
-		if r := p.requests()[0]; r.Method != "DELETE" || r.Path != "/onboarding/api/tokens/ot%201" || r.Auth != "" {
-			t.Fatalf("%+v", r)
-		}
-	}
-	if err := (*OnboardingClient)(nil).RevokeToken(ctx, "x"); err == nil {
-		t.Fatal("nil")
-	}
-	if err := NewOnboardingClient("http://x", failingBearer, nil, nil).RevokeToken(ctx, "x"); err == nil {
-		t.Fatal("bearer")
-	}
-	if err := NewOnboardingClient("http://127.0.0.1:1", nil, nil, nil).RevokeToken(ctx, "x"); err == nil {
-		t.Fatal("unreachable")
-	}
-}
-
 func TestConstructorsDefaultTimeouts(t *testing.T) {
 	if NewProjectsClient("x", nil, nil, nil).httpClient.Timeout != 5*time.Second ||
-		NewEgressClient("x", nil, nil, nil).httpClient.Timeout != 5*time.Second ||
-		NewOnboardingClient("x", nil, nil, nil).httpClient.Timeout != 10*time.Second {
+		NewEgressClient("x", nil, nil, nil).httpClient.Timeout != 5*time.Second {
 		t.Fatal("default timeouts")
 	}
 	hc := &http.Client{Timeout: time.Second}
-	if NewOnboardingClient("x", nil, hc, nil).httpClient != hc || NewCommissioner("x", "a", "b", hc, nil).httpClient != hc {
+	if NewCommissioner("x", "a", "b", hc, nil).httpClient != hc {
 		t.Fatal("explicit client ignored")
 	}
 }

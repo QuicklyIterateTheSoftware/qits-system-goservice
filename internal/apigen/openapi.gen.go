@@ -1818,15 +1818,14 @@ type TargetRegistered struct {
 // TargetRegistration is the document's schema.
 type TargetRegistration struct {
 	Target Target `json:"target"`
-	// The runner's one-use registration token. Returned once
+	// The runner's one-use registration token, good for 24 hours. Returned once
 	RegistrationToken string `json:"registrationToken"`
-	// The one line that installs the target's runner, with no tunnel needed (qits-4232): it pipes
-	// qits-onboarding's public one-line script (from the pageUrl of the minted token, on
-	// public.qits.<domain> or qits.public.<domain>, else https://public.qits.<domain>/onboarding;
-	// QITS_ONBOARDING_PUBLIC_BASE overrides both; with -H 'Qits-Key: <key>' when the token
-	// carries a download key, qits-5197) into sudo env QITS_ONBOARDING_TOKEN=<single-use TARGET
-	// token, 7 days> plus the runner's URL, ID, REGISTRATION_TOKEN and SLOTS ... sh, which
-	// redeems the token for the node's tunnel and then runs install.sh. Returned once
+	// The one line that installs the target's runner (qits-5481): curl loads
+	// /system/api/targets/install.sh of this service with the registration token and pipes it
+	// into sudo env with the runner's URL, ID, REGISTRATION_TOKEN and SLOTS ... sh. This service
+	// is private, so the machine has to reach the private network first; one outside joins as a
+	// node and has its use of the shared network on. The script then joins it to the old VPN.
+	// Good for 24 hours; a registration token rotation answers a new one. Returned once
 	InstallLine string `json:"installLine"`
 }
 
@@ -3836,9 +3835,7 @@ func CreateTarget502(body ErrorBody) CreateTargetAnswer {
 }
 
 // CreateTarget503 answers 503. Commissioning is off, RUNNER_PLANE_UNCONFIGURED, or no runner
-// version is pinned; or ONBOARDING_UNAVAILABLE (error onboarding-unavailable):
-// qits-onboarding could not mint the line's token, the target stays declared and a rotation
-// gives a line
+// version is pinned
 func CreateTarget503(body ErrorBody) CreateTargetAnswer {
 	return CreateTargetAnswer{apicall.JSON(503, body)}
 }
@@ -5513,9 +5510,7 @@ func RotateTargetRegistrationToken502(body ErrorBody) RotateTargetRegistrationTo
 }
 
 // RotateTargetRegistrationToken503 answers 503. Commissioning is off, or
-// RUNNER_PLANE_UNCONFIGURED; or ONBOARDING_UNAVAILABLE (error onboarding-unavailable):
-// qits-onboarding could not revoke the previous line's token or mint the new one, and the
-// target keeps its registration token
+// RUNNER_PLANE_UNCONFIGURED
 func RotateTargetRegistrationToken503(body ErrorBody) RotateTargetRegistrationTokenAnswer {
 	return RotateTargetRegistrationTokenAnswer{apicall.JSON(503, body)}
 }

@@ -128,7 +128,6 @@ func sink(t *testing.T) (string, *atomic.Int64) {
 
 type service struct {
 	idp     *testkit.Idp
-	onb     *testkit.Onboarding
 	docker  *testkit.FakeDocker
 	base    string // the plain listener, set by launch
 	secure  string // the TLS listener, set by launch when there is one
@@ -142,7 +141,6 @@ type service struct {
 func baseEnv(t *testing.T) *service {
 	t.Helper()
 	idp := testkit.NewIdp(t)
-	onb := testkit.NewOnboarding(t)
 	fd := testkit.NewFakeDocker(t)
 	eventsURL, reads := fakeEvents(t)
 	telURL, metrics := sink(t)
@@ -177,8 +175,6 @@ func baseEnv(t *testing.T) *service {
 		"QITS_SYSTEM_HOST_CGROUP":                  t.TempDir(),
 		"QITS_PROJECTS_URL":                        peersURL + "/projects",
 		"QITS_EGRESS_URL":                          peersURL + "/egress",
-		"QITS_ONBOARDING_URL":                      onb.URL + "/onboarding",
-		"QITS_ONBOARDING_PUBLIC_BASE":              "https://public.example.test/onboarding",
 		"QITS_SYSTEM_TARGETS_RUNNER_REGISTRY":      "registry.example.test",
 		"QITS_SYSTEM_TARGETS_LOGIN_ISSUES_ENABLED": "false",
 
@@ -198,7 +194,7 @@ func baseEnv(t *testing.T) *service {
 	} {
 		t.Setenv(k, v)
 	}
-	return &service{idp: idp, onb: onb, docker: fd, events: reads, metrics: metrics}
+	return &service{idp: idp, docker: fd, events: reads, metrics: metrics}
 }
 
 var plainClient = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
@@ -333,7 +329,7 @@ func TestRunServesTheWiredServiceAndStopsWithItsContext(t *testing.T) {
 		t.Error("the service never ran the docker CLI")
 	}
 
-	// An operator's new target is commissioned at the IdP and gets an onboarding token minted
+	// An operator's new target is commissioned at the IdP and gets its install line
 	// with the service's own bearer.
 	req, _ := http.NewRequest(http.MethodPost, s.base+"/system/api/targets", strings.NewReader(`{"name":"edge","slots":2}`))
 	req.Header.Set("Authorization", "Bearer "+admin)
@@ -346,9 +342,6 @@ func TestRunServesTheWiredServiceAndStopsWithItsContext(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusCreated {
 		t.Fatalf("POST target = %d %s", res.StatusCode, body)
-	}
-	if mints := s.onb.Mints(); len(mints) != 1 || mints[0]["label"] != "edge" {
-		t.Errorf("onboarding mints = %v, want one for edge", mints)
 	}
 
 	// The durable listeners read qits-events with the service's own bearer: the logged workspace

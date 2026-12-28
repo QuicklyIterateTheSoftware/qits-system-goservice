@@ -1,6 +1,6 @@
-// Package peers holds outbound HTTP clients to qits-idp, qits-projects, qits-egress, qits-artifacts and
-// qits-onboarding, matching TargetRunnerCommissioner, HttpProjectListing, HttpLoginIssueDesk, and
-// HttpEgressClaudeLogin in qits-system-service (qits-onboarding is new to the Go service).
+// Package peers holds outbound HTTP clients to qits-idp, qits-projects, qits-egress and qits-artifacts,
+// matching TargetRunnerCommissioner, HttpProjectListing, HttpLoginIssueDesk, and
+// HttpEgressClaudeLogin in qits-system-service.
 package peers
 
 import (
@@ -97,15 +97,22 @@ func (c *Commissioner) basicHeader() string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(c.clientID+":"+c.clientSecret))
 }
 
+// registrationTokenSeconds is how long a registration token waits for its runner: 24 hours, the most
+// qits-idp gives a token. The page and the CLI say so beside the install line.
+const registrationTokenSeconds = 86400
+
+// RegistrationToken commissions the token of an install line. It ends when the runner registers, or
+// after registrationTokenSeconds; a runner that registered has a client of its own (qits-5481).
 func (c *Commissioner) RegistrationToken(ctx context.Context, targetID string) (IssuedToken, error) {
 	if !c.Enabled() {
 		return IssuedToken{}, syserr.BadGateway(syserr.CommissionFailed, "Cannot commission a "+RegistrationKind+" credential for "+targetID+": no idp client secret configured")
 	}
 	var out IssuedToken
 	err := c.patiently(ctx, func() (bool, error) {
-		body, retryable, err := c.postJSON(ctx, c.idpURL+"/api/tokens", map[string]string{
+		body, retryable, err := c.postJSON(ctx, c.idpURL+"/api/tokens", map[string]any{
 			"contextKind": RegistrationKind,
 			"contextId":   targetID,
+			"expiresIn":   registrationTokenSeconds,
 		})
 		if err != nil {
 			return retryable, err
@@ -637,139 +644,6 @@ func (e *EgressClient) credential(ctx context.Context, path string) (*EgressClau
 		LastRefreshError: refreshErr,
 		RefreshExpiresAt: refreshExpiresAt,
 	}, nil
-}
-
-// --- Onboarding Client (qits-onboarding-goservice, qits-4232) ---
-
-// OnboardingTTL is the lifetime of the TARGET token every install line carries: seven days, the
-// longest qits-onboarding mints.
-const OnboardingTTL = "168h"
-
-// OnboardingToken is a minted TARGET token: its id, which qits-system keeps, and the token, which
-// it only hands on inside the install line. PageURL is where qits-onboarding redeems it, and may be
-// empty; it holds the token, so it is as secret.
-type OnboardingToken struct {
-	ID      string
-	Token   string
-	PageURL string
-}
-
-// OnboardingClient mints and revokes qits-onboarding TARGET tokens with qits-system's own client
-// token (qits:system): POST /onboarding/api/tokens and DELETE /onboarding/api/tokens/{id}.
-type OnboardingClient struct {
-	baseURL    string // e.g. https://onboarding.qits.<domain>/onboarding
-	bearer     BearerSource
-	httpClient *http.Client
-	log        *slog.Logger
-}
-
-func NewOnboardingClient(baseURL string, bearer BearerSource, httpClient *http.Client, log *slog.Logger) *OnboardingClient {
-	if httpClient == nil {
-		httpClient = httpx.NewClient(nil)
-		httpClient.Timeout = 10 * time.Second
-	}
-	if log == nil {
-		log = slog.Default()
-	}
-	return &OnboardingClient{
-		baseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		bearer:     bearer,
-		httpClient: httpClient,
-		log:        log,
-	}
-}
-
-func (o *OnboardingClient) apiBase() string {
-	if strings.HasSuffix(o.baseURL, "/api") {
-		return o.baseURL
-	}
-	return o.baseURL + "/api"
-}
-
-func (o *OnboardingClient) attachAuth(ctx context.Context, req *http.Request) error {
-	if o.bearer == nil {
-		return nil
-	}
-	authz, err := o.bearer(ctx)
-	if err != nil {
-		return err
-	}
-	if authz != "" {
-		req.Header.Set("Authorization", authz)
-	}
-	return nil
-}
-
-// MintTargetToken mints a TARGET token for targetID, labelled with the target's name, for
-// OnboardingTTL. qits-onboarding asks qits-system whether the target exists, so the target must be
-// stored before this is called.
-func (o *OnboardingClient) MintTargetToken(ctx context.Context, targetID, label string) (OnboardingToken, error) {
-	if o == nil || o.baseURL == "" {
-		return OnboardingToken{}, fmt.Errorf("no address is configured for qits-onboarding")
-	}
-	raw, _ := json.Marshal(map[string]string{
-		"kind":     "TARGET",
-		"label":    label,
-		"targetId": targetID,
-		"ttl":      OnboardingTTL,
-	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.apiBase()+"/tokens", bytes.NewReader(raw))
-	if err != nil {
-		return OnboardingToken{}, err
-	}
-	if err := o.attachAuth(ctx, req); err != nil {
-		return OnboardingToken{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	resp, err := o.httpClient.Do(req)
-	if err != nil {
-		return OnboardingToken{}, err
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != http.StatusCreated {
-		return OnboardingToken{}, fmt.Errorf("qits-onboarding answered %d to POST /tokens: %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-	var doc struct {
-		ID      string `json:"id"`
-		Token   string `json:"token"`
-		PageURL string `json:"pageUrl"`
-	}
-	if err := json.Unmarshal(body, &doc); err != nil {
-		return OnboardingToken{}, fmt.Errorf("qits-onboarding answered POST /tokens with no token: %w", err)
-	}
-	if doc.ID == "" || doc.Token == "" {
-		return OnboardingToken{}, fmt.Errorf("qits-onboarding answered POST /tokens without id or token")
-	}
-	return OnboardingToken{ID: doc.ID, Token: doc.Token, PageURL: doc.PageURL}, nil
-}
-
-// RevokeToken revokes the token id. A token that is no longer ACTIVE (409 not-active: redeemed,
-// expired or revoked) or gone (404) is as good as revoked, and answers nil.
-func (o *OnboardingClient) RevokeToken(ctx context.Context, id string) error {
-	if o == nil || o.baseURL == "" {
-		return fmt.Errorf("no address is configured for qits-onboarding")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, o.apiBase()+"/tokens/"+url.PathEscape(id), nil)
-	if err != nil {
-		return err
-	}
-	if err := o.attachAuth(ctx, req); err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/json")
-	resp, err := o.httpClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	switch resp.StatusCode {
-	case http.StatusOK, http.StatusConflict, http.StatusNotFound:
-		return nil
-	}
-	return fmt.Errorf("qits-onboarding answered %d to DELETE /tokens/%s: %s", resp.StatusCode, id, strings.TrimSpace(string(body)))
 }
 
 // --- Artifacts Client (qits-artifacts-goservice, qits-4786) ---

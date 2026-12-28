@@ -137,7 +137,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	defer termSessions.CloseAll()
 	termSocket := terminal.NewSocketHandler(termSessions, cfg.TerminalOriginDomain, 5*time.Second, log)
 
-	// --- Peer Clients (IdP, Projects, Egress, Onboarding, Artifacts) ---
+	// --- Peer Clients (IdP, Projects, Egress, Artifacts) ---
 	var bearerSource peers.BearerSource
 	if tokens != nil {
 		bearerSource = func(c context.Context) (string, error) {
@@ -151,7 +151,6 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	commissioner := peers.NewCommissioner(cfg.IdpURL, cfg.IdpClientID, cfg.IdpClientSecret, nil, log)
 	projectsClient := peers.NewProjectsClient(cfg.Targets.ProjectsURL, bearerSource, nil, log)
 	egressClient := peers.NewEgressClient(cfg.Targets.EgressURL, bearerSource, nil, log)
-	onboardingClient := peers.NewOnboardingClient(cfg.Targets.OnboardingURL, bearerSource, nil, log)
 	artifactsClient := peers.NewArtifactsClient(cfg.Targets.ArtifactsURL, bearerSource, nil, log)
 
 	// --- Targets & Runner Control Plane ---
@@ -182,7 +181,6 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 		addresses, pins, installScript, commissioner, projectsClient, eventsPub, loginIssues, log,
 	)
 	defer targetSvc.Close()
-	targetSvc.SetOnboarding(onboardingClient)
 	targetSvc.SetImageTags(artifactsClient)
 
 	if esdb != nil && cfg.EventstreamEnabled {

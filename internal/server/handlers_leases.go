@@ -80,7 +80,7 @@ func (s *Server) StreamLive(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 	case errors.As(err, &refused):
-		syserr.WriteJSON(w, refused.Status, syserr.ErrorBody{Code: refused.Code, Error: refused.Tag, Message: refused.Message})
+		syserr.WriteJSON(w, refused.Status, syserr.ErrorBody{Code: refused.Code, Message: refused.Message})
 	case errors.Is(err, live.ErrTooMany), errors.Is(err, live.ErrClosed):
 		syserr.WriteJSON(w, http.StatusServiceUnavailable, syserr.ErrorBody{Message: err.Error()})
 	case httpx.CallerGone(r, err):
