@@ -26,3 +26,9 @@ memory: 256m
 binds: /var/run/docker.sock:/var/run/docker.sock, /sys/fs/cgroup:/qits/host-cgroup:ro
 
 resources: postgresql:db:qits_system, postgresql:eventstream:qits_system_eventstream, idp:client
+
+# Supersedes 2026.1226.141702 (qits-5391) and 2026.1227.23927 (qits-5448). Note qits-5049
+# (2026.1228.85638): no way back to the archived Java node mirror; roll back the Go mirror via
+# "qits targets mirror-image set".
+rollback_floor: 2026.1227.201123
+rollback_floor_reason: V0022 (qits-5338) dropped table lease_exec; older versions still read and write it
