@@ -42,6 +42,8 @@ the one line it answers on the machine, as a user who may use `sudo`:
   it has. The join restarts the tunnel, so the script waits up to 60 seconds until this service answers.
   A machine that cannot join gets its runner all the same, with a warning.
 - **Rotate for a fresh line** (`POST /system/api/targets/{id}/registration-token`). The previous token ends.
+  An unused one ends after 24 hours: the line then gets a 401, and a runner that was started with it but
+  never registered is refused. A runner that registered has a client of its own and needs the token no more.
   To install a machine again, rotate; deleting its target revokes its peer in the old VPN, and with it
   perhaps its only way to this service.
 - `target.onboarding_token_id` is of the time when the line went through qits-onboarding (qits-4232).

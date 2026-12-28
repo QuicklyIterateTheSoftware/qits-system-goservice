@@ -1819,14 +1819,14 @@ type TargetRegistered struct {
 // TargetRegistration is the document's schema.
 type TargetRegistration struct {
 	Target Target `json:"target"`
-	// The runner's one-use registration token. Returned once
+	// The runner's one-use registration token, good for 24 hours. Returned once
 	RegistrationToken string `json:"registrationToken"`
 	// The one line that installs the target's runner (qits-5481): curl loads
 	// /system/api/targets/install.sh of this service with the registration token and pipes it
 	// into sudo env with the runner's URL, ID, REGISTRATION_TOKEN and SLOTS ... sh. This service
 	// is private, so the machine has to reach the private network first; one outside joins as a
 	// node and has its use of the shared network on. The script then joins it to the old VPN.
-	// Returned once
+	// Good for 24 hours; a registration token rotation answers a new one. Returned once
 	InstallLine string `json:"installLine"`
 }
 

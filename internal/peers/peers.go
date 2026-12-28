@@ -97,15 +97,22 @@ func (c *Commissioner) basicHeader() string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(c.clientID+":"+c.clientSecret))
 }
 
+// registrationTokenSeconds is how long a registration token waits for its runner: 24 hours, the most
+// qits-idp gives a token. The page and the CLI say so beside the install line.
+const registrationTokenSeconds = 86400
+
+// RegistrationToken commissions the token of an install line. It ends when the runner registers, or
+// after registrationTokenSeconds; a runner that registered has a client of its own (qits-5481).
 func (c *Commissioner) RegistrationToken(ctx context.Context, targetID string) (IssuedToken, error) {
 	if !c.Enabled() {
 		return IssuedToken{}, syserr.BadGateway(syserr.CommissionFailed, "Cannot commission a "+RegistrationKind+" credential for "+targetID+": no idp client secret configured")
 	}
 	var out IssuedToken
 	err := c.patiently(ctx, func() (bool, error) {
-		body, retryable, err := c.postJSON(ctx, c.idpURL+"/api/tokens", map[string]string{
+		body, retryable, err := c.postJSON(ctx, c.idpURL+"/api/tokens", map[string]any{
 			"contextKind": RegistrationKind,
 			"contextId":   targetID,
+			"expiresIn":   registrationTokenSeconds,
 		})
 		if err != nil {
 			return retryable, err

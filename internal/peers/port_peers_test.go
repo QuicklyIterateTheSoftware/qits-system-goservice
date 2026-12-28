@@ -111,7 +111,7 @@ func TestRegistrationToken(t *testing.T) {
 	}
 	r := p.requests()[0]
 	if r.Method != "POST" || r.Path != "/api/tokens" || !strings.HasPrefix(r.Auth, "Basic ") ||
-		r.Body["contextKind"] != RegistrationKind || r.Body["contextId"] != "target-1" {
+		r.Body["contextKind"] != RegistrationKind || r.Body["contextId"] != "target-1" || r.Body["expiresIn"] != 86400.0 {
 		t.Fatalf("%+v", r)
 	}
 
