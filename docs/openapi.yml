@@ -6805,6 +6805,26 @@ paths:
       description: "The lowest free bytes in every five minutes, oldest first. Five minutes in which the\
         \ target sent nothing are missing. GET /system/api/targets/usage has the disk as it is now"
       operationId: getTargetDiskHistory
+      x-qits-action:
+        version: 1
+        command: targets disk-history
+        summary: "The free disk of a target over the last hours, oldest first: one row for every
+          five minutes, with the fewest bytes free in them on the disk docker keeps its data on,
+          and its size."
+        notes:
+        - "`at` is when the five minutes start. Five minutes in which the target sent nothing
+          have no row."
+        - The newest row may still say up to 1 GiB too much.
+        - "qits-system keeps 10 days. `qits targets usage` has the disk as it is now."
+        examples:
+        - qits targets disk-history --target localhost
+        - qits targets disk-history --target localhost --hours 240 -o json
+        args:
+          id: { option: "--target", completes: targets list }
+          hours: {}
+        output:
+          rows: points
+          columns: [at, lowestFreeBytes, totalBytes]
       parameters:
       - name: id
         description: The target's name.

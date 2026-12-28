@@ -307,10 +307,7 @@ with nothing to warn beforehand and no history to read afterwards. Now:
   minutes, again when the free disk fell by 1 GiB more, and once more, exact, with the first report
   after them. While the database takes no writes, up to a day waits in memory. The rows older than 10
   days go with the hourly clean-up of the leases (`QITS_SYSTEM_LEASES_RETENTION_INTERVAL`).
-  The days before the release of this table are only in the events log, in `TargetUsageChanged`
-  (`diskUsedBytes`, `diskTotalBytes`). It is no longer sent, as measurements are no events, and
-  qits-events keeps each one for 10 days, so 10 days after that release the last is gone:
-  `qits events query --filter=TargetUsageChanged --since 1d --limit 1000`.
+  On the command line: `qits targets disk-history --target ws-proof --hours 24`.
 
 ## A runner image per target (qits-4294)
 
