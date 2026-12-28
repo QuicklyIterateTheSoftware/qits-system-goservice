@@ -56,11 +56,11 @@ func TestLeaseCreateTargetDeclaresItQuarantinedWithAnInstallLine(t *testing.T) {
 		*reg.Target.QuarantineReason != targets.AwaitingFirstHealthCheck || reg.Target.Registered {
 		t.Fatalf("declared target = %+v", reg.Target)
 	}
-	if reg.RegistrationToken == "" || !strings.Contains(reg.InstallLine, "~suite-") {
+	if reg.RegistrationToken == "" || !strings.Contains(reg.InstallLine, "REGISTRATION_TOKEN='"+reg.RegistrationToken+"'") {
 		t.Fatalf("registration = %q, line %q", reg.RegistrationToken, reg.InstallLine)
 	}
 	row := r.targetRow(reg.Target.ID)
-	if row.OnboardingTokenID == nil || row.RegistrationTokenSubject == nil || row.ReservedWorkspace != 2 || row.ReservedDesk != 1 ||
+	if row.RegistrationTokenSubject == nil || row.ReservedWorkspace != 2 || row.ReservedDesk != 1 ||
 		row.SlotsSetting == nil || *row.SlotsSetting != 6 {
 		t.Fatalf("stored target = %+v", row)
 	}
@@ -82,29 +82,6 @@ func TestLeaseCreateTargetDeclaresItQuarantinedWithAnInstallLine(t *testing.T) {
 	leaseWant(t, err, 404, "")
 	_, err = r.svc.GetTargetView(r.ctx, "00000000-0000-4000-8000-000000000999")
 	leaseWant(t, err, 404, "")
-}
-
-func TestLeaseCreateTargetWithoutOnboardingKeepsTheTargetAndAnswers503(t *testing.T) {
-	r := leaseNewRig(t, nil, nil)
-	r.onb.SetDown(true)
-	_, err := r.svc.CreateTarget(r.ctx, targets.CreateTargetInput{Name: "lab"})
-	leaseWant(t, err, 503, syserr.OnboardingUnavailable)
-	list, _ := r.svc.ListTargets(r.ctx)
-	if len(list) != 1 {
-		t.Fatalf("targets after a failed mint = %d, want the declared one", len(list))
-	}
-
-	// Rotation gives a line once qits-onboarding is back.
-	r.onb.SetDown(false)
-	rot, err := r.svc.RotateRegistrationToken(r.ctx, list[0].ID, nil)
-	if err != nil || rot.InstallLine == "" {
-		t.Fatalf("rotate = %+v, %v", rot, err)
-	}
-
-	// Without qits-onboarding configured at all, it is 503 too.
-	r.svc.SetOnboarding(nil)
-	_, err = r.svc.CreateTarget(r.ctx, targets.CreateTargetInput{Name: "lab-2"})
-	leaseWant(t, err, 503, syserr.OnboardingUnavailable)
 }
 
 func TestLeaseRotateRegisterAndCheckARegistrationToken(t *testing.T) {
@@ -129,13 +106,9 @@ func TestLeaseRotateRegisterAndCheckARegistrationToken(t *testing.T) {
 		t.Fatalf("rotated = %+v", rot)
 	}
 	second := r.targetRow(id)
-	if *second.RegistrationTokenSubject == *first.RegistrationTokenSubject || *second.OnboardingTokenID == *first.OnboardingTokenID {
-		t.Fatal("rotation kept the previous tokens")
+	if *second.RegistrationTokenSubject == *first.RegistrationTokenSubject {
+		t.Fatal("rotation kept the previous token")
 	}
-	if !slices.Contains(r.onb.Revoked(), *first.OnboardingTokenID) {
-		t.Fatalf("the previous line's onboarding token was not revoked: %v", r.onb.Revoked())
-	}
-
 	// The check answers only the target's current token.
 	if _, err := r.svc.CheckRegistrationToken(r.ctx, id, *first.RegistrationTokenSubject); err == nil {
 		t.Fatal("the spent subject still checks")
@@ -184,22 +157,6 @@ func TestLeaseRotateRegisterAndCheckARegistrationToken(t *testing.T) {
 		t.Fatalf("the replaced client was not decommissioned: %v", r.idp.Requests)
 	}
 	_ = rot2
-}
-
-func TestLeaseRotationWithOnboardingDownKeepsTheTarget(t *testing.T) {
-	r := leaseNewRig(t, nil, nil)
-	reg, err := r.svc.CreateTarget(r.ctx, targets.CreateTargetInput{Name: "lab"})
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	before := r.targetRow(reg.Target.ID)
-	r.onb.SetDown(true)
-	_, err = r.svc.RotateRegistrationToken(r.ctx, reg.Target.ID, nil)
-	leaseWant(t, err, 503, syserr.OnboardingUnavailable)
-	after := r.targetRow(reg.Target.ID)
-	if *after.RegistrationTokenSubject != *before.RegistrationTokenSubject {
-		t.Fatal("a failed rotation moved the registration token")
-	}
 }
 
 // aTargetOfferingReleaseMemoryKeepsItsGitAndArtifactsMirrors (ReleaseLeasesTest).
@@ -599,9 +556,6 @@ func TestLeaseDeleteTargetRefusesWhileItHoldsLeasesThenDecommissionsIt(t *testin
 		if !slices.Contains(r.idp.Requests, want) {
 			t.Fatalf("%s was not sent: %v", want, r.idp.Requests)
 		}
-	}
-	if !slices.Contains(r.onb.Revoked(), *row.OnboardingTokenID) {
-		t.Fatal("the install line's onboarding token was not revoked")
 	}
 	if evs := r.outbox.named("TargetDeleted"); len(evs) != 1 || evs[0].payload["targetId"] != id {
 		t.Fatalf("TargetDeleted events = %+v", evs)

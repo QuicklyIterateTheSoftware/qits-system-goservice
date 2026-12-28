@@ -63,7 +63,6 @@ const (
 	TerminalUnavailable         = "TERMINAL_UNAVAILABLE"
 	CommissionFailed            = "COMMISSION_FAILED"
 	PreparerNotOwned            = "PREPARER_NOT_OWNED"
-	OnboardingUnavailable       = "ONBOARDING_UNAVAILABLE"
 	ImagesInUseUnreadable       = "IMAGES_IN_USE_UNREADABLE"
 )
 
@@ -79,9 +78,6 @@ type Error struct {
 	Status  int
 	Code    string
 	Message string
-	// Tag, when set, is written as the body's "error" (a peer's lower-case refusal name, such as
-	// onboarding-unavailable) beside the code.
-	Tag string
 }
 
 func (e *Error) Error() string {
@@ -148,12 +144,6 @@ func ServiceUnavailable(code, message string) *Error {
 	return &Error{Status: http.StatusServiceUnavailable, Code: code, Message: message}
 }
 
-// OnboardingUnavailableError is the 503 a declare or rotation answers when qits-onboarding could not
-// mint the line's TARGET token (qits-4232): {"code":"ONBOARDING_UNAVAILABLE","error":"onboarding-unavailable"}.
-func OnboardingUnavailableError(message string) *Error {
-	return &Error{Status: http.StatusServiceUnavailable, Code: OnboardingUnavailable, Message: message, Tag: "onboarding-unavailable"}
-}
-
 func GatewayTimeout(code, message string) *Error {
 	return &Error{Status: http.StatusGatewayTimeout, Code: code, Message: message}
 }
@@ -167,7 +157,6 @@ func WriteError(w http.ResponseWriter, err error) {
 	if errors.As(err, &se) {
 		WriteJSON(w, se.Status, ErrorBody{
 			Code:    se.Code,
-			Error:   se.Tag,
 			Message: se.Message,
 		})
 		return

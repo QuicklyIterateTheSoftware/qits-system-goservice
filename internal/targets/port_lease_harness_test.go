@@ -23,7 +23,7 @@ import (
 )
 
 // The lease rig is the in-process counterpart of the retired Java FakeTargetRunner + TargetRows:
-// a migrated database, a fake qits-idp (commissioning) and qits-onboarding, the runner managers,
+// a migrated database, a fake qits-idp (commissioning), the runner managers,
 // and runners that are in-process senders recording every frame and answering image builds as told.
 
 const (
@@ -175,7 +175,6 @@ type leaseRig struct {
 	svc     *targets.Service
 	outbox  *leaseOutbox
 	idp     *testkit.Idp
-	onb     *testkit.Onboarding
 	arts    *testkit.Artifacts
 	senders map[string]*leaseSender // target id -> its latest connection
 }
@@ -187,7 +186,6 @@ func leaseNewRig(t *testing.T, mod func(*config.Config), loginIssues func(*store
 	ctx := context.Background()
 	pool := testkit.OpenDB(t)
 	idp := testkit.NewIdp(t)
-	onb := testkit.NewOnboarding(t)
 	log := slog.Default()
 
 	cfg := config.FromEnv()
@@ -207,8 +205,6 @@ func leaseNewRig(t *testing.T, mod func(*config.Config), loginIssues func(*store
 	cfg.Targets.ImageBuildTimeout = 500 * time.Millisecond
 	cfg.Targets.NodeMemoryReserve = "2g"
 	cfg.Targets.ReleaseImageBuildMemory = 4000
-	cfg.Targets.OnboardingURL = onb.URL + "/onboarding"
-	cfg.Targets.OnboardingPublicBase = "https://public.qits.wohlben.eu/onboarding"
 	cfg.Targets.ProjectsURL = "" // asked for nothing, unless mod names one
 	if mod != nil {
 		mod(&cfg)
@@ -234,15 +230,12 @@ func leaseNewRig(t *testing.T, mod func(*config.Config), loginIssues func(*store
 		addresses, pins, runner.NewInstallScript(addresses, pins),
 		comm, nil, targets.NewEvents(outbox, peers.NewProjectsClient(cfg.Targets.ProjectsURL, nil, nil, log), log), li, log,
 	)
-	svc.SetOnboarding(peers.NewOnboardingClient(cfg.Targets.OnboardingURL,
-		func(context.Context) (string, error) { return "Bearer suite-system-client", nil },
-		&http.Client{Timeout: 5 * time.Second}, log))
 	arts := testkit.NewArtifacts()
 	svc.SetImageTags(arts)
 	t.Cleanup(svc.Close)
 	return &leaseRig{
 		t: t, ctx: ctx, pool: pool, q: q, cfg: cfg, reg: reg, builds: builds, svc: svc,
-		outbox: outbox, idp: idp, onb: onb, arts: arts, senders: map[string]*leaseSender{},
+		outbox: outbox, idp: idp, arts: arts, senders: map[string]*leaseSender{},
 	}
 }
 

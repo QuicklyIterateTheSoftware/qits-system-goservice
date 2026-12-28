@@ -1580,22 +1580,6 @@ func (q *Queries) UpdateTargetNodeMirrorImage(ctx context.Context, arg UpdateTar
 	return i, err
 }
 
-const updateTargetOnboardingToken = `-- name: UpdateTargetOnboardingToken :exec
-update target set
-    onboarding_token_id = $2
-where id = $1
-`
-
-type UpdateTargetOnboardingTokenParams struct {
-	ID                string
-	OnboardingTokenID *string
-}
-
-func (q *Queries) UpdateTargetOnboardingToken(ctx context.Context, arg UpdateTargetOnboardingTokenParams) error {
-	_, err := q.db.Exec(ctx, updateTargetOnboardingToken, arg.ID, arg.OnboardingTokenID)
-	return err
-}
-
 const updateTargetQuarantine = `-- name: UpdateTargetQuarantine :one
 update target set
     quarantined_at = $2,

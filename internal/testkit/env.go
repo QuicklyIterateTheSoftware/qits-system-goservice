@@ -389,7 +389,6 @@ type Env struct {
 	Q          *store.Queries
 	Cfg        config.Config
 	Idp        *Idp
-	Onboarding *Onboarding
 	Projects   *Projects
 	Artifacts  *Artifacts
 	FakeDocker *FakeDocker
@@ -411,7 +410,6 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	t.Helper()
 	pool := OpenDB(t)
 	idp := NewIdp(t)
-	onb := NewOnboarding(t)
 	projects := NewProjects(t)
 	fd := NewFakeDocker(t)
 	log := slog.Default()
@@ -447,8 +445,6 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	cfg.Targets.HealthTimeout = 5 * time.Second
 	cfg.Targets.LoginIssuesEnabled = false
 	cfg.Targets.NodeMemoryReserve = "2g"
-	cfg.Targets.OnboardingURL = onb.URL + "/onboarding"
-	cfg.Targets.OnboardingPublicBase = "https://public.qits.wohlben.eu/onboarding"
 	for _, mod := range mods {
 		mod(&cfg)
 	}
@@ -486,9 +482,6 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 		pool.Pool, cfg, reg, healthMgr, dockerMgr, imageBuildMgr, signInMgr,
 		addresses, pins, installScript, comm, projectsClient, eventsPub, loginIssues, log,
 	)
-	targetSvc.SetOnboarding(peers.NewOnboardingClient(cfg.Targets.OnboardingURL,
-		func(context.Context) (string, error) { return "Bearer suite-system-client", nil },
-		&http.Client{Timeout: 5 * time.Second}, log))
 	arts := NewArtifacts()
 	targetSvc.SetImageTags(arts)
 	targetSvc.StartLive(t.Context())
@@ -528,7 +521,6 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 		Q:          q,
 		Cfg:        cfg,
 		Idp:        idp,
-		Onboarding: onb,
 		Projects:   projects,
 		Artifacts:  arts,
 		FakeDocker: fd,
@@ -550,7 +542,6 @@ func (e *Env) Reset(t testing.TB) {
 	t.Helper()
 	e.FakeDocker.ResetMarkers()
 	e.Idp.Reset()
-	e.Onboarding.Reset()
 	e.Artifacts.Reset()
 	e.Terminals.CloseAll()
 	e.Targets.ResetInMemory()

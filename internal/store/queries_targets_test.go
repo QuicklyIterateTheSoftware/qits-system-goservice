@@ -208,13 +208,6 @@ func TestQueriesTargetsUpdates(t *testing.T) {
 		isNil(t, "by memory", u.SlotsByMemory)
 	})
 
-	t.Run("onboarding token", func(t *testing.T) {
-		onb := newID()
-		must(t, q.UpdateTargetOnboardingToken(ctx, store.UpdateTargetOnboardingTokenParams{ID: id, OnboardingTokenID: ptr(onb)}))
-		got, err := q.GetTarget(ctx, id)
-		must(t, err)
-		ptrEq(t, "onboarding", got.OnboardingTokenID, onb)
-	})
 }
 
 func TestQueriesTargetRegistration(t *testing.T) {

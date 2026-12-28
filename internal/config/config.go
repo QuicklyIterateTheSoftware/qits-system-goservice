@@ -209,12 +209,6 @@ type TargetsConfig struct {
 	// External peers for targets
 	ProjectsURL string
 	EgressURL   string
-	// OnboardingURL is qits-onboarding's private base (QITS_ONBOARDING_URL, default
-	// https://onboarding.qits.<domain>/onboarding): every install line mints a TARGET token there
-	// (qits-4232). OnboardingPublicBase is QITS_ONBOARDING_PUBLIC_BASE, the public one-line script
-	// the line pipes, and empty when unset: runner.Addresses then takes the minted token's.
-	OnboardingURL        string
-	OnboardingPublicBase string
 	// ArtifactsURL is qits-artifacts' private base (QITS_ARTIFACTS_URL, default
 	// https://registry.qits.<domain>/artifacts): a target's runner image is pinned only to a tag
 	// it holds (qits-4786).
@@ -262,15 +256,10 @@ func FromEnv() Config {
 	if egressURL == "" && domain != "" {
 		egressURL = fmt.Sprintf("https://egress.qits.%s/egress", domain)
 	}
-	onboardingURL := strings.TrimSpace(os.Getenv("QITS_ONBOARDING_URL"))
-	if onboardingURL == "" && domain != "" {
-		onboardingURL = fmt.Sprintf("https://onboarding.qits.%s/onboarding", domain)
-	}
 	artifactsURL := strings.TrimSpace(os.Getenv("QITS_ARTIFACTS_URL"))
 	if artifactsURL == "" && domain != "" {
 		artifactsURL = fmt.Sprintf("https://registry.qits.%s/artifacts", domain)
 	}
-	onboardingPublicBase := strings.TrimRight(strings.TrimSpace(os.Getenv("QITS_ONBOARDING_PUBLIC_BASE")), "/")
 
 	telemetryURL := strings.TrimSpace(os.Getenv("QITS_TELEMETRY_ENDPOINT"))
 	if telemetryURL == "" && domain != "" {
@@ -407,8 +396,6 @@ func FromEnv() Config {
 			ProbeImageFallback:       probeFallback,
 			ProjectsURL:              projectsURL,
 			EgressURL:                egressURL,
-			OnboardingURL:            onboardingURL,
-			OnboardingPublicBase:     onboardingPublicBase,
 			ArtifactsURL:             artifactsURL,
 			LoginIssuesEnabled:       envBool("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_ENABLED", true),
 			LoginIssuesConfirm:       envDuration("QITS_SYSTEM_TARGETS_LOGIN_ISSUES_CONFIRM", 5*time.Minute),

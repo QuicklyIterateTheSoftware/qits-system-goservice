@@ -223,7 +223,7 @@ func TestPortTargetCommissioningDoors(t *testing.T) {
 	status, created, _ := s.call(s.alice, "POST", "/system/api/targets", `{"name":"edge"}`)
 	s.expect(status, 201, created)
 	edge := pstr(created, "target.id")
-	system := "Bearer " + s.env.Idp.MintSub(t, "dev-qits-onboarding", "qits:system")
+	system := "Bearer " + s.env.Idp.MintSub(t, "dev-qits-network-access", "qits:system")
 
 	t.Run("a rotation with no body answers a new line; slots are carried", func(t *testing.T) {
 		status, obj, _ := s.call(s.alice, "POST", "/system/api/targets/"+edge+"/registration-token", "")

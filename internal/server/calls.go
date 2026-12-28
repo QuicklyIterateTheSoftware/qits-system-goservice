@@ -25,7 +25,7 @@ type refusals[A any] map[int]func(apigen.ErrorBody) A
 func (rs refusals[A]) of(answer A, err error) (A, error) {
 	var se *syserr.Error
 	if errors.As(err, &se) && rs[se.Status] != nil {
-		return rs[se.Status](apigen.ErrorBody{Code: se.Code, Error: se.Tag, Message: se.Message}), nil
+		return rs[se.Status](apigen.ErrorBody{Code: se.Code, Message: se.Message}), nil
 	}
 	return answer, err
 }

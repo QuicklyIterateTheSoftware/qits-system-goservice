@@ -19,39 +19,28 @@ the project, and reconciling the wrapper is what puts a stray one back.
   ordinary commit.
 - `.gitignore` — build output and local state, per language. Add yours as the component grows.
 
-## Installing a target (qits-4232)
+## Installing a target (qits-5481)
 
 Declare a target (`POST /system/api/targets`, `qits targets create`, or System → Targets) and paste
-the one line it answers, as root, on the node:
+the one line it answers on the machine, as a user who may use `sudo`:
 
-    curl -fsSL -H 'Qits-Key: qk1.…' https://<public host>/onboarding | sudo env QITS_ONBOARDING_TOKEN='qits_onb_t_qk1.…~…' \
+    curl -fsSL --connect-timeout 15 -H 'Authorization: Bearer <registration token>' https://system.qits.<domain>/system/api/targets/install.sh | sudo env \
       QITS_SYSTEM_RUNNER_URL='…' QITS_SYSTEM_RUNNER_ID='…' QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='…' QITS_SYSTEM_RUNNER_SLOTS='…' sh
 
-- **The key.** Every request to the public host needs a download key (qits-5197). The onboarding token
-  carries it, `qits_onb_t_<key>~<secret>`, and the line sends it in the `Qits-Key` header of the curl; a
-  token of the old shape, `qits_onb_t_<secret>`, has none and the line has no header.
-- **The base** is the one qits-onboarding names in the `pageUrl` of the token it mints, without
-  query and fragment: it knows where its public entry is, so a move needs no change here. It is taken
-  only over https on `public.qits.<domain>` or `qits.public.<domain>`, because the line runs as root;
-  otherwise the line pipes `https://public.qits.<domain>/onboarding` and a warning is logged.
-- **It needs no tunnel.** Every platform host is private except the public one, so the line
-  pipes qits-onboarding's public one-line script. That script downloads `qits-node-tunnel`, redeems
-  the onboarding token for the node's WireGuard tunnel, waits for qits-system over it, then fetches
-  this service's `install.sh` with the registration token and runs it with the runner's four values.
-  `install.sh` skips its own network join when `qits-node-tunnel` is already active.
-- **The onboarding token is single-use and lasts 7 days.** qits-system mints it at qits-onboarding
-  (`POST /onboarding/api/tokens`, kind `TARGET`, label the target's name, ttl `168h`) with its own
-  client token, after the target is stored, because qits-onboarding asks qits-system whether the
-  target exists. Only the token's id is kept (`target.onboarding_token_id`).
-- **Rotate for a fresh line** (`POST /system/api/targets/{id}/registration-token`). A rotation
-  revokes the previous onboarding token first (one already redeemed or expired is fine), then mints
-  a new one. Decommissioning a target revokes it too.
-- **qits-onboarding unreachable**: a declare or rotation answers 503
-  `{"code":"ONBOARDING_UNAVAILABLE","error":"onboarding-unavailable"}`. The target stays declared,
-  and rotating it later gives a line.
-- **Configuration**: `QITS_ONBOARDING_URL` (private API, default
-  `https://onboarding.qits.<QITS_DOMAIN>/onboarding`) and `QITS_ONBOARDING_PUBLIC_BASE` (unset by
-  default; set, it is the base every line pipes, whatever the token says).
+- **The machine has to reach the private network first**, as this service is private. One that has no way
+  joins as a node before (`qits nodes invite --outside`) and uses the shared network of the services
+  (nodes-15). Without a way the curl ends after 15 seconds with `Failed to connect` or a timeout, and
+  nothing is installed.
+- **`install.sh` joins the old VPN** (`qits-node-tunnel join` at qits-network-access) with the registration
+  token, as the runner and its leases use that VPN's DNS still. It does so on every run: a tunnel that is
+  up may belong to a deleted target, whose peer is gone. For the same target and key the answer is the peer
+  it has. The join restarts the tunnel, so the script waits up to 60 seconds until this service answers.
+  A machine that cannot join gets its runner all the same, with a warning.
+- **Rotate for a fresh line** (`POST /system/api/targets/{id}/registration-token`). The previous token ends.
+  To install a machine again, rotate; deleting its target revokes its peer in the old VPN, and with it
+  perhaps its only way to this service.
+- `target.onboarding_token_id` is of the time when the line went through qits-onboarding (qits-4232).
+  Nothing reads or writes it; it stays so that the version before can still start.
 
 ## How long the events are kept (qits-5391)
 

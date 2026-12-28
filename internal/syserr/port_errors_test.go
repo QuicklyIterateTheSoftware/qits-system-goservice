@@ -26,7 +26,6 @@ func TestConstructorsCarryStatusAndCode(t *testing.T) {
 		{"BadGateway", BadGateway(CommissionFailed, "m"), http.StatusBadGateway, CommissionFailed},
 		{"ServiceUnavailable", ServiceUnavailable(DockerUnavailable, "m"), http.StatusServiceUnavailable, DockerUnavailable},
 		{"GatewayTimeout", GatewayTimeout(RunnerTimeout, "m"), http.StatusGatewayTimeout, RunnerTimeout},
-		{"Onboarding", OnboardingUnavailableError("m"), http.StatusServiceUnavailable, OnboardingUnavailable},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -71,14 +70,6 @@ func TestWriteErrorWireShapes(t *testing.T) {
 		}
 		if _, ok := m["error"]; ok {
 			t.Fatalf("an untagged refusal must omit error: %v", m)
-		}
-	})
-	t.Run("tagged onboarding refusal", func(t *testing.T) {
-		rec := httptest.NewRecorder()
-		WriteError(rec, OnboardingUnavailableError("down"))
-		m := decode(t, rec)
-		if rec.Code != 503 || m["code"] != OnboardingUnavailable || m["error"] != "onboarding-unavailable" {
-			t.Fatalf("got %d %v", rec.Code, m)
 		}
 	})
 	t.Run("wrapped refusal is unwrapped", func(t *testing.T) {

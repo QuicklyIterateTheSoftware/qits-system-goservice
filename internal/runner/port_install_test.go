@@ -11,8 +11,6 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
-const portOnboardingToken = "qits_onb_t_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
-
 func portStatus(t *testing.T, err error) int {
 	t.Helper()
 	var se *syserr.Error
@@ -37,7 +35,6 @@ func TestAddressesFromTheDomain(t *testing.T) {
 		"network-access": {a.NetworkAccessURL(), "https://network-access.qits.example.org/network-access"},
 		"token":          {a.TokenURL(), "https://idp.qits.example.org/idp/token"},
 		"artifacts":      {a.ArtifactsURL(), "https://artifacts.qits.example.org"},
-		"onboarding":     {a.OnboardingPublicBase(), "https://public.qits.example.org/onboarding"},
 		"domain":         {a.Domain(), "example.org"},
 		"mirror":         {a.MirrorURL(), "https://registry.qits.example.org"},
 		"go prefix":      {a.GoModulePrefix(), "qits.example.org"},
@@ -159,11 +156,6 @@ func TestRequireRenderable(t *testing.T) {
 	if err := NewInstallScript(NewAddresses(config.Config{}), NewPins(config.Config{})).RequireRenderable(); err == nil {
 		t.Fatal("a domainless script is renderable")
 	}
-	cfg := portConfig("example.org", "1.2.3")
-	cfg.Targets.OnboardingPublicBase = "ftp://public.example.org"
-	if err := NewInstallScript(NewAddresses(cfg), NewPins(cfg)).RequireRenderable(); err == nil || !strings.Contains(err.Error(), "onboarding base") {
-		t.Fatalf("bad onboarding base err = %v", err)
-	}
 	unpinned := portConfig("example.org", "")
 	if err := NewInstallScript(NewAddresses(unpinned), NewPins(unpinned)).RequireRenderable(); err == nil {
 		t.Fatal("an unpinned script is renderable")
@@ -176,26 +168,22 @@ func TestRequireRenderable(t *testing.T) {
 
 func TestLineRefusals(t *testing.T) {
 	good := portConfig("example.org", "1.2.3")
-	badPublic := portConfig("example.org", "1.2.3")
-	badPublic.Targets.OnboardingPublicBase = "https://public.example.org/on boarding"
 	for _, c := range []struct {
 		name               string
 		cfg                config.Config
-		target, reg, onb   string
+		target, reg        string
 		wantStatus         int
 		wantMessageContain string
 	}{
-		{"no service base", config.Config{}, "t1", "tok", portOnboardingToken, http.StatusServiceUnavailable, "service base"},
-		{"bad onboarding base", badPublic, "t1", "tok", portOnboardingToken, http.StatusServiceUnavailable, "onboarding base"},
-		{"empty registration token", good, "t1", "", portOnboardingToken, http.StatusBadGateway, "registration token"},
-		{"quoting registration token", good, "t1", "tok'; rm -rf /", portOnboardingToken, http.StatusBadGateway, "registration token"},
-		{"long registration token", good, "t1", strings.Repeat("a", 1025), portOnboardingToken, http.StatusBadGateway, "registration token"},
-		{"bad onboarding token", good, "t1", "tok", "qits_onb_t_short", http.StatusServiceUnavailable, "onboarding"},
-		{"bad target id", good, "-t1", "tok", portOnboardingToken, http.StatusBadRequest, "runner's id"},
-		{"quoting target id", good, "t1'", "tok", portOnboardingToken, http.StatusBadRequest, "runner's id"},
+		{"no service base", config.Config{}, "t1", "tok", http.StatusServiceUnavailable, "service base"},
+		{"empty registration token", good, "t1", "", http.StatusBadGateway, "registration token"},
+		{"quoting registration token", good, "t1", "tok'; rm -rf /", http.StatusBadGateway, "registration token"},
+		{"long registration token", good, "t1", strings.Repeat("a", 1025), http.StatusBadGateway, "registration token"},
+		{"bad target id", good, "-t1", "tok", http.StatusBadRequest, "runner's id"},
+		{"quoting target id", good, "t1'", "tok", http.StatusBadRequest, "runner's id"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := NewInstallScript(NewAddresses(c.cfg), NewPins(c.cfg)).Line(c.target, c.reg, c.onb, "", 1)
+			_, err := NewInstallScript(NewAddresses(c.cfg), NewPins(c.cfg)).Line(c.target, c.reg, 1)
 			if err == nil || portStatus(t, err) != c.wantStatus || !strings.Contains(err.Error(), c.wantMessageContain) {
 				t.Fatalf("err = %v, want %d %q", err, c.wantStatus, c.wantMessageContain)
 			}
@@ -205,7 +193,7 @@ func TestLineRefusals(t *testing.T) {
 
 func TestLineRaisesSlotsToOne(t *testing.T) {
 	cfg := portConfig("example.org", "1.2.3")
-	got, err := NewInstallScript(NewAddresses(cfg), NewPins(cfg)).Line("t1", "tok", portOnboardingToken, "", 0)
+	got, err := NewInstallScript(NewAddresses(cfg), NewPins(cfg)).Line("t1", "tok", 0)
 	if err != nil {
 		t.Fatalf("Line: %v", err)
 	}
