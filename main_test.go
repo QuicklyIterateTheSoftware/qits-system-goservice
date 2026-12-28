@@ -29,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"qits.wohlben.eu/qits-integrations-golib/pgtest"
+	"qits.wohlben.eu/qits-system-golib/leases"
 	"qits.wohlben.eu/qits-system-goservice/internal/testkit"
 )
 
@@ -511,6 +512,117 @@ func TestRunServesTLSWithTheDeployersCertificate(t *testing.T) {
 	if err := awaitReturn(t, done); err != nil {
 		t.Fatalf("run = %v", err)
 	}
+}
+
+// A deployment (qits-5566, `update_order: stop-first`): the stop waits for no open live stream, whose end
+// would otherwise take the whole linger, and the owner's client follows the next process by itself.
+func TestALiveStreamDelaysNoDeployment(t *testing.T) {
+	s := baseEnv(t)
+	certFile, keyFile := selfSigned(t)
+	t.Setenv("QITS_TLS_CERT_FILE", certFile)
+	t.Setenv("QITS_TLS_KEY_FILE", keyFile)
+	t.Setenv("QITS_HTTPS_PORT", "0")
+	t.Setenv("QITS_CERTIFICATES_CLIENT_URL", "https://127.0.0.1:1/certificates/api/public-certificate")
+	pool := x509.NewCertPool()
+	pemBytes, _ := os.ReadFile(certFile)
+	pool.AppendCertsFromPEM(pemBytes)
+
+	// One address for both processes, as the service's name is, and HTTP/2, as between services.
+	var process atomic.Pointer[string]
+	var protocol atomic.Int64
+	transport := &http.Transport{
+		ForceAttemptHTTP2: true,
+		TLSClientConfig:   &tls.Config{RootCAs: pool},
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, *process.Load())
+		},
+	}
+	defer transport.CloseIdleConnections()
+	bearer := s.idp.MintSub(t, "dev-qits-workspaces", "qits:system")
+	owner, err := leases.New(leases.Options{URL: "https://localhost", Client: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		r = r.Clone(r.Context())
+		r.Header.Set("Authorization", "Bearer "+bearer)
+		res, err := transport.RoundTrip(r)
+		if err == nil {
+			protocol.Store(int64(res.ProtoMajor))
+		}
+		return res, err
+	})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deploy := func() (stop func() time.Duration) {
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		done := launchRun(t, ctx, s)
+		address := strings.TrimPrefix(s.secure, "https://")
+		process.Store(&address)
+		return func() time.Duration {
+			began := time.Now()
+			cancel()
+			if err := awaitReturn(t, done); err != nil {
+				t.Fatalf("run = %v", err)
+			}
+			return time.Since(began)
+		}
+	}
+
+	stop := deploy()
+	ready, lost, told := make(chan struct{}, 100), make(chan struct{}, 100), make(chan string, 100)
+	following, leave := context.WithCancel(t.Context())
+	followed := make(chan error, 1)
+	go func() {
+		followed <- owner.FollowLeases(following, leases.FollowOptions{
+			Lease: func(l leases.Lease) { told <- l.OwnerRef },
+			Ready: func() { ready <- struct{}{} },
+			Lost:  func(error) { lost <- struct{}{} },
+		})
+	}()
+	ask := func(ref string) {
+		t.Helper()
+		if _, err := owner.CreateLease(t.Context(), leases.CreateLease{SlotType: leases.SlotWorkspace, OwnerRef: ref,
+			Spec: leases.LeaseSpec{Image: "registry.qits.example.invalid/qits/workspace:1", User: "1000", Project: "p-1"}}); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			if got := within(t, told, "the lease "+ref+" on the stream"); got == ref {
+				return
+			}
+		}
+	}
+	within(t, ready, "the stream of the first process")
+	if got := protocol.Load(); got != 2 {
+		t.Errorf("the stream runs over HTTP/%d, want 2", got)
+	}
+	ask("1")
+
+	if took := stop(); took > 5*time.Second {
+		t.Errorf("the open stream held the stop up for %s", took)
+	}
+	within(t, lost, "the end of the stream")
+	stop = deploy()
+	within(t, ready, "the stream of the next process")
+	ask("2")
+
+	leave()
+	if err := within(t, followed, "the client's return"); err != nil {
+		t.Error(err)
+	}
+	stop()
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func within[T any](t *testing.T, c <-chan T, what string) (got T) {
+	t.Helper()
+	select {
+	case got = <-c:
+	case <-time.After(20 * time.Second):
+		t.Fatalf("never: %s", what)
+	}
+	return got
 }
 
 // The configurations the service refuses to start with, each named in the error.
