@@ -131,8 +131,8 @@ qits.wohlben.eu/qits-certificates-golden-masters v0.20261225.61051 h1:lG8V3lSWyi
 qits.wohlben.eu/qits-certificates-golden-masters v0.20261225.61051/go.mod h1:V/Z7eXkfc4sVznSSRCocEla7gf+FGaWOh5FYpZ4brI8=
 qits.wohlben.eu/qits-egress-golden-masters v0.20261225.111327 h1:GvsXYkSP7TVW++M39ET7yJri+0SZ/zHTVLkdZCXAqZY=
 qits.wohlben.eu/qits-egress-golden-masters v0.20261225.111327/go.mod h1:FeGo8P5YZ8nmT0JgRmz8fExBX03AvCH1FvwyU2/6wKE=
-qits.wohlben.eu/qits-events-golden-masters v0.20261226.133632 h1:uwmpmFtiHcm3c4+0ab6lD20iXOpInz/pliu+ES6KTtU=
-qits.wohlben.eu/qits-events-golden-masters v0.20261226.133632/go.mod h1:63U4qV78NoZxodyN6ioFLoLXDfAo/CvxBmb8iYvWYT0=
+qits.wohlben.eu/qits-events-golden-masters v0.20261228.192007 h1:srAicRDAlIymGLlK/8sej6//iCJ72jCgPB4ZCUPbBX8=
+qits.wohlben.eu/qits-events-golden-masters v0.20261228.192007/go.mod h1:63U4qV78NoZxodyN6ioFLoLXDfAo/CvxBmb8iYvWYT0=
 qits.wohlben.eu/qits-eventstream-golib v0.20261228.191845 h1:XTnva2gwkoX2Tn2WNmKkZRNBQc2JzNFkb0KzJaAXrvg=
 qits.wohlben.eu/qits-eventstream-golib v0.20261228.191845/go.mod h1:DYBnTHrDXa2VN7tRlmqGYL+RU06dQHd6BKApxw5jdOo=
 qits.wohlben.eu/qits-idp-golden-masters v0.20261228.175516 h1:dYNmyJpEPIUcOKQ9xNFnkTRkj5LaOabCftYOntKVBwg=
@@ -143,5 +143,5 @@ qits.wohlben.eu/qits-projects-goservice-golden-masters v0.20261228.113244 h1:j4A
 qits.wohlben.eu/qits-projects-goservice-golden-masters v0.20261228.113244/go.mod h1:TK3Kb+0pNOmi3qmuuzIhzm0aQ5oRnPSs8rkA1qwRlMc=
 qits.wohlben.eu/qits-release-golden-masters v0.20261228.103207 h1:5j19FOq4ad1b6XsPg/7tlYie8/3PrBdBhgpIVqw8tQg=
 qits.wohlben.eu/qits-release-golden-masters v0.20261228.103207/go.mod h1:JMMGWRRDEzylo8OPoTt4WH3gcuG+eOiZZTXpGRVDBYw=
-qits.wohlben.eu/qits-system-golib v0.20261228.125927 h1:F8qoNBYKnGUPslW0cAC0Q5yyW/ncUAhd0SgdBJf6Fc0=
-qits.wohlben.eu/qits-system-golib v0.20261228.125927/go.mod h1:aJbaVG0NRdq7aqTXxkFb69LXGzY3HCK9J8KkRknjtoM=
+qits.wohlben.eu/qits-system-golib v0.20261228.193321 h1:MaRWKb3q2bsMwR2EN55WS0gGFbRcBuTZHRJ1trnM8nQ=
+qits.wohlben.eu/qits-system-golib v0.20261228.193321/go.mod h1:R8yZze4OnWisHZekMglGrquexvOfCXmaS5cBmNkFEDA=
