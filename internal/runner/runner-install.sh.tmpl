@@ -90,7 +90,7 @@ join_network() {
   until curl -fsS --connect-timeout 5 --max-time 10 -o /dev/null \
       "${{{ENV_PREFIX}}URL}/system/q/health/ready" 2>/dev/null; do
     [ "$(($(date +%s) - started))" -lt 60 ] \
-      || refuse "joined, but ${{{ENV_PREFIX}}URL} does not answer over the tunnel; see: systemctl status qits-node-tunnel"
+      || refuse "joined, but ${{{ENV_PREFIX}}URL} does not answer over the tunnel (a line with a smaller packet size / MTU than the interface reports can lose large packets); see: systemctl status qits-node-tunnel"
     sleep 2
   done
 }

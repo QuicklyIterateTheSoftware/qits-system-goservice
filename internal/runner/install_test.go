@@ -144,7 +144,9 @@ func TestTheScriptJoinsForItsTargetAndWaitsForThePlatform(t *testing.T) {
 
 func TestTheScriptStopsWhenThePlatformDoesNotAnswerAfterTheJoin(t *testing.T) {
 	_, output, err := joinRun{unanswered: 1000, clockStep: 20}.run(t)
-	if err == nil || strings.Contains(output, "installs the runner") || !strings.Contains(output, "does not answer over the tunnel") {
+	if err == nil || strings.Contains(output, "installs the runner") ||
+		!strings.Contains(output, "does not answer over the tunnel") ||
+		!strings.Contains(output, "packet size / MTU") {
 		t.Fatalf("err = %v: %s", err, output)
 	}
 }
