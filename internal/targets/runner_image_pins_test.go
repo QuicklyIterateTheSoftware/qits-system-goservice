@@ -125,18 +125,17 @@ func TestRunnerImagePinsListTheNodeMirrorsImages(t *testing.T) {
 		{Name: "qits-laptop", NodeMirrorImage: sp("registry.qits.wohlben.eu/qits/qits-mirror-node-go:2026.1224.7")},
 		{Name: "ws-proof", NodeMirrorImage: sp("registry.qits.wohlben.eu/qits/qits-mirror-node:2026.1223.1")},
 		{Name: "workstation"},
-		// One that no longer parses falls back to the service pin, as the Ack does.
+		// Those no longer accepted, the Java mirror's among them, fall back to the service pin, as the Ack does.
 		{Name: "odd", NodeMirrorImage: sp("ghcr.io/x/y@sha256:abc")},
 	}
 	runnerEntry := targets.RunnerImagePin{Image: "qits/qits-system-runner-go", Version: "2026.1222.221317", Service: new(true),
 		Targets: pinned("odd", "qits-laptop", "workstation", "ws-proof")}
 	want := []targets.RunnerImagePin{
-		{Image: "qits/qits-mirror-node", Version: "2026.1223.1", Targets: pinned("ws-proof")},
-		{Image: "qits/qits-mirror-node", Version: "2026.1224.33746", Service: new(true), Targets: pinned("odd", "workstation")},
+		{Image: "qits/qits-mirror-node-go", Version: "2026.1224.33746", Service: new(true), Targets: pinned("odd", "workstation", "ws-proof")},
 		{Image: "qits/qits-mirror-node-go", Version: "2026.1224.7", Targets: pinned("qits-laptop")},
 		runnerEntry,
 	}
-	got := targets.BuildRunnerImagePins(pinsFor("2026.1222.221317"), mirrorsAt("qits/qits-mirror-node", "2026.1224.33746"), rows, time.Now(), nil)
+	got := targets.BuildRunnerImagePins(pinsFor("2026.1222.221317"), mirrorsAt("qits/qits-mirror-node-go", "2026.1224.33746"), rows, time.Now(), nil)
 	if !reflect.DeepEqual(got.Pins, want) {
 		t.Fatalf("pins =\n%+v\nwant\n%+v", got.Pins, want)
 	}

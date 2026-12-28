@@ -470,7 +470,7 @@ func (s *Server) handleSetTargetMirrorImage(ctx context.Context, call apigen.Set
 		return none, err
 	}
 	if req.NodeMirrorImage == nil {
-		return none, syserr.BadRequest("A node mirror image is set with {\"nodeMirrorImage\": \"<registry>/qits/qits-mirror-node-go:<tag>\"} or a tag of <registry>/qits/qits-mirror-node; DELETE clears it")
+		return none, syserr.BadRequest("A node mirror image is set with {\"nodeMirrorImage\": \"<registry>/qits/qits-mirror-node-go:<tag>\"}; DELETE clears it")
 	}
 	v, err := s.deps.Targets.SetMirrorImage(ctx, call.ID(), *req.NodeMirrorImage, callerOperator(r))
 	if err != nil {

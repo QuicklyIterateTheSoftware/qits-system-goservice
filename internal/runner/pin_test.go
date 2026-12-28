@@ -108,25 +108,23 @@ func TestParseImageTakesOnlyATagOfTheServicePinsRepository(t *testing.T) {
 // The script names the service pin's image, the Go runner's (qits-4816; the only runner since
 // qits-4294).
 func TestScriptForInstallsTheGivenVersionOfThePinnedImage(t *testing.T) {
-	for _, repo := range runnerRepositories {
-		cfg := config.Config{Domain: "example.org"}
-		cfg.Targets.RunnerPin = "1.2.3"
-		cfg.Targets.RunnerRegistry = "registry.example.org"
-		cfg.Targets.RunnerImage = repo
-		s := NewInstallScript(NewAddresses(cfg), NewPins(cfg))
-		out, err := s.ScriptFor("2.0.0")
-		if err != nil {
-			t.Fatalf("ScriptFor: %v", err)
-		}
-		if !strings.Contains(out, "image='registry.example.org/"+repo+":2.0.0'") || strings.Contains(out, ":1.2.3") {
-			t.Errorf("%s: ScriptFor rendered another image", repo)
-		}
-		if def, _ := s.Script(); !strings.Contains(def, "image='registry.example.org/"+repo+":1.2.3'") {
-			t.Errorf("%s: Script does not render the service pin", repo)
-		}
-		if _, err := s.ScriptFor(""); err == nil {
-			t.Errorf("%s: ScriptFor(\"\") rendered a script", repo)
-		}
+	cfg := config.Config{Domain: "example.org"}
+	cfg.Targets.RunnerPin = "1.2.3"
+	cfg.Targets.RunnerRegistry = "registry.example.org"
+	cfg.Targets.RunnerImage = GoImageRepository
+	s := NewInstallScript(NewAddresses(cfg), NewPins(cfg))
+	out, err := s.ScriptFor("2.0.0")
+	if err != nil {
+		t.Fatalf("ScriptFor: %v", err)
+	}
+	if !strings.Contains(out, "image='registry.example.org/"+GoImageRepository+":2.0.0'") || strings.Contains(out, ":1.2.3") {
+		t.Error("ScriptFor rendered another image")
+	}
+	if def, _ := s.Script(); !strings.Contains(def, "image='registry.example.org/"+GoImageRepository+":1.2.3'") {
+		t.Error("Script does not render the service pin")
+	}
+	if _, err := s.ScriptFor(""); err == nil {
+		t.Error("ScriptFor(\"\") rendered a script")
 	}
 }
 

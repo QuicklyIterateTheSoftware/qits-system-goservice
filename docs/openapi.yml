@@ -1328,7 +1328,7 @@ components:
         image:
           type: string
           description: "<repo>/<image> without the registry host, e.g. qits/qits-system-runner-go,\
-            \ or a node mirror's: qits/qits-mirror-node or qits/qits-mirror-node-go"
+            \ or the node mirror's, qits/qits-mirror-node-go"
         version:
           type: string
           description: The tag
@@ -1458,10 +1458,9 @@ components:
       properties:
         nodeMirrorImage:
           type: [string, "null"]
-          description: "A full image reference of a node mirror's repository,\
-            \ <registry>/qits/qits-mirror-node:<tag> (the Java mirror) or\
-            \ <registry>/qits/qits-mirror-node-go:<tag> (the Go one). A digest, another\
-            \ registry or another repository is refused"
+          description: "A full image reference of the Go node mirror's repository,\
+            \ <registry>/qits/qits-mirror-node-go:<tag>. A digest, another registry or\
+            \ another repository is refused, the Java mirror's included"
     StartTargetSignInRequest:
       type: object
       required: [harness]
@@ -1610,7 +1609,7 @@ components:
         nodeMirrorImage:
           type: [string, "null"]
           description: "The target's own node mirror image (qits-5049), a tag of\
-            \ <registry>/qits/qits-mirror-node or <registry>/qits/qits-mirror-node-go;\
+            \ <registry>/qits/qits-mirror-node-go;\
             \ null when it has none and follows the service pin. Set by PUT and cleared\
             \ by DELETE /system/api/targets/{id}/mirror-image"
         nodeMirrorPin:
@@ -8117,8 +8116,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/Target"
         "400":
-          description: "No nodeMirrorImage, or one that is not a tag of <registry>/qits/qits-mirror-node\
-            \ or <registry>/qits/qits-mirror-node-go"
+          description: "No nodeMirrorImage, or one that is not a tag of\
+            \ <registry>/qits/qits-mirror-node-go"
           content:
             application/json:
               schema:
@@ -9155,9 +9154,8 @@ x-qits-action-groups:
       effective pin: its version, its image and its source, TARGET for the target's own
       image and SERVICE for the service pin."
     notes:
-    - "The image must be a tag of a node mirror's repository at the service pin's registry:
-      <registry>/qits/qits-mirror-node:<tag> (the Java mirror) or
-      <registry>/qits/qits-mirror-node-go:<tag> (the Go one)."
+    - "The image must be a tag of the node mirror's repository at the service pin's registry:
+      <registry>/qits/qits-mirror-node-go:<tag>."
   targets runner-image:
     summary: "Pin one target's runner to an image of its own, instead of the version the
       service pins for every target. `set` names the image; `clear` returns the target to

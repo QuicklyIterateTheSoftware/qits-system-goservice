@@ -877,8 +877,8 @@ type RunnerImagePins struct {
 
 // RunnerImagePin is the document's schema.
 type RunnerImagePin struct {
-	// <repo>/<image> without the registry host, e.g. qits/qits-system-runner-go, or a node
-	// mirror's: qits/qits-mirror-node or qits/qits-mirror-node-go
+	// <repo>/<image> without the registry host, e.g. qits/qits-system-runner-go, or the node
+	// mirror's, qits/qits-mirror-node-go
 	Image string `json:"image"`
 	// The tag
 	Version string `json:"version"`
@@ -1051,10 +1051,9 @@ type SetTargetRunnerImageRequest struct {
 
 // SetTargetMirrorImageRequest is the document's schema.
 type SetTargetMirrorImageRequest struct {
-	// A full image reference of a node mirror's repository,
-	// <registry>/qits/qits-mirror-node:<tag> (the Java mirror) or
-	// <registry>/qits/qits-mirror-node-go:<tag> (the Go one). A digest, another registry or
-	// another repository is refused
+	// A full image reference of the Go node mirror's repository,
+	// <registry>/qits/qits-mirror-node-go:<tag>. A digest, another registry or another repository
+	// is refused, the Java mirror's included
 	NodeMirrorImage *string `json:"nodeMirrorImage"`
 }
 
@@ -1184,9 +1183,9 @@ type Target struct {
 	// What the target's runner is held to: a runner on another version is drained and told to
 	// upgrade to it
 	RunnerPin TargetRunnerPin `json:"runnerPin"`
-	// The target's own node mirror image (qits-5049), a tag of <registry>/qits/qits-mirror-node
-	// or <registry>/qits/qits-mirror-node-go; null when it has none and follows the service pin.
-	// Set by PUT and cleared by DELETE /system/api/targets/{id}/mirror-image
+	// The target's own node mirror image (qits-5049), a tag of
+	// <registry>/qits/qits-mirror-node-go; null when it has none and follows the service pin. Set
+	// by PUT and cleared by DELETE /system/api/targets/{id}/mirror-image
 	NodeMirrorImage *string `json:"nodeMirrorImage"`
 	// The image the target's node mirror runs while one of gitMirror, artifactsMirror and
 	// imageMirror is on
@@ -5682,7 +5681,7 @@ func SetTargetMirrorImage200(body Target) SetTargetMirrorImageAnswer {
 }
 
 // SetTargetMirrorImage400 answers 400. No nodeMirrorImage, or one that is not a tag of
-// <registry>/qits/qits-mirror-node or <registry>/qits/qits-mirror-node-go
+// <registry>/qits/qits-mirror-node-go
 func SetTargetMirrorImage400(body ErrorBody) SetTargetMirrorImageAnswer {
 	return SetTargetMirrorImageAnswer{apicall.JSON(400, body)}
 }
