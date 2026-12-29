@@ -137,19 +137,31 @@ limit 1;
 
 -- The slot type here is the one a lease counts as (SlotTypeCounted): a reserved WORKSPACE lease
 -- counts on the desk pool (qits-4851). The same in the next two queries.
+-- This one and the next choose the ids first and read spec for the chosen only: sorted with their
+-- spec, the granted leases outgrow the sort memory and go to temporary files (qits-5595).
 -- name: LastGrantedCharges :many
-select distinct on (target_id, (case when reserved then 'desk' else slot_type end)::text)
-    target_id, (case when reserved then 'desk' else slot_type end)::text as slot_type, spec
-from lease
-where target_id is not null and granted_at is not null
-order by target_id, (case when reserved then 'desk' else slot_type end)::text, granted_at desc, id desc;
+select l.target_id, n.slot_type, l.spec
+from (
+    select distinct on (target_id, (case when reserved then 'desk' else slot_type end)::text)
+        id, (case when reserved then 'desk' else slot_type end)::text as slot_type
+    from lease
+    where target_id is not null and granted_at is not null
+    order by target_id, (case when reserved then 'desk' else slot_type end)::text, granted_at desc, id desc
+) n
+join lease l on l.id = n.id
+order by l.target_id, n.slot_type;
 
 -- name: NewestGrantedChargeBySlotType :many
-select distinct on ((case when reserved then 'desk' else slot_type end)::text)
-    (case when reserved then 'desk' else slot_type end)::text as slot_type, spec
-from lease
-where granted_at is not null
-order by (case when reserved then 'desk' else slot_type end)::text, granted_at desc, id desc;
+select n.slot_type, l.spec
+from (
+    select distinct on ((case when reserved then 'desk' else slot_type end)::text)
+        id, (case when reserved then 'desk' else slot_type end)::text as slot_type
+    from lease
+    where granted_at is not null
+    order by (case when reserved then 'desk' else slot_type end)::text, granted_at desc, id desc
+) n
+join lease l on l.id = n.id
+order by n.slot_type;
 
 -- name: UsedCountsByTargetAndSlotType :many
 select target_id, (case when reserved then 'desk' else slot_type end)::text as slot_type, count(*)::int as cnt
