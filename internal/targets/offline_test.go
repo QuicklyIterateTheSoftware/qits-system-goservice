@@ -467,3 +467,46 @@ func TestTargetBackWithinTheGraceKeepsItsWork(t *testing.T) {
 		t.Fatalf("hold = %+v, %v; want still on lab", v, err)
 	}
 }
+
+// TestEndLostLeaseFailedCommitDoesNotPublishOrAudit verifies that when UpdateLease succeeds
+// inside the transaction but tx.Commit fails (simulated via a deferred constraint trigger),
+// OfflineTargetsTick neither publishes TargetLeaseChanged, marks the lease ended, nor records a
+// LEASE_LOST audit row.
+func TestEndLostLeaseFailedCommitDoesNotPublishOrAudit(t *testing.T) {
+	f := newOfflineFleet(t)
+	if _, err := f.hold("rel-rr-commit", &f.lab); err != nil {
+		t.Fatalf("hold: %v", err)
+	}
+	wk := "rel-rr-commit"
+	step := f.lease("RELEASE", admitRelease, "rel-rr-commit-step", &wk, &f.lab, nil, "RUNNING")
+	dropped := f.drop(f.lab)
+
+	if _, err := f.pool.Exec(f.ctx, `
+		CREATE OR REPLACE FUNCTION fail_lease_commit() RETURNS trigger AS $$
+		BEGIN
+			RAISE EXCEPTION 'simulated deferred commit failure';
+		END;
+		$$ LANGUAGE plpgsql;
+
+		CREATE CONSTRAINT TRIGGER trg_fail_lease_commit
+		AFTER UPDATE ON lease
+		DEFERRABLE INITIALLY DEFERRED
+		FOR EACH ROW EXECUTE FUNCTION fail_lease_commit();
+	`); err != nil {
+		t.Fatalf("install deferred constraint trigger: %v", err)
+	}
+
+	swept := f.svc.OfflineTargetsTick(f.ctx, dropped.Add(offlineGrace+time.Second))
+	if len(swept.Ended) != 0 {
+		t.Fatalf("swept.Ended = %v, want empty when commit failed", swept.Ended)
+	}
+	if f.outbox.published("TargetLeaseChanged", "leaseId", step, "ENDED") {
+		t.Fatal("TargetLeaseChanged ENDED was published despite failed commit")
+	}
+	if l := f.leaseRow(step); l.State != "RUNNING" {
+		t.Fatalf("lease state = %s, want RUNNING", l.State)
+	}
+	if n := countOps(f.audit(f.lab), targets.AuditLeaseLost); n != 0 {
+		t.Fatalf("LEASE_LOST audit rows = %d, want 0", n)
+	}
+}

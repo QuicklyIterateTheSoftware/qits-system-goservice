@@ -195,7 +195,7 @@ func (s *Service) loseWorkVolumesOn(ctx context.Context, targetID string, now ti
 func (s *Service) endLostLease(ctx context.Context, id string, now time.Time, detail string) (*store.Lease, string) {
 	var ended *store.Lease
 	var before string
-	_ = s.withTx(ctx, func(q *store.Queries) error {
+	err := s.withTx(ctx, func(q *store.Queries) error {
 		l, err := q.GetLeaseForUpdate(ctx, id)
 		if err != nil || l.State == apigen.ListLeasesStateEnded.String() {
 			return nil
@@ -206,11 +206,17 @@ func (s *Service) endLostLease(ctx context.Context, id string, now time.Time, de
 		l.Detail = &detail
 		l.ReleaseMemoryRequested = nil
 		l.ReleaseMemoryRequestedAt = nil
-		if upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr == nil {
-			ended = &upd
+		upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l))
+		if uerr != nil {
+			return uerr
 		}
+		ended = &upd
 		return nil
 	})
+	if err != nil {
+		s.log.Warn("failed ending lost lease", "leaseId", id, "error", err)
+		return nil, ""
+	}
 	if ended != nil {
 		s.publishLeaseChanged(ctx, *ended)
 	}

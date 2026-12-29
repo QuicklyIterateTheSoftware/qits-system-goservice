@@ -300,3 +300,38 @@ func TestLeaseAnEndedLeasePastItsRetentionIsCollected(t *testing.T) {
 		}
 	}
 }
+
+// TestAbandonLeaseFailedCommitDoesNotPublish verifies that when UpdateLease succeeds inside the
+// transaction but tx.Commit fails (simulated via a deferred constraint trigger),
+// EndingDeadlineTick does not publish TargetLeaseChanged or mark the lease FAILED.
+func TestAbandonLeaseFailedCommitDoesNotPublish(t *testing.T) {
+	r := leaseNewRig(t, nil, nil)
+	lab := r.target("lab", 8000)
+	r.connect(lab)
+	wk := "rel-rr-commit"
+	step := r.lease("RELEASE", leaseRelease, "rel-rr-commit-step", &wk, &lab, "RUNNING")
+	r.drop(lab)
+	since := *r.reg.AbsentSince(r.ctx, lab)
+	due := since.Add(r.cfg.Targets.AbsentDeadline)
+
+	r.exec(`
+		CREATE OR REPLACE FUNCTION fail_lease_commit() RETURNS trigger AS $$
+		BEGIN
+			RAISE EXCEPTION 'simulated deferred commit failure';
+		END;
+		$$ LANGUAGE plpgsql;
+
+		CREATE CONSTRAINT TRIGGER trg_fail_lease_commit
+		AFTER UPDATE ON lease
+		DEFERRABLE INITIALLY DEFERRED
+		FOR EACH ROW EXECUTE FUNCTION fail_lease_commit();
+	`)
+
+	r.svc.EndingDeadlineTick(r.ctx, due)
+	if evs := r.outbox.named("TargetLeaseChanged"); len(evs) != 0 {
+		t.Fatalf("TargetLeaseChanged was published despite failed commit: %+v", evs)
+	}
+	if l := r.leaseRow(step); l.State != "RUNNING" {
+		t.Fatalf("lease state = %s, want RUNNING", l.State)
+	}
+}

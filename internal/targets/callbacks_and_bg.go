@@ -875,17 +875,23 @@ func (s *Service) markEndingNudged(ctx context.Context, id string, now time.Time
 func (s *Service) requeueGranted(ctx context.Context, granted store.Lease, detail string) {
 	var queued *store.Lease
 	oldTarget := strOrEmpty(granted.TargetID)
-	_ = s.withTx(ctx, func(q *store.Queries) error {
+	err := s.withTx(ctx, func(q *store.Queries) error {
 		l, err := q.GetLeaseForUpdate(ctx, granted.ID)
 		if err != nil || l.State != apigen.ListLeasesStateGranted.String() || l.WorkKey != nil {
 			return nil
 		}
 		queueAgain(&l, detail)
-		if upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr == nil {
-			queued = &upd
+		upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l))
+		if uerr != nil {
+			return uerr
 		}
+		queued = &upd
 		return nil
 	})
+	if err != nil {
+		s.log.Warn("failed requeuing granted lease", "leaseId", granted.ID, "error", err)
+		return
+	}
 	if queued != nil {
 		if oldTarget != "" {
 			s.PushEstate(ctx, oldTarget)
@@ -951,7 +957,7 @@ func (s *Service) settleUnstarted(ctx context.Context, granted store.Lease, now 
 
 func (s *Service) abandonLease(ctx context.Context, targetLease store.Lease, now time.Time, detail string) {
 	var settled *store.Lease
-	_ = s.withTx(ctx, func(q *store.Queries) error {
+	err := s.withTx(ctx, func(q *store.Queries) error {
 		l, err := q.GetLeaseForUpdate(ctx, targetLease.ID)
 		if err != nil || strOrEmpty(l.TargetID) != strOrEmpty(targetLease.TargetID) {
 			return nil
@@ -974,11 +980,17 @@ func (s *Service) abandonLease(ctx context.Context, targetLease store.Lease, now
 		}
 		l.EndedAt = &now
 		l.Detail = &detail
-		if upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l)); uerr == nil {
-			settled = &upd
+		upd, uerr := q.UpdateLease(ctx, leaseToUpdateParams(l))
+		if uerr != nil {
+			return uerr
 		}
+		settled = &upd
 		return nil
 	})
+	if err != nil {
+		s.log.Warn("failed abandoning lease", "leaseId", targetLease.ID, "error", err)
+		return
+	}
 	if settled != nil {
 		s.publishLeaseChanged(ctx, *settled)
 		if settled.TargetID != nil {
