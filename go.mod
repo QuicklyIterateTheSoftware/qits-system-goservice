@@ -20,8 +20,8 @@ require (
 	qits.wohlben.eu/qits-eventstream-golib v0.20261229.91918
 	qits.wohlben.eu/qits-idp-golden-masters v0.20261228.175516
 	qits.wohlben.eu/qits-integrations-golib v0.20261229.12051
-	qits.wohlben.eu/qits-projects-goservice-golden-masters v0.20261229.93342
-	qits.wohlben.eu/qits-release-golden-masters v0.20261229.34102
+	qits.wohlben.eu/qits-projects-goservice-golden-masters v0.20261229.154336
+	qits.wohlben.eu/qits-release-golden-masters v0.20261229.154954
 	qits.wohlben.eu/qits-system-golib v0.20261229.92536
 )
 
