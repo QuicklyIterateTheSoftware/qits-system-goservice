@@ -362,13 +362,19 @@ func loginOrUnknown(v *string) *string {
 
 // TargetToView builds the full TargetView for t.
 func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[SlotType]int, relMem *TargetReleaseMemoryView) TargetView {
-	// qits-3705: asked of the windows at the time of the read, so a window is never stale here.
-	now := time.Now().UTC()
 	scheduleRows, err := s.q.ListMaintenanceSchedulesByTarget(ctx, t.ID)
 	if err != nil {
 		s.log.Warn("could not read a target's maintenance schedules", "targetId", t.ID, "error", err)
 		scheduleRows = nil
 	}
+	return s.targetView(t, used, relMem, scheduleRows, s.probeImage)
+}
+
+// targetView is TargetToView with t's maintenance schedules already read. probeImage is asked only
+// for a target whose sign-in is known.
+func (s *Service) targetView(t store.Target, used map[SlotType]int, relMem *TargetReleaseMemoryView, scheduleRows []store.TargetMaintenanceSchedule, probeImage func() string) TargetView {
+	// qits-3705: asked of the windows at the time of the read, so a window is never stale here.
+	now := time.Now().UTC()
 	schedules := make([]TargetMaintenanceScheduleView, 0, len(scheduleRows))
 	for _, row := range scheduleRows {
 		schedules = append(schedules, MaintenanceScheduleToView(row, now))
@@ -402,7 +408,7 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 	var claudeCmd, kimiCmd, agyCmd *string
 	if t.LoginCheckedAt != nil && connState != apigen.TargetConnectionStateDisconnected && s.registry.LoginSeen(t.ID) {
 		vol := strOrEmpty(t.CredentialVolume)
-		if img := s.probeImage(); img != "" {
+		if img := probeImage(); img != "" {
 			c := runner.LoginCommand(vol, img, "claude")
 			k := runner.LoginCommand(vol, img, "kimi")
 			a := runner.LoginCommand(vol, img, "agy")

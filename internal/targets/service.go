@@ -335,10 +335,20 @@ func (s *Service) ListTargets(ctx context.Context) ([]TargetView, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Everything is read once for all targets (qits-5595).
+	scheduleRows, err := s.q.ListMaintenanceSchedules(ctx)
+	if err != nil {
+		s.log.Warn("could not read the targets' maintenance schedules", "error", err)
+	}
+	schedules := map[string][]store.TargetMaintenanceSchedule{}
+	for _, row := range scheduleRows {
+		schedules[row.TargetID] = append(schedules[row.TargetID], row)
+	}
+	relMem := s.releaseMemoryViews(ctx, rows)
+	probeImage := sync.OnceValue(s.probeImage)
 	out := make([]TargetView, 0, len(rows))
 	for _, t := range rows {
-		relMem := s.releaseMemoryView(ctx, t)
-		out = append(out, s.TargetToView(ctx, t, used[t.ID], relMem))
+		out = append(out, s.targetView(t, used[t.ID], relMem[t.ID], schedules[t.ID], probeImage))
 	}
 	return out, nil
 }
@@ -1346,6 +1356,7 @@ func (s *Service) TargetsUsage(ctx context.Context) (TargetsUsageView, error) {
 		}
 	}
 
+	relMem := s.releaseMemoryViews(ctx, rows)
 	out := make([]TargetUsageView, 0, len(rows))
 	s.usageMu.Lock()
 	for _, t := range rows {
@@ -1369,7 +1380,7 @@ func (s *Service) TargetsUsage(ctx context.Context) (TargetsUsageView, error) {
 			Cpu:             cpu,
 			Memory:          mem,
 			Storage:         stor,
-			ReleaseMemory:   s.releaseMemoryView(ctx, t),
+			ReleaseMemory:   relMem[t.ID],
 			Leases: TargetUsageLeasesView{
 				Running: int32(runningByTarget[t.ID]),
 				Queued:  int32(queuedByTarget[t.ID]),

@@ -1214,13 +1214,54 @@ func (s *Service) waitsForCapabilitiesInTx(ctx context.Context, q *store.Queries
 	return WaitsForCapabilities(requires, connected), nil
 }
 
+// releaseReads is what the release memory views of all targets share.
+type releaseReads struct {
+	estimate    int
+	provisioned map[string][]store.WorkVolume // by target id
+	queued      int
+}
+
+func (s *Service) readReleases(ctx context.Context) releaseReads {
+	provisioned, _ := s.provisionedVolumesInTx(ctx, s.q)
+	return releaseReads{
+		estimate:    s.requestEstimateInTx(ctx, s.q),
+		provisioned: provisioned,
+		queued:      s.queuedReleases(ctx),
+	}
+}
+
 func (s *Service) releaseMemoryView(ctx context.Context, t store.Target) *TargetReleaseMemoryView {
 	if t.MaxReleaseMemory == nil {
 		return nil
 	}
+	occ, _ := s.q.ListOccupyingLeasesByTarget(ctx, &t.ID)
+	return s.releaseMemoryOf(t, occ, s.readReleases(ctx))
+}
+
+// releaseMemoryViews is releaseMemoryView of each of rows, by target id. It reads the database as
+// often for many targets as for one (qits-5595).
+func (s *Service) releaseMemoryViews(ctx context.Context, rows []store.Target) map[string]*TargetReleaseMemoryView {
+	all, _ := s.q.ListOccupyingLeases(ctx)
+	occupying := map[string][]store.Lease{}
+	for _, l := range all {
+		if l.TargetID != nil {
+			occupying[*l.TargetID] = append(occupying[*l.TargetID], l)
+		}
+	}
+	reads := s.readReleases(ctx)
+	out := make(map[string]*TargetReleaseMemoryView, len(rows))
+	for _, t := range rows {
+		out[t.ID] = s.releaseMemoryOf(t, occupying[t.ID], reads)
+	}
+	return out
+}
+
+// releaseMemoryOf is the view of t, whose occupying leases are occ; nil when it offers none.
+func (s *Service) releaseMemoryOf(t store.Target, occ []store.Lease, reads releaseReads) *TargetReleaseMemoryView {
+	if t.MaxReleaseMemory == nil {
+		return nil
+	}
 	total := int(*t.MaxReleaseMemory)
-	tid := t.ID
-	occ, _ := s.q.ListOccupyingLeasesByTarget(ctx, &tid)
 	used := 0
 	for _, l := range occ {
 		st, _ := ParseSlotType(l.SlotType)
@@ -1228,12 +1269,10 @@ func (s *Service) releaseMemoryView(ctx context.Context, t store.Target) *Target
 			used += s.poolHoldOf(l)
 		}
 	}
-	est := s.requestEstimateInTx(ctx, s.q)
-	atOnce := s.requestsAtOnce(t, est)
-	provMap, _ := s.provisionedVolumesInTx(ctx, s.q)
-	provVols := provMap[t.ID]
-	held := heldOf(provVols, s.poolHoldAt(0), est)
-	reqFree := RequestsTaken(total, s.cpuOf(t), held, est, &atOnce)
+	atOnce := s.requestsAtOnce(t, reads.estimate)
+	provVols := reads.provisioned[t.ID]
+	held := heldOf(provVols, s.poolHoldAt(0), reads.estimate)
+	reqFree := RequestsTaken(total, s.cpuOf(t), held, reads.estimate, &atOnce)
 	return &TargetReleaseMemoryView{
 		Total:          int32(total),
 		Used:           int32(used),
@@ -1241,7 +1280,7 @@ func (s *Service) releaseMemoryView(ctx context.Context, t store.Target) *Target
 		RequestsAtOnce: int32(atOnce),
 		Provisioned:    int32(len(provVols)),
 		RequestsFree:   int32(reqFree),
-		Queued:         int32(s.queuedReleases(ctx)),
+		Queued:         int32(reads.queued),
 	}
 }
 
