@@ -324,7 +324,11 @@ func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView
 		if err != nil {
 			return err
 		}
-		slots, err := s.slotsInTx(ctx, q, targetRows)
+		lastCharges, newestCharges, err := s.chargesInTx(ctx, q)
+		if err != nil {
+			return err
+		}
+		slots, err := s.slotsWithCharges(ctx, q, targetRows, lastCharges)
 		if err != nil {
 			return err
 		}
@@ -385,10 +389,6 @@ func (s *Service) Capacity(ctx context.Context, slotType SlotType) (CapacityView
 			}
 		}
 
-		newestCharges, err := s.newestChargesInTx(ctx, q)
-		if err != nil {
-			return err
-		}
 		grantables := Grantable(slots, requests, slotType, newestCharges[slotType], runs.keeps)
 		heldSum, grantableSum := 0, 0
 		entries := make([]TargetCapacityView, 0, len(grantables))
@@ -557,6 +557,15 @@ func (s *Service) estateFor(ctx context.Context, targetID string, projectSession
 // --- Internal allocation state builders ---
 
 func (s *Service) slotsInTx(ctx context.Context, q *store.Queries, targetRows []store.Target) ([]TargetSlots, error) {
+	lastCharges, err := s.lastChargesInTx(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return s.slotsWithCharges(ctx, q, targetRows, lastCharges)
+}
+
+// slotsWithCharges is slotsInTx with the last charges, by target id, already read.
+func (s *Service) slotsWithCharges(ctx context.Context, q *store.Queries, targetRows []store.Target, lastCharges map[string]map[SlotType]int64) ([]TargetSlots, error) {
 	used, err := s.usedCountsByTarget(ctx, q)
 	if err != nil {
 		return nil, err
@@ -585,10 +594,6 @@ func (s *Service) slotsInTx(ctx context.Context, q *store.Queries, targetRows []
 		}
 	}
 
-	lastCharges, err := s.lastChargesInTx(ctx, q)
-	if err != nil {
-		return nil, err
-	}
 	globalReserve := s.globalNodeMemoryReserve()
 	// qits-3705: a target in a maintenance window takes nothing new, asked at the time of the read.
 	scheduleRows, err := q.ListMaintenanceSchedules(ctx)
@@ -677,6 +682,35 @@ func (s *Service) lastChargesInTx(ctx context.Context, q *store.Queries) (map[st
 		}
 	}
 	return out, nil
+}
+
+// chargesInTx is lastChargesInTx and newestChargesInTx in one scan of the leases.
+func (s *Service) chargesInTx(ctx context.Context, q *store.Queries) (last map[string]map[SlotType]int64, newest map[SlotType]int64, err error) {
+	rows, err := q.GrantedCharges(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	last, newest = map[string]map[SlotType]int64{}, map[SlotType]int64{}
+	seen := map[SlotType]bool{}
+	for _, r := range rows { // the latest granted first
+		st, ok := parseCounted(r.SlotType)
+		if !ok {
+			continue
+		}
+		charge := ChargeOfSpec(r.Spec)
+		if !seen[st] && charge > 0 {
+			newest[st] = charge
+		}
+		seen[st] = true
+		if r.TargetID == nil || charge <= 0 {
+			continue
+		}
+		if last[*r.TargetID] == nil {
+			last[*r.TargetID] = map[SlotType]int64{}
+		}
+		last[*r.TargetID][st] = charge
+	}
+	return last, newest, nil
 }
 
 func (s *Service) newestChargesInTx(ctx context.Context, q *store.Queries) (map[SlotType]int64, error) {

@@ -399,6 +399,56 @@ func (q *Queries) GrantQueuedLease(ctx context.Context, arg GrantQueuedLeasePara
 	return i, err
 }
 
+const grantedCharges = `-- name: GrantedCharges :many
+select l.target_id, n.slot_type, l.spec, l.granted_at, l.id
+from (
+    select distinct on (target_id, (case when reserved then 'desk' else slot_type end)::text)
+        id, (case when reserved then 'desk' else slot_type end)::text as slot_type
+    from lease
+    where granted_at is not null
+    order by target_id, (case when reserved then 'desk' else slot_type end)::text, granted_at desc, id desc
+) n
+join lease l on l.id = n.id
+order by l.granted_at desc, l.id desc
+`
+
+type GrantedChargesRow struct {
+	TargetID  *string
+	SlotType  string
+	Spec      []byte
+	GrantedAt *time.Time
+	ID        string
+}
+
+// GrantedCharges answers the two above in one scan of the table (qits-5595): the newest granted lease
+// of each target and pool, and those whose target is gone, with a null target_id. The newest of a
+// pool is the one with the latest granted_at, then id, among its rows.
+func (q *Queries) GrantedCharges(ctx context.Context) ([]GrantedChargesRow, error) {
+	rows, err := q.db.Query(ctx, grantedCharges)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GrantedChargesRow
+	for rows.Next() {
+		var i GrantedChargesRow
+		if err := rows.Scan(
+			&i.TargetID,
+			&i.SlotType,
+			&i.Spec,
+			&i.GrantedAt,
+			&i.ID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const growLease = `-- name: GrowLease :one
 update lease set
     release_memory = $1::int,

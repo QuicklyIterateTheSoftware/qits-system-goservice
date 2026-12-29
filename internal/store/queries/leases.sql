@@ -163,6 +163,21 @@ from (
 join lease l on l.id = n.id
 order by n.slot_type;
 
+-- GrantedCharges answers the two above in one scan of the table (qits-5595): the newest granted lease
+-- of each target and pool, and those whose target is gone, with a null target_id. The newest of a
+-- pool is the one with the latest granted_at, then id, among its rows.
+-- name: GrantedCharges :many
+select l.target_id, n.slot_type, l.spec, l.granted_at, l.id
+from (
+    select distinct on (target_id, (case when reserved then 'desk' else slot_type end)::text)
+        id, (case when reserved then 'desk' else slot_type end)::text as slot_type
+    from lease
+    where granted_at is not null
+    order by target_id, (case when reserved then 'desk' else slot_type end)::text, granted_at desc, id desc
+) n
+join lease l on l.id = n.id
+order by l.granted_at desc, l.id desc;
+
 -- name: UsedCountsByTargetAndSlotType :many
 select target_id, (case when reserved then 'desk' else slot_type end)::text as slot_type, count(*)::int as cnt
 from lease

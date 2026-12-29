@@ -29,6 +29,20 @@ func (s *Service) CountQueries() *atomic.Int64 {
 	return &c.asked
 }
 
+// Charges answers the last charges by target and the newest by pool, read apart and in one scan.
+func (s *Service) Charges(ctx context.Context) (apart, together [2]any, err error) {
+	last, err := s.lastChargesInTx(ctx, s.q)
+	if err != nil {
+		return apart, together, err
+	}
+	newest, err := s.newestChargesInTx(ctx, s.q)
+	if err != nil {
+		return apart, together, err
+	}
+	last1, newest1, err := s.chargesInTx(ctx, s.q)
+	return [2]any{last, newest}, [2]any{last1, newest1}, err
+}
+
 type countingDB struct {
 	*pgxpool.Pool
 	asked atomic.Int64
