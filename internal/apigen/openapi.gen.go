@@ -1293,11 +1293,12 @@ type TargetBuildCacheGcRequest struct {
 	// A dry run, the default, reports what would go and removes nothing. false (--no-dry-run)
 	// removes
 	DryRun *bool `json:"dryRun"`
-	// What the host's build cache is pruned down to, at least 0; absent or null is the runner's
-	// default
+	// What a runner from before qits-5496 prunes Docker's own build cache down to, at least 0;
+	// absent or null is its default. A newer runner ignores it and leaves that cache alone
 	KeepStorageBytes *int64 `json:"keepStorageBytes"`
-	// What each buildx builder's cache is pruned down to, at least 0; absent or null is the
-	// runner's default. The runner's own builder is cleaned by keepImages instead
+	// What a runner from before qits-5496 prunes each buildx builder's cache down to, at least 0;
+	// absent or null is its default. A newer runner ignores it. The runner's own builder is
+	// cleaned by keepImages instead
 	BuilderKeepStorageBytes *int64 `json:"builderKeepStorageBytes"`
 	// The images in use, as name:tag. The runner's own builder keeps their layers, those of its
 	// open and its latest builds, and the newest release of each image, and deletes the rest.
@@ -6910,7 +6911,7 @@ type TargetDockerControllerEndpoints interface {
 	// The target's docker disk use (docker system df): images, containers, volumes, build cache
 	TargetDiskUsage(ctx context.Context, call TargetDiskUsageCall) (TargetDiskUsageAnswer, error)
 	// GcTargetBuildCache answers POST /system/api/targets/{id}/docker/gc/build-cache.
-	// Prune the target's build cache (host cleanup, qits-4262)
+	// Clean the image builder of the target's runner (host cleanup, qits-4262)
 	// It is raw: the runner's report goes out as it sent it
 	GcTargetBuildCache(w http.ResponseWriter, r *http.Request)
 	// GcTargetImages answers POST /system/api/targets/{id}/docker/gc/images.

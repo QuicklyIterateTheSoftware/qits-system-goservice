@@ -1791,15 +1791,16 @@ components:
           type: [integer, "null"]
           format: int64
           minimum: 0
-          description: "What the host's build cache is pruned down to, at least 0;\
-            \ absent or null is the runner's default"
+          description: "What a runner from before qits-5496 prunes Docker's own build cache\
+            \ down to, at least 0; absent or null is its default. A newer runner ignores it\
+            \ and leaves that cache alone"
         builderKeepStorageBytes:
           type: [integer, "null"]
           format: int64
           minimum: 0
-          description: "What each buildx builder's cache is pruned down to, at least 0;\
-            \ absent or null is the runner's default. The runner's own builder is cleaned\
-            \ by keepImages instead"
+          description: "What a runner from before qits-5496 prunes each buildx builder's\
+            \ cache down to, at least 0; absent or null is its default. A newer runner ignores\
+            \ it. The runner's own builder is cleaned by keepImages instead"
         keepImages:
           type: [array, "null"]
           items:
@@ -6152,20 +6153,23 @@ paths:
         - qits:system
   /system/api/targets/{id}/docker/gc/build-cache:
     post:
-      summary: "Prune the target's build cache (host cleanup, qits-4262)"
+      summary: "Clean the image builder of the target's runner (host cleanup, qits-4262)"
       operationId: gcTargetBuildCache
       x-qits-raw: "the runner's report goes out as it sent it"
       x-qits-action:
         version: 1
         command: targets docker gc build-cache
-        summary: Prune a target's build cache, the host's and each builder's, down to what
-          --keep-storage-bytes and --builder-keep-storage-bytes leave. It prunes on every host
-          cleanup scope.
+        summary: Clean the image builder of a target's runner, on every host cleanup scope. It
+          keeps the layers of the images in use (--keep-images, else the ones it was given last), of
+          its open and of its latest builds.
         notes:
         - A DRY RUN unless given --no-dry-run. Every call is audited, refusals and timeouts
           included; `qits targets docker audit` reads the rows back.
-        - Left out, each size is the runner's default. A dry run reports what it would prune
-          down to in the detail and reclaims 0 bytes.
+        - Docker's own build cache and other builders are cleaned only by a runner from before
+          qits-5496, down to --keep-storage-bytes and --builder-keep-storage-bytes (left out, that
+          runner's defaults). A newer runner leaves both alone and ignores the sizes; its host
+          row says so, with 0 bytes.
+        - A dry run reclaims 0 bytes and says in the detail what would go.
         - "HTTP 404: no such target. HTTP 409 TARGET_OFFLINE: the target is not connected; HTTP
           409 RUNNER_TOO_OLD: its runner predates host cleanup. HTTP 400: a bad option. HTTP 502
           DOCKER_FAILED: the runner failed. HTTP 504 DOCKER_TIMEOUT: no answer within 615 s."
@@ -6268,6 +6272,9 @@ paths:
         notes:
         - A DRY RUN unless given --no-dry-run. Every call is audited, refusals and timeouts
           included; `qits targets docker audit` reads the rows back.
+        - "The command sends no pins by itself: with scope NODE it also takes images that are not
+          the platform's, and the ones the node's agent keeps as `previous`, unless --keep or
+          --keep-prefix names them. Look at the dry run first."
         - "Kept reasons: IN_USE, PROTECTED, PINNED, TOO_YOUNG, OUT_OF_SCOPE. Removed: DANGLING,
           UNPINNED."
         - "-o json prints the whole report."

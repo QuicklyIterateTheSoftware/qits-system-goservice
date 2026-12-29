@@ -215,7 +215,8 @@ Each target's host cleanup runs on its runner, relayed over the control socket l
 - `POST /system/api/targets/{id}/docker/gc/images` — `{dryRun, minAge, keep[], keepPrefixes[]}`,
   the body qits-containers-service's `gc/images` took
 - `POST /system/api/targets/{id}/docker/gc/build-cache` — `{dryRun, keepStorageBytes, builderKeepStorageBytes, keepImages[]}`;
-  the runner's own builder is cleaned by `keepImages`, the images in use, never by size (qits-5447)
+  the runner's own builder is cleaned by `keepImages`, the images in use, never by size (qits-5447).
+  The two sizes count only for a runner from before qits-5496
 
 An absent or null `dryRun` is a dry run: nothing is removed unless the caller says so. `minAge` is
 an ISO-8601 duration as `java.time.Duration.parse` reads it (`PT2H`, `P1D`); anything else, or a
