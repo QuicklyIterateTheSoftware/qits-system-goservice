@@ -36,11 +36,9 @@ the one line it answers on the machine, as a user who may use `sudo`:
   total one, so a slow link still finishes.
 - **The token in the line is visible on the machine** (`ps` while it runs, the shell's history after). The
   script itself hands it on by stdin or environment only.
-- **`install.sh` joins the old VPN** (`qits-node-tunnel join` at qits-network-access) with the registration
-  token, as the runner and its leases use that VPN's DNS still. It does so on every run: a tunnel that is
-  up may belong to a deleted target, whose peer is gone. For the same target and key the answer is the peer
-  it has. The join restarts the tunnel, so the script waits up to 60 seconds until this service answers.
-  A machine that cannot join gets its runner all the same, with a warning.
+- **`install.sh` does not join the old VPN** (qits-5669): the machine already reaches the private network
+  through the nodes network and shared network, and the runner resolves private names through the shared
+  network's DNS (`10.231.0.1`), falling back to the old VPN's DNS (`100.96.0.1`) if needed.
 - **Rotate for a fresh line** (`POST /system/api/targets/{id}/registration-token`). The previous token ends.
   An unused one ends after 24 hours: the line then gets a 401, and a runner that was started with it but
   never registered is refused. A runner that registered has a client of its own and needs the token no more.

@@ -30,14 +30,13 @@ func portConfig(domain, pin string) config.Config {
 func TestAddressesFromTheDomain(t *testing.T) {
 	a := NewAddresses(portConfig(" example.org ", ""))
 	for name, got := range map[string][2]string{
-		"service":        {a.ServiceBase(), "https://system.qits.example.org"},
-		"registry":       {a.RegistryHost(), "registry.qits.example.org"},
-		"network-access": {a.NetworkAccessURL(), "https://network-access.qits.example.org/network-access"},
-		"token":          {a.TokenURL(), "https://idp.qits.example.org/idp/token"},
-		"artifacts":      {a.ArtifactsURL(), "https://artifacts.qits.example.org"},
-		"domain":         {a.Domain(), "example.org"},
-		"mirror":         {a.MirrorURL(), "https://registry.qits.example.org"},
-		"go prefix":      {a.GoModulePrefix(), "qits.example.org"},
+		"service":   {a.ServiceBase(), "https://system.qits.example.org"},
+		"registry":  {a.RegistryHost(), "registry.qits.example.org"},
+		"token":     {a.TokenURL(), "https://idp.qits.example.org/idp/token"},
+		"artifacts": {a.ArtifactsURL(), "https://artifacts.qits.example.org"},
+		"domain":    {a.Domain(), "example.org"},
+		"mirror":    {a.MirrorURL(), "https://registry.qits.example.org"},
+		"go prefix": {a.GoModulePrefix(), "qits.example.org"},
 	} {
 		if got[0] != got[1] {
 			t.Errorf("%s = %q, want %q", name, got[0], got[1])
@@ -68,7 +67,7 @@ func TestAddressesWithoutADomain(t *testing.T) {
 	if got := a.TokenURL(); got != "http://qits-idp:8080/idp/token" {
 		t.Errorf("token = %q", got)
 	}
-	if a.MirrorURL() != "" || a.GoModulePrefix() != "" || len(a.RegistryMirrors()) != 0 || a.NetworkAccessURL() != "" || a.ServiceBase() != "" {
+	if a.MirrorURL() != "" || a.GoModulePrefix() != "" || len(a.RegistryMirrors()) != 0 || a.ServiceBase() != "" {
 		t.Errorf("domainless addresses = %+v", a)
 	}
 	if err := a.RequireConfigured(); portStatus(t, err) != http.StatusServiceUnavailable {
@@ -97,13 +96,17 @@ func TestScriptRendersThePinnedImageAndEveryPlaceholder(t *testing.T) {
 	out := renderScript(t)
 	for _, want := range []string{
 		"registry.example.org/qits/qits-system-runner-go:1.2.3",
-		"https://network-access.qits.example.org/network-access",
 		"QITS_SYSTEM_RUNNER_DOCKER_TIMEOUT QITS_SYSTEM_RUNNER_PULL_TIMEOUT",
 		"-v /sys/fs/cgroup:/qits/host-cgroup:ro",
 		"/var/lib/qits-system-runner",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("script lacks %q", want)
+		}
+	}
+	for _, forbidden := range []string{"qits-node-tunnel", "network-access"} {
+		if strings.Contains(out, forbidden) {
+			t.Errorf("script should not contain %q", forbidden)
 		}
 	}
 }
@@ -121,11 +124,6 @@ func TestScriptRefusals(t *testing.T) {
 			return c
 		}, "registry host 'reg/with/path'"},
 		{"bad version", func() config.Config { return portConfig("example.org", "1.2.3;rm") }, "runner version '1.2.3;rm'"},
-		{"bad network-access url", func() config.Config {
-			c := portConfig("under_score.org", "1.2.3")
-			c.Targets.RunnerRegistry = "registry.example.org"
-			return c
-		}, "network-access URL"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := NewInstallScript(NewAddresses(c.cfg()), NewPins(c.cfg())).Script()

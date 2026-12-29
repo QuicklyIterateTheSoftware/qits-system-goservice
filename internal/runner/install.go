@@ -42,25 +42,23 @@ const (
 )
 
 var (
-	reURL              = regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$`)
-	reNetworkAccessURL = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._/-]*)?$`)
-	reToken            = regexp.MustCompile(`^[A-Za-z0-9._~+/=-]+$`)
-	reVersion          = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
-	reRegistry         = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
-	reRunnerID         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	reURL      = regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$`)
+	reToken    = regexp.MustCompile(`^[A-Za-z0-9._~+/=-]+$`)
+	reVersion  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
+	reRegistry = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
+	reRunnerID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 )
 
 // Addresses derives the public URLs advertised to target runners.
 type Addresses struct {
-	domain        string
-	registryHost  string
-	serviceBase   string
-	networkAccess string
-	idpURL        string
-	eventsURL     string
-	projectsURL   string
-	githostURL    string
-	artifactsURL  string
+	domain       string
+	registryHost string
+	serviceBase  string
+	idpURL       string
+	eventsURL    string
+	projectsURL  string
+	githostURL   string
+	artifactsURL string
 	// goModulePrefix is what the platform's own Go modules start with (qits-4823): no address, so
 	// it need not be the domain's.
 	goModulePrefix string
@@ -79,7 +77,6 @@ func NewAddresses(cfg config.Config) *Addresses {
 	}
 	if d != "" {
 		a.serviceBase = "https://system.qits." + d
-		a.networkAccess = "https://network-access.qits." + d + "/network-access"
 		// The node mirror's bases, as the Java TargetAddresses gave them (qits-4052):
 		// the mirror adds /events/… and /projects/api/… itself, and reads git under /git.
 		a.eventsURL = "https://events.qits." + d
@@ -106,9 +103,8 @@ func (a *Addresses) RequireConfigured() error {
 	return nil
 }
 
-func (a *Addresses) ServiceBase() string      { return a.serviceBase }
-func (a *Addresses) RegistryHost() string     { return a.registryHost }
-func (a *Addresses) NetworkAccessURL() string { return a.networkAccess }
+func (a *Addresses) ServiceBase() string  { return a.serviceBase }
+func (a *Addresses) RegistryHost() string { return a.registryHost }
 func (a *Addresses) TokenURL() string {
 	if a.domain != "" {
 		return "https://idp.qits." + a.domain + "/idp/token"
@@ -387,10 +383,6 @@ func (s *InstallScript) render(image, ver string) (string, error) {
 	if !reVersion.MatchString(ver) {
 		return "", syserr.ServiceUnavailable("", fmt.Sprintf("A runner install script cannot carry the runner version '%s'", ver))
 	}
-	netURL := s.addresses.NetworkAccessURL()
-	if netURL != "" && !reNetworkAccessURL.MatchString(netURL) {
-		return "", syserr.ServiceUnavailable("", fmt.Sprintf("A runner install script cannot carry the network-access URL '%s'", netURL))
-	}
 	tuning := []string{
 		protocol.EnvPrefix + "DOCKER_TIMEOUT",
 		protocol.EnvPrefix + "PULL_TIMEOUT",
@@ -401,17 +393,16 @@ func (s *InstallScript) render(image, ver string) (string, error) {
 	}
 	out := installScriptTemplate
 	repls := map[string]string{
-		"IMAGE":              image,
-		"ENV_PREFIX":         protocol.EnvPrefix,
-		"NAME_PREFIX":        protocol.NamePrefix,
-		"LABEL_ROOT":         protocol.LabelRoot,
-		"STATE_DIR":          protocol.StateDir,
-		"PAGE":               "the System UI's Targets page",
-		"TUNING":             strings.Join(tuning, " "),
-		"NETWORK_ACCESS_URL": netURL,
-		"HOST_CGROUP":        "    -v " + hostCgroupBind + " \\\n",
-		"KERNEL_LOG":         kernelLogBlock,
-		"KVM":                kvmBlock,
+		"IMAGE":       image,
+		"ENV_PREFIX":  protocol.EnvPrefix,
+		"NAME_PREFIX": protocol.NamePrefix,
+		"LABEL_ROOT":  protocol.LabelRoot,
+		"STATE_DIR":   protocol.StateDir,
+		"PAGE":        "the System UI's Targets page",
+		"TUNING":      strings.Join(tuning, " "),
+		"HOST_CGROUP": "    -v " + hostCgroupBind + " \\\n",
+		"KERNEL_LOG":  kernelLogBlock,
+		"KVM":         kvmBlock,
 	}
 	for k, v := range repls {
 		marker := "{{" + k + "}}"
@@ -433,10 +424,10 @@ func (s *InstallScript) render(image, ver string) (string, error) {
 //	curl -fsSL --connect-timeout 15 --speed-limit 1 --speed-time 30 -H 'Authorization: Bearer <t>' <service base>/system/api/targets/install.sh | sudo env \
 //	  QITS_SYSTEM_RUNNER_URL='…' QITS_SYSTEM_RUNNER_ID='…' QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN='<t>' QITS_SYSTEM_RUNNER_SLOTS='…' sh
 //
-// This service is private, so the machine must reach the private network before the line is run. The
-// script joins it to the old VPN. The connect timeout is for a machine that does not: it is told so
-// in 15 seconds and not in minutes. The speed limits end a load that gets nothing for 30 seconds, and
-// leave a slow one its time. The token stays in curl's arguments: sudo's have it too, for longer.
+// This service is private, so the machine must reach the private network before the line is run.
+// The connect timeout is for a machine that does not: it is told so in 15 seconds and not in
+// minutes. The speed limits end a load that gets nothing for 30 seconds, and leave a slow one its
+// time. The token stays in curl's arguments: sudo's have it too, for longer.
 func (s *InstallScript) Line(targetID, registrationToken string, slots int) (string, error) {
 	base := strings.TrimRight(s.addresses.ServiceBase(), "/")
 	if !reURL.MatchString(base) {
