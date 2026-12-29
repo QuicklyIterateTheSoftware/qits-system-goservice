@@ -271,10 +271,11 @@ type ErrorBody struct {
 	Message string `json:"message,omitempty"`
 }
 
-// HostCleanup: What a target's runner may clean on its node (qits-4262). OWN, the default:
-// only dangling images and build cache; every other image and every volume is kept
-// OUT_OF_SCOPE. NODE: also unused, unpinned tagged images and anonymous unused volumes, for a
-// node the platform has to itself. People's own machines stay OWN
+// HostCleanup: Which unused images a target's runner may remove when a clean-up of images is
+// asked for (qits-4262). OWN, the default: only dangling images; every other image is kept
+// OUT_OF_SCOPE. NODE: also unused, unpinned tagged images, for a node the platform has to
+// itself. People's own machines stay OWN. The node's agent cleans up by itself and does not
+// read it (qits-5496)
 type HostCleanup struct{ isHostCleanup string }
 
 // The values of HostCleanup. There are no others: the zero HostCleanup is no value, and is not written.
@@ -1223,8 +1224,8 @@ type Target struct {
 	// POST /system/api/targets/{id}/node-mirror/reset, applied by the runner at its next ack; the
 	// runner's nodeMirror health check reports the generation it applied
 	MirrorResets map[string]TargetMirrorReset `json:"mirrorResets"`
-	// What the target's runner may clean on its node (qits-4262), sent in every Estate. Set by
-	// PATCH hostCleanup
+	// Which unused images the target's runner may remove on request (qits-4262), sent in every
+	// Estate. Set by PATCH hostCleanup
 	HostCleanup HostCleanup `json:"hostCleanup"`
 	// The release memory the target offers to RELEASE leases, in MB (qits-3371); null when it
 	// offers none. Set by PATCH releaseMemory
@@ -1292,11 +1293,12 @@ type TargetBuildCacheGcRequest struct {
 	// A dry run, the default, reports what would go and removes nothing. false (--no-dry-run)
 	// removes
 	DryRun *bool `json:"dryRun"`
-	// What the host's build cache is pruned down to, at least 0; absent or null is the runner's
-	// default
+	// What a runner from before qits-5496 prunes Docker's own build cache down to, at least 0;
+	// absent or null is its default. A newer runner ignores it and leaves that cache alone
 	KeepStorageBytes *int64 `json:"keepStorageBytes"`
-	// What each buildx builder's cache is pruned down to, at least 0; absent or null is the
-	// runner's default. The runner's own builder is cleaned by keepImages instead
+	// What a runner from before qits-5496 prunes each buildx builder's cache down to, at least 0;
+	// absent or null is its default. A newer runner ignores it. The runner's own builder is
+	// cleaned by keepImages instead
 	BuilderKeepStorageBytes *int64 `json:"builderKeepStorageBytes"`
 	// The images in use, as name:tag. The runner's own builder keeps their layers, those of its
 	// open and its latest builds, and the newest release of each image, and deletes the rest.
@@ -2031,33 +2033,6 @@ type TargetUsageLeases struct {
 	Queued int32 `json:"queued"`
 }
 
-// TargetVolumeGcFailure is the document's schema.
-type TargetVolumeGcFailure struct {
-	Name  string `json:"name,omitempty"`
-	Error string `json:"error,omitempty"`
-}
-
-// TargetVolumeGcOutcome is the document's schema.
-type TargetVolumeGcOutcome struct {
-	Name   string `json:"name,omitempty"`
-	Reason string `json:"reason,omitempty"`
-}
-
-// TargetVolumeGcReport: The runner's report, as qits-containers-service's VolumeGcResponse
-// spelled it, with the scope it applied. Kept reasons: IN_USE, NAMED, TOO_YOUNG,
-// OUT_OF_SCOPE; removed: ANONYMOUS_UNUSED
-type TargetVolumeGcReport struct {
-	DryRun          *bool                   `json:"dryRun,omitempty"`
-	Examined        *int32                  `json:"examined,omitempty"`
-	RemovedByReason map[string]int32        `json:"removedByReason,omitempty"`
-	KeptByReason    map[string]int32        `json:"keptByReason,omitempty"`
-	Removed         []TargetVolumeGcOutcome `json:"removed,omitempty"`
-	Kept            []TargetVolumeGcOutcome `json:"kept,omitempty"`
-	Failed          []TargetVolumeGcFailure `json:"failed,omitempty"`
-	// The scope the runner applied
-	Scope HostCleanup `json:"scope,omitzero"`
-}
-
 // TargetTunnelPause is the document's schema.
 type TargetTunnelPause struct {
 	// The owners' references of the leases, workspaces for example, that run on without the
@@ -2085,16 +2060,6 @@ type TargetUseOff struct {
 type TargetUseOffRequest struct {
 	// Why, in one line, for the audit
 	Reason string `json:"reason"`
-}
-
-// TargetVolumeGcRequest is the document's schema.
-type TargetVolumeGcRequest struct {
-	// A dry run, the default, reports what would go and removes nothing. false (--no-dry-run)
-	// removes
-	DryRun *bool `json:"dryRun"`
-	// An ISO-8601 duration (PT1H): a volume younger than it is kept TOO_YOUNG. Absent, null or
-	// blank is the runner's default
-	MinAge *string `json:"minAge"`
 }
 
 // TargetsUsage is the document's schema.
@@ -4510,9 +4475,6 @@ var OpGcTargetBuildCache = apicall.Operation{ID: "gcTargetBuildCache", Pattern: 
 
 // OpGcTargetImages is the operation gcTargetImages.
 var OpGcTargetImages = apicall.Operation{ID: "gcTargetImages", Pattern: "POST /system/api/targets/{id}/docker/gc/images"}
-
-// OpGcTargetVolumes is the operation gcTargetVolumes.
-var OpGcTargetVolumes = apicall.Operation{ID: "gcTargetVolumes", Pattern: "POST /system/api/targets/{id}/docker/gc/volumes"}
 
 // OpTargetVolumeSizes is the operation targetVolumeSizes.
 var OpTargetVolumeSizes = apicall.Operation{ID: "targetVolumeSizes", Pattern: "GET /system/api/targets/{id}/docker/volume-sizes"}
@@ -6949,17 +6911,13 @@ type TargetDockerControllerEndpoints interface {
 	// The target's docker disk use (docker system df): images, containers, volumes, build cache
 	TargetDiskUsage(ctx context.Context, call TargetDiskUsageCall) (TargetDiskUsageAnswer, error)
 	// GcTargetBuildCache answers POST /system/api/targets/{id}/docker/gc/build-cache.
-	// Prune the target's build cache (host cleanup, qits-4262)
+	// Clean the image builder of the target's runner (host cleanup, qits-4262)
 	// It is raw: the runner's report goes out as it sent it
 	GcTargetBuildCache(w http.ResponseWriter, r *http.Request)
 	// GcTargetImages answers POST /system/api/targets/{id}/docker/gc/images.
 	// Remove the target's unused images within its host cleanup scope (qits-4262)
 	// It is raw: the runner's report goes out as it sent it
 	GcTargetImages(w http.ResponseWriter, r *http.Request)
-	// GcTargetVolumes answers POST /system/api/targets/{id}/docker/gc/volumes.
-	// Remove the target's anonymous unused volumes within its host cleanup scope (qits-4262)
-	// It is raw: the runner's report goes out as it sent it
-	GcTargetVolumes(w http.ResponseWriter, r *http.Request)
 	// TargetVolumeSizes answers GET /system/api/targets/{id}/docker/volume-sizes.
 	// The sizes of the runner's own volumes, as docker measures them (docker system df -v)
 	TargetVolumeSizes(ctx context.Context, call TargetVolumeSizesCall) (TargetVolumeSizesAnswer, error)
@@ -7005,7 +6963,6 @@ func RegisterTargetDockerController(mux apicall.Mux, h TargetDockerControllerEnd
 	}, options...)))
 	mux.Handle(OpGcTargetBuildCache.Pattern, gate(OpGcTargetBuildCache, http.HandlerFunc(h.GcTargetBuildCache)))
 	mux.Handle(OpGcTargetImages.Pattern, gate(OpGcTargetImages, http.HandlerFunc(h.GcTargetImages)))
-	mux.Handle(OpGcTargetVolumes.Pattern, gate(OpGcTargetVolumes, http.HandlerFunc(h.GcTargetVolumes)))
 	mux.Handle(OpTargetVolumeSizes.Pattern, gate(OpTargetVolumeSizes, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.TargetVolumeSizes(ctx, TargetVolumeSizesCall{c})
 		return a.isTargetVolumeSizesAnswer, err

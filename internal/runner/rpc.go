@@ -150,7 +150,7 @@ func OpWait(op string) time.Duration {
 	switch op {
 	case protocol.DockerOpDiskUsage, protocol.DockerOpVolumeSizes:
 		return DiskUsageWait
-	case protocol.DockerOpGCImages, protocol.DockerOpGCVolumes, protocol.DockerOpGCBuildCache:
+	case protocol.DockerOpGCImages, protocol.DockerOpGCBuildCache:
 		return HostCleanupWait
 	default:
 		return 0

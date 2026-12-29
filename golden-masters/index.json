@@ -292,25 +292,6 @@
           }
         },
         {
-          "operationId": "gcTargetVolumes",
-          "method": "POST",
-          "path": "/system/api/targets/{targetId}/docker/gc/volumes",
-          "body": {
-            "dryRun": true,
-            "minAge": "PT1H"
-          },
-          "status": 200,
-          "file": "a-connected-target-with-a-lease-container/gcTargetVolumes.json",
-          "frozen": {
-            "ids": [
-              "$.targetId"
-            ],
-            "instants": [],
-            "strings": [],
-            "listFilteredTo": null
-          }
-        },
-        {
           "operationId": "takeTargetUsesAway",
           "method": "POST",
           "path": "/system/api/targets/{targetId}/use-off",

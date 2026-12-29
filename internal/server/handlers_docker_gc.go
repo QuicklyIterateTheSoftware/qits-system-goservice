@@ -13,10 +13,12 @@ import (
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
-// A target's host cleanup (qits-4262): POST /system/api/targets/{id}/docker/gc/images | volumes |
+// A target's host cleanup (qits-4262): POST /system/api/targets/{id}/docker/gc/images |
 // build-cache. Each validates its body, relays it to the target's runner as a docker frame whose
 // gc carries the request JSON, and answers the runner's report without its targetId. What the runner may remove
 // is the target's hostCleanup scope, which reaches it in every Estate, never this request.
+// Images are for a disk that fills up: the agent of a node cleans up by itself, but takes no order
+// (qits-5496).
 
 func (s *Server) GcTargetImages(w http.ResponseWriter, r *http.Request) {
 	body, err := decode[apigen.TargetImageGcRequest](w, r)
@@ -43,23 +45,6 @@ func (s *Server) GcTargetImages(w http.ResponseWriter, r *http.Request) {
 		Keep         []string `json:"keep"`
 		KeepPrefixes []string `json:"keepPrefixes"`
 	}{gcDryRun(body.DryRun), minAge, keep, keepPrefixes})
-}
-
-func (s *Server) GcTargetVolumes(w http.ResponseWriter, r *http.Request) {
-	body, err := decode[apigen.TargetVolumeGcRequest](w, r)
-	if err != nil {
-		syserr.WriteError(w, err)
-		return
-	}
-	minAge, err := gcMinAge(body.MinAge)
-	if err != nil {
-		syserr.WriteError(w, err)
-		return
-	}
-	s.relayTargetGC(w, r, protocol.DockerOpGCVolumes, struct {
-		DryRun bool    `json:"dryRun"`
-		MinAge *string `json:"minAge"`
-	}{gcDryRun(body.DryRun), minAge})
 }
 
 func (s *Server) GcTargetBuildCache(w http.ResponseWriter, r *http.Request) {

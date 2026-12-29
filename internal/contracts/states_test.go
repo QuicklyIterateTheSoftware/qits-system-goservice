@@ -900,8 +900,6 @@ func dockerAnswer(req map[string]any) map[string]any {
 		return okResp(`{"backAt":"2026-01-01T00:15:00Z"}`)
 	case "USE_OFF":
 		return okResp(`{"said":"Nothing of the shared networks is left here. The agent runs again."}`)
-	case "GC_VOLUMES":
-		return okResp(`{"dryRun":true,"examined":1,"removedByReason":{},"keptByReason":{"OUT_OF_SCOPE":1},"removed":[],"kept":[{"name":"` + gmLeaseVolume + `","reason":"OUT_OF_SCOPE"}],"failed":[],"scope":"OWN","targetId":"` + gmTargetID + `"}`)
 	case "GC_BUILD_CACHE":
 		return okResp(`{"dryRun":true,"host":{"reclaimedBytes":0,"detail":"dry run: would prune down to 10737418240 bytes","error":null},"builders":[],"scope":"OWN","targetId":"` + gmTargetID + `"}`)
 	default:
