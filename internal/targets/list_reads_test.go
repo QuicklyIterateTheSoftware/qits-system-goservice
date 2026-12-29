@@ -1,6 +1,7 @@
 package targets_test
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -93,4 +94,38 @@ func TestListingTargetsAsksTheDatabaseOnceForAll(t *testing.T) {
 			t.Errorf("%s: %+v", row.Name, m)
 		}
 	}
+}
+
+// The capacity read takes both kinds of charges from one scan of the leases (qits-5595): the same as
+// the two queries say apart, also for a tie, a gone target and a lease that names no memory.
+func TestTheChargesOfOneScanAreThoseOfTheTwoQueries(t *testing.T) {
+	f := newOfflineFleet(t)
+	same := func(name string, pools int) {
+		t.Helper()
+		apart, together, err := f.svc.Charges(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := reflect.ValueOf(apart[1]).Len(); n != pools || !reflect.DeepEqual(apart, together) {
+			t.Errorf("%s, want %d pools: apart %v, together %v", name, pools, apart, together)
+		}
+	}
+	same("no lease", 0)
+	n := 0
+	lease := func(target *string, slot string, reserved bool, second int, spec string) {
+		n++
+		id := f.lease(slot, "suite", fmt.Sprint(n), nil, target, nil, "ENDED")
+		f.allocExec("update lease set granted_at=timestamptz '2026-06-01 12:00:00Z' + make_interval(secs => $2), reserved=$3, spec=$4::jsonb where id=$1", id, second, reserved, spec)
+	}
+	memory := func() string { return fmt.Sprintf(`{"limits":{"memory":"%dm"}}`, 100+n) }
+	lease(&f.lab, "WORKSPACE", false, 1, memory())
+	same("one lease", 1)
+	for i := range 60 {
+		lease([]*string{&f.lab, &f.lab2, nil}[i%3], []string{"RELEASE", "WORKSPACE", "WORKSPACE", "IMAGE_BUILD"}[i%4], i%4 == 2, 2+i/24, memory())
+	}
+	same("ties and gone targets", 4)
+	lease(nil, "WORKSPACE", false, 100, memory())
+	same("the newest has no target", 4)
+	lease(&f.lab, "RELEASE", false, 101, `{}`)
+	same("the newest names no memory", 3)
 }
