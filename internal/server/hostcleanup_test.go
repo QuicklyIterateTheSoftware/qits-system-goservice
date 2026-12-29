@@ -160,7 +160,7 @@ func TestHostCleanupRefusesAReportThatIsNoJSONObject(t *testing.T) {
 	for _, report := range []string{"", "no json", "null", "[]", `"t"`} {
 		g := &gcRunner{}
 		g.install(s, func(req map[string]any) map[string]any { return dockerResult(req, "OK", report) })
-		status, body := s.rawCall(s.alice, "POST", "/system/api/targets/"+s.lab+"/docker/gc/volumes", "")
+		status, body := s.rawCall(s.alice, "POST", "/system/api/targets/"+s.lab+"/docker/gc/images", "")
 		if status != 502 || !strings.Contains(body, "with no JSON report") {
 			t.Errorf("report %q: status = %d, want 502; body = %s", report, status, body)
 		}
@@ -174,7 +174,7 @@ func TestHostCleanupDefaultsToADryRun(t *testing.T) {
 
 	for _, c := range []struct{ path, body, op, gc string }{
 		{"images", "", "GC_IMAGES", `{"dryRun":true,"keep":[],"keepPrefixes":[],"minAge":null}`},
-		{"volumes", `{"minAge":"PT1H"}`, "GC_VOLUMES", `{"dryRun":true,"minAge":"PT1H"}`},
+		{"images", `{"minAge":"PT1H"}`, "GC_IMAGES", `{"dryRun":true,"keep":[],"keepPrefixes":[],"minAge":"PT1H"}`},
 		{"build-cache", `{"dryRun":null}`, "GC_BUILD_CACHE", `{"builderKeepStorageBytes":null,"dryRun":true,"keepStorageBytes":null}`},
 		{"build-cache", `{"dryRun":false,"keepStorageBytes":10737418240,"builderKeepStorageBytes":5368709120}`, "GC_BUILD_CACHE",
 			`{"builderKeepStorageBytes":5368709120,"dryRun":false,"keepStorageBytes":10737418240}`},
@@ -200,6 +200,19 @@ func TestHostCleanupDefaultsToADryRun(t *testing.T) {
 	}
 }
 
+// qits-5496: no clean-up of volumes can be asked for, and the runner hears nothing of the attempt.
+func TestHostCleanupHasNoDoorForVolumes(t *testing.T) {
+	s := connectedLab(t)
+	g := &gcRunner{}
+	g.install(s, func(req map[string]any) map[string]any { return dockerResult(req, "OK", `{}`) })
+	if status, body := s.rawCall(s.alice, "POST", "/system/api/targets/"+s.lab+"/docker/gc/volumes", `{"dryRun":false}`); status != 404 {
+		t.Errorf("status = %d, want 404; body = %s", status, body)
+	}
+	if n := len(g.sent()); n != 0 {
+		t.Errorf("runner got %d frames, want 0", n)
+	}
+}
+
 func TestHostCleanupRefusesAMalformedBodyWithoutAskingTheRunner(t *testing.T) {
 	s := connectedLab(t)
 	g := &gcRunner{}
@@ -211,8 +224,8 @@ func TestHostCleanupRefusesAMalformedBodyWithoutAskingTheRunner(t *testing.T) {
 		{"images", `{"minAge":"P1Y"}`},
 		{"images", `{"minAge":"-PT1H"}`},
 		{"images", `{"keep":"registry/a:1"}`},
-		{"volumes", `{"minAge":"yesterday"}`},
-		{"volumes", `{"dryRun":"yes"}`},
+		{"images", `{"minAge":"yesterday"}`},
+		{"images", `{"dryRun":"yes"}`},
 		{"build-cache", `{"keepStorageBytes":-1}`},
 		{"build-cache", `not json`},
 	} {
@@ -242,8 +255,8 @@ func TestHostCleanupMapsTheRunnersAnswer(t *testing.T) {
 		t.Errorf("FAILED: status = %d body = %v, want 502 carrying the runner's detail", status, obj)
 	}
 
-	answer["next"] = map[string]any{"type": protocol.TypeDockerResult, "status": "REFUSED", "body": "unknown op: GC_VOLUMES"}
-	status, obj, _ = s.call(s.alice, "POST", "/system/api/targets/"+s.lab+"/docker/gc/volumes", `{"dryRun":true}`)
+	answer["next"] = map[string]any{"type": protocol.TypeDockerResult, "status": "REFUSED", "body": "unknown op: GC_BUILD_CACHE"}
+	status, obj, _ = s.call(s.alice, "POST", "/system/api/targets/"+s.lab+"/docker/gc/build-cache", `{"dryRun":true}`)
 	if status != 409 || obj["message"] != "the runner on lab is too old for host cleanup" {
 		t.Errorf("REFUSED: status = %d body = %v, want 409 the runner on lab is too old for host cleanup", status, obj)
 	}
@@ -265,7 +278,7 @@ func TestHostCleanupAnUnknownOrUnconnectedTarget(t *testing.T) {
 	if status != 404 {
 		t.Errorf("unknown target: status = %d body = %v, want 404", status, obj)
 	}
-	status, obj, _ = s.call(s.alice, "POST", "/system/api/targets/no-such-target/docker/gc/volumes", `{}`)
+	status, obj, _ = s.call(s.alice, "POST", "/system/api/targets/no-such-target/docker/gc/build-cache", `{}`)
 	if status != 404 {
 		t.Errorf("unknown target name: status = %d body = %v, want 404", status, obj)
 	}

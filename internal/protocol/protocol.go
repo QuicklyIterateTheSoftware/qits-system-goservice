@@ -576,7 +576,6 @@ const (
 	DockerOpVolumeSizes = "VOLUME_SIZES"
 	// The host cleanup ops (qits-4262): unnamed, each carrying its request as the frame's gc.
 	DockerOpGCImages     = "GC_IMAGES"
-	DockerOpGCVolumes    = "GC_VOLUMES"
 	DockerOpGCBuildCache = "GC_BUILD_CACHE"
 	// What an admin may ask of the machine itself (nodes-15), only of a runner with CapabilityNodeModes.
 	DockerOpTunnelPause = "TUNNEL_PAUSE"

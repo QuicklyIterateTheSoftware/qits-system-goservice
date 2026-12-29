@@ -204,19 +204,23 @@ target's runner. A login that is present settles it at once, and nothing is rene
 
 ## Host cleanup and its scope (qits-4262)
 
+**The agent of a node cleans it up by itself** (nodes-16, `qits nodes cleanups list`), and it has no
+way to be asked for a run. So `gc/images` stays for a person whose disk fills up, until nodes-control
+has one (nodes-109). `gc/build-cache` brings the pins to the runner's own builder (qits-5447). Nothing here
+removes volumes any more (qits-5496).
+
 Each target's host cleanup runs on its runner, relayed over the control socket like the other
 `/system/api/targets/{id}/docker/*` doors (`{id}` is the target's id or name):
 
 - `POST /system/api/targets/{id}/docker/gc/images` — `{dryRun, minAge, keep[], keepPrefixes[]}`,
   the body qits-containers-service's `gc/images` took
-- `POST /system/api/targets/{id}/docker/gc/volumes` — `{dryRun, minAge}`
 - `POST /system/api/targets/{id}/docker/gc/build-cache` — `{dryRun, keepStorageBytes, builderKeepStorageBytes, keepImages[]}`;
   the runner's own builder is cleaned by `keepImages`, the images in use, never by size (qits-5447)
 
 An absent or null `dryRun` is a dry run: nothing is removed unless the caller says so. `minAge` is
 an ISO-8601 duration as `java.time.Duration.parse` reads it (`PT2H`, `P1D`); anything else, or a
 negative keep-storage, answers 400 and the runner is not asked. The request goes to the runner as
-the docker frame's `gc` (the op `GC_IMAGES`, `GC_VOLUMES` or `GC_BUILD_CACHE`), and the answer is
+the docker frame's `gc` (the op `GC_IMAGES` or `GC_BUILD_CACHE`), and the answer is
 the runner's report verbatim — qits-containers-service's response shapes plus the `scope` it
 applied and the `targetId`. 404 no such target; 409 `TARGET_OFFLINE` when its runner is not
 connected, `RUNNER_TOO_OLD` ("the runner on <target> is too old for host cleanup") when the runner
@@ -229,12 +233,12 @@ qits-orchestrator's peer calls carry.
 What a runner may remove is its target's `hostCleanup`, never the request: shown on the Target
 resource, set with `PATCH /system/api/targets/{id}` `{"hostCleanup": "NODE"}` (OWN or NODE, any
 case; absent or null leaves it) and sent in every Estate frame as `hostCleanup` — a change sends
-the estate to a connected runner at once. The runner applies the latest to the on-demand doors and
-to its scheduled housekeeping pass.
+the estate to a connected runner at once. The runner applies the latest to `gc/images`, and to its scheduled housekeeping
+pass as long as it has one (it ends with qits-5496).
 
-- `OWN` (the default, `host_cleanup` defaults to it): only dangling images and build cache go;
-  every other image and every volume is kept `OUT_OF_SCOPE`.
-- `NODE`: also unused, unpinned tagged images and anonymous unused volumes — for a node the
+- `OWN` (the default, `host_cleanup` defaults to it): only dangling images go; every other image
+  is kept `OUT_OF_SCOPE`.
+- `NODE`: also unused, unpinned tagged images — for a node the
   platform has to itself, such as `localhost`. People's own machines (`qits-laptop`,
   `workstation`) stay `OWN`.
 

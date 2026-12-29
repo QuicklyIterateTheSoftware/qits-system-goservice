@@ -418,14 +418,6 @@
           "cardinality": "single"
         },
         {
-          "operationId": "gcTargetVolumes",
-          "method": "POST",
-          "path": "/system/api/targets/{id}/docker/gc/volumes",
-          "dto": "TargetVolumeGcReport",
-          "kind": "schema",
-          "cardinality": "single"
-        },
-        {
           "operationId": "getLease",
           "method": "GET",
           "path": "/system/api/leases/{id}",

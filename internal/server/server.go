@@ -196,7 +196,6 @@ var rules = map[apicall.Operation]rule{
 	apigen.OpTargetDiskUsage:                 {rolesOperatorSystem, false},
 	apigen.OpGcTargetBuildCache:              {rolesOperatorSystem, false},
 	apigen.OpGcTargetImages:                  {rolesOperatorSystem, false},
-	apigen.OpGcTargetVolumes:                 {rolesOperatorSystem, false},
 	apigen.OpTargetVolumeSizes:               {rolesOperator, false},
 	apigen.OpListTargetVolumes:               {rolesOperator, false},
 	apigen.OpInspectTargetVolume:             {rolesOperator, false},
