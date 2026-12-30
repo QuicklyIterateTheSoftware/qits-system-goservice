@@ -3676,22 +3676,6 @@ paths:
     get:
       summary: Containers
       operationId: listNodeContainers
-      x-qits-action:
-        version: 1
-        command: swarm containers list
-        summary: List the running containers of a node (docker ps).
-        notes:
-        - "HTTP 409 NODE_REMOTE: only the node qits-system runs on can be read."
-        - A target's own containers are in `qits targets docker ps`.
-        - Any credential may call it, qits:agent included.
-        examples:
-        - qits swarm containers list --node local
-        - qits swarm containers list --node local --all
-        args:
-          id: { option: --node, completes: swarm nodes list }
-          all: {}
-        output:
-          columns: [name, image, state, status, health, ports, id]
       parameters:
       - name: id
         description: The node's hostname, or local for the node qits-system runs on, the only one that
@@ -3819,26 +3803,6 @@ paths:
     get:
       summary: Logs
       operationId: getContainerLogs
-      x-qits-action:
-        version: 1
-        command: swarm containers logs
-        summary: Print the end of one container's log.
-        notes:
-        - "HTTP 409 NODE_REMOTE: only the node qits-system runs on can be read."
-        - "HTTP 404: no such container."
-        - Any credential may call it, qits:agent included.
-        examples:
-        - qits swarm containers logs --node local --container qits-edge
-        - qits swarm containers logs --node local --container qits-edge --tail 50
-        args:
-          id: { option: --node, completes: swarm nodes list }
-          cid: { option: --container, completes: swarm containers list }
-          tail: {}
-        output:
-          text: text
-          warn:
-            truncated: "The log was cut: it is larger than one answer holds. Ask for a smaller
-              --tail."
       parameters:
       - name: cid
         description: The container's name or id.
@@ -3917,19 +3881,6 @@ paths:
     get:
       summary: Images
       operationId: listNodeImages
-      x-qits-action:
-        version: 1
-        command: swarm images list
-        summary: List the docker images a node holds.
-        notes:
-        - "HTTP 409 NODE_REMOTE: only the node qits-system runs on can be read."
-        - Any credential may call it, qits:agent included.
-        examples:
-        - qits swarm images list --node local
-        args:
-          id: { option: --node, completes: swarm nodes list }
-        output:
-          columns: [repository, tag, size, createdSince, containers, id]
       parameters:
       - name: id
         description: The node's hostname, or local for the node qits-system runs on, the only one that
@@ -3984,19 +3935,6 @@ paths:
     get:
       summary: Networks
       operationId: listNodeNetworks
-      x-qits-action:
-        version: 1
-        command: swarm networks list
-        summary: List the docker networks a node knows.
-        notes:
-        - "HTTP 409 NODE_REMOTE: only the node qits-system runs on can be read."
-        - Any credential may call it, qits:agent included.
-        examples:
-        - qits swarm networks list --node local
-        args:
-          id: { option: --node, completes: swarm nodes list }
-        output:
-          columns: [name, driver, scope, internal, ipv6, createdAt, id]
       parameters:
       - name: id
         description: The node's hostname, or local for the node qits-system runs on, the only one that
@@ -4051,19 +3989,6 @@ paths:
     get:
       summary: Volumes
       operationId: listNodeVolumes
-      x-qits-action:
-        version: 1
-        command: swarm volumes list
-        summary: List the docker volumes a node holds, and whether each is unused.
-        notes:
-        - "HTTP 409 NODE_REMOTE: only the node qits-system runs on can be read."
-        - Any credential may call it, qits:agent included.
-        examples:
-        - qits swarm volumes list --node local
-        args:
-          id: { option: --node, completes: swarm nodes list }
-        output:
-          columns: [name, driver, scope, unused, mountpoint, createdAt]
       parameters:
       - name: id
         description: The node's hostname, or local for the node qits-system runs on, the only one that
@@ -4280,16 +4205,6 @@ paths:
     get:
       summary: Configs
       operationId: listSwarmConfigs
-      x-qits-action:
-        version: 1
-        command: swarm configs list
-        summary: "List the swarm's configs: name, and when each was created and updated."
-        notes:
-        - Any credential may call it, qits:agent included.
-        examples:
-        - qits swarm configs list
-        output:
-          columns: [name, createdAt, updatedAt, id]
       responses:
         "200":
           description: OK
@@ -4330,21 +4245,6 @@ paths:
     get:
       summary: Config
       operationId: getSwarmConfig
-      x-qits-action:
-        version: 1
-        command: swarm configs show
-        summary: Show one swarm config with its content.
-        notes:
-        - A config that holds binary data shows `binary` true and no content.
-        - "HTTP 404: no such config."
-        - Any credential may call it, qits:agent included.
-        examples:
-        - qits swarm configs show --config qits-edge-vhosts
-        args:
-          id: { option: --config, completes: swarm configs list }
-        output:
-          columns: [name, createdAt, updatedAt, binary, id]
-          text: data
       parameters:
       - name: id
         description: The config's name or id.
@@ -4402,19 +4302,6 @@ paths:
     get:
       summary: Nodes
       operationId: listSwarmNodes
-      x-qits-action:
-        version: 1
-        command: swarm nodes list
-        summary: "List the nodes of the platform's own swarm: role, status, availability,
-          manager status and docker version."
-        notes:
-        - "`self` marks the node qits-system runs on."
-        - Any credential may call it, qits:agent included.
-        examples:
-        - qits swarm nodes list
-        output:
-          columns: [hostname, role, status, availability, managerStatus, engineVersion,
-            self, id]
       responses:
         "200":
           description: OK
@@ -4455,22 +4342,6 @@ paths:
     get:
       summary: Node
       operationId: getSwarmNode
-      x-qits-action:
-        version: 1
-        command: swarm nodes show
-        summary: "Show one node of the swarm: its role and status, address, system, CPUs and
-          memory."
-        notes:
-        - "-o json adds its labels."
-        - "HTTP 404: no such node."
-        - Any credential may call it, qits:agent included.
-        examples:
-        - qits swarm nodes show --node self
-        args:
-          id: { option: --node, completes: swarm nodes list }
-        output:
-          columns: [id, hostname, role, status, availability, managerStatus, engineVersion,
-            address, os, architecture, cpus, memoryBytes, self, createdAt, updatedAt]
       parameters:
       - name: id
         description: The node's id or hostname, or self.
@@ -4528,20 +4399,6 @@ paths:
     get:
       summary: Node tasks
       operationId: listSwarmNodeTasks
-      x-qits-action:
-        version: 1
-        command: swarm nodes tasks
-        summary: "List the tasks swarm placed on one node, ended ones included: each task's
-          state, wanted state, image and error."
-        notes:
-        - "HTTP 404: no such node."
-        - Any credential may call it, qits:agent included.
-        examples:
-        - qits swarm nodes tasks --node self
-        args:
-          id: { option: --node, completes: swarm nodes list }
-        output:
-          columns: [name, state, desiredState, image, error, id]
       parameters:
       - name: id
         description: The node's id or hostname, or self.
@@ -4601,17 +4458,6 @@ paths:
     get:
       summary: Secrets
       operationId: listSwarmSecrets
-      x-qits-action:
-        version: 1
-        command: swarm secrets list
-        summary: List the swarm's secrets by name, with the services that use each.
-        notes:
-        - "Names only: docker never gives a secret's value back."
-        - Any credential may call it, qits:agent included.
-        examples:
-        - qits swarm secrets list
-        output:
-          columns: [name, usedBy, createdAt, updatedAt, id]
       responses:
         "200":
           description: OK
@@ -4708,25 +4554,6 @@ paths:
     get:
       summary: Service
       operationId: getSwarmService
-      x-qits-action:
-        version: 1
-        command: swarm services show
-        summary: "Show one service of the swarm: its image, replicas, ports, update and restart
-          rules, networks, mounts and tasks."
-        notes:
-        - "-o json lists its environment keys (never the values), networks, mounts and
-          tasks in full."
-        - "HTTP 404: no such service."
-        - Any credential may call it, qits:agent included.
-        examples:
-        - qits swarm services show --service dev-qits-ci
-        - qits swarm services show --service dev-qits-ci -o json
-        args:
-          id: { option: --service, completes: targets swarm-services }
-        output:
-          columns: [name, image, mode, replicas, ports, updateOrder, updateParallelism,
-            updateFailureAction, restartCondition, healthcheck, networks, mounts, tasks,
-            createdAt, updatedAt, id]
       parameters:
       - name: id
         description: The service's name or id.
@@ -8938,31 +8765,6 @@ x-qits-action-groups:
       how to undo that.
     - Listing is open to qits:agent. A purge needs qits:admin, qits:admin-agent or
       qits:desk-admin.
-  swarm:
-    summary: "The platform's own docker swarm, read by qits-system: its nodes, services,
-      configs and secrets, and the containers, images, networks and volumes of one
-      node."
-    notes:
-    - Every command here only reads, and takes qits:admin, qits:admin-agent,
-      qits:desk-admin, qits:system or qits:agent.
-    - "containers, images, networks and volumes read only the node qits-system runs on:
-      `--node local`."
-  swarm nodes:
-    summary: The nodes of the swarm.
-  swarm services:
-    summary: The services of the swarm.
-  swarm configs:
-    summary: The configs of the swarm.
-  swarm secrets:
-    summary: The secrets of the swarm, by name.
-  swarm containers:
-    summary: The containers of one node, and their logs.
-  swarm images:
-    summary: The docker images of one node.
-  swarm networks:
-    summary: The docker networks of one node.
-  swarm volumes:
-    summary: The docker volumes of one node.
   targets docker gc:
     summary: "Free a target's disk by hand: remove its unused images, as far as the target's
       host cleanup scope allows (OWN: dangling images only; NODE: also unused, unpinned tagged
