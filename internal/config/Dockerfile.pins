@@ -9,5 +9,5 @@
 # qits/qits-mirror-node-go, the Go mirror. A target with an image of its own
 # (`qits targets mirror-image set`) does not follow this line. qits/qits-mirror-node was the Java
 # mirror, which every node left on 2026-12-27; a target can no longer be set to it.
-ARG SYSTEM_RUNNER=registry.qits.${QITS_DOMAIN}/qits/qits-system-runner-go:2026.1230.135215
-ARG MIRROR_NODE=registry.qits.${QITS_DOMAIN}/qits/qits-mirror-node-go:2026.1230.133255
+ARG SYSTEM_RUNNER=registry.qits.${QITS_DOMAIN}/qits/qits-system-runner-go:2026.1230.153403
+ARG MIRROR_NODE=registry.qits.${QITS_DOMAIN}/qits/qits-mirror-node-go:2026.1230.152106
