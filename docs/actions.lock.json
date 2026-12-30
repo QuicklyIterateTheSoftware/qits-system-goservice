@@ -285,17 +285,6 @@
       ]
     },
     "targets list": {},
-    "targets login-check": {
-      "args": [
-        {
-          "names": [
-            "--target"
-          ],
-          "type": "string",
-          "required": true
-        }
-      ]
-    },
     "targets maintenance end": {
       "args": [
         {

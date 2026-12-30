@@ -6821,17 +6821,6 @@ paths:
     post:
       summary: Ask a connected target to probe its sign-in now
       operationId: requestTargetLoginCheck
-      x-qits-action:
-        version: 1
-        command: targets login-check
-        summary: Ask a connected target to probe its credential volume's sign-in again. The
-          result shows in a later `qits targets show` or `qits targets list`.
-        notes:
-        - "A disconnected target is refused: HTTP 409 TARGET_UNAVAILABLE."
-        examples:
-        - qits targets login-check --target localhost
-        args:
-          id: { option: "--target", completes: targets list }
       parameters:
       - name: id
         description: The target's name.
@@ -8697,6 +8686,7 @@ paths:
         - qits:admin-agent
         - qits:desk-admin
 x-qits-action-breaks:
+  targets login-check: Target sign-in moved to qits workspaces agents sign-in; targets login-check was removed from the CLI (qits-5830).
   targets update --release-memory: Releases run in containers of nodes-control, so a target offers them no memory (qits-6002).
 x-qits-action-groups:
   targets:
