@@ -1,5 +1,5 @@
 {
-  "formatVersion": 2,
+  "formatVersion": 3,
   "application": "qits-system",
   "entities": [
     {
@@ -9,6 +9,8 @@
       "reason": null,
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": [
         {
@@ -188,6 +190,8 @@
       "reason": "Once-per-case ledger of the sign-in issues this service filed at qits-projects; the issue itself is what a person reads, and the row only tells a pass whether one is open.",
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": []
     },
@@ -198,6 +202,8 @@
       "reason": "Restart-durable first-sighting timestamps for absent harness logins so the login-issues.confirm window survives service restarts without resetting (qits-4040).",
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": []
     },
@@ -208,6 +214,8 @@
       "reason": "Tombstone of a volume left on an offline node: the node's estate reads it as a purge, and the work volume a person reads is the work_volume row.",
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": []
     },
@@ -218,6 +226,8 @@
       "reason": null,
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": [
         {
@@ -317,6 +327,8 @@
       "reason": "History placement reads to size a release request; the request itself is qits-release's, and its live volume is the work_volume row.",
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": []
     },
@@ -327,6 +339,8 @@
       "reason": null,
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": [
         {
@@ -698,6 +712,8 @@
       "reason": null,
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": [
         {
@@ -717,6 +733,8 @@
       "reason": null,
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": [
         {
@@ -736,6 +754,8 @@
       "reason": null,
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": [
         {
@@ -755,6 +775,8 @@
       "reason": null,
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": [
         {
@@ -862,6 +884,8 @@
       "reason": null,
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": [
         {
@@ -881,6 +905,8 @@
       "reason": "Warm-images listener queue holding the newest slot image release per slot type seen during a catch-up, moved to warm_image once the consumer reaches the head of the log (qits-4286).",
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": []
     },
@@ -891,6 +917,8 @@
       "reason": null,
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": [
         {
