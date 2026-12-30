@@ -2710,24 +2710,20 @@ paths:
       x-qits-action:
         version: 1
         command: targets leases
-        summary: "Leases, oldest first: filter by target, slot type (workspace, release or image_build)
-          or state. Each lease shows its work key and, for a release lease, the MB of release
-          memory it takes (a QUEUED one: the MB it waits for). show reads one lease; end ends
-          one."
+        summary: "Leases, oldest first: filter by target, slot type (workspace or image_build)
+          or state. Each lease shows its work key. show reads one lease; end ends one."
         notes:
         - qits:system reads only its own leases.
         examples:
         - qits targets leases
         - qits targets leases --target localhost
         - qits targets leases --type workspace --state RUNNING
-        - qits targets leases --type release
-        - qits targets leases --type release --state QUEUED
         args:
           targetId: { option: "--target", completes: targets list }
           slotType: { option: "--type" }
           state: {}
         output:
-          columns: [id, slotType, ownerApp, ownerRef, workKey, state, targetName, releaseMemory,
+          columns: [id, slotType, ownerApp, ownerRef, workKey, state, targetName,
             detail, resolvers, resolversStale, requestedAt]
       parameters:
       - name: slotType
@@ -2883,7 +2879,7 @@ paths:
           id: { position: 1, label: lease id }
         output:
           columns: [id, slotType, ownerApp, ownerRef, state, detail, resolvers, resolversStale,
-            targetName, projectSlug, workKey, releaseMemory, priority, exitCode, oomKills,
+            targetName, projectSlug, workKey, priority, exitCode, oomKills,
             oomScope, oomKilled, memoryPeakBytes, requestedAt, grantedAt, startedAt,
             endedAt]
       parameters:
@@ -2943,14 +2939,13 @@ paths:
           then it is ENDED."
         - A lease already ENDING that an operator ends goes ENDED at once. That is the
           way out for a lease stuck in ENDING because its runner never reported.
-        - The owning service (qits-release, qits-workspaces) hears of it from the
+        - The owning service, such as qits-workspaces, hears of it from the
           lease's change event and lets go of its run or slot.
         - It needs qits:admin, qits:admin-agent or qits:desk-admin, which end any lease,
           or qits:system, which ends only its own (HTTP 403 NOT_YOUR_LEASE). qits:agent
           alone is refused (HTTP 403).
         - An operator's end is audited (target_audit, LEASE_END).
-        - "Ending a lease stops what runs in it: a release step, or an agent's workspace
-          container."
+        - "Ending a lease stops what runs in it, such as an agent's workspace container."
         examples:
         - qits targets leases end 3f2a9c1e-0000-4000-8000-000000000001
         - qits targets leases end 3f2a9c1e-0000-4000-8000-000000000001 --reason 'runner
@@ -2960,7 +2955,7 @@ paths:
           reason: {}
         output:
           columns: [id, slotType, ownerApp, ownerRef, state, detail, resolvers, resolversStale,
-            targetName, projectSlug, workKey, releaseMemory, priority, exitCode, oomKills,
+            targetName, projectSlug, workKey, priority, exitCode, oomKills,
             oomScope, oomKilled, memoryPeakBytes, requestedAt, grantedAt, startedAt,
             endedAt]
       parameters:
@@ -4709,21 +4704,18 @@ paths:
       x-qits-action:
         version: 1
         command: targets list
-        summary: "Every target, by name: its connection, version, slots, release memory, login,
+        summary: "Every target, by name: its connection, version, slots, login,
           quarantine and maintenance."
         notes:
         - "CONNECTION STATE UPGRADING: its runner takes no new leases, finishes its running
           ones, then restarts at the new version."
-        - "Release memory is the MB a target offers to release work, and what its release leases
-          take of it."
-        - "`qits targets show` and -o json have the rest: reservations, the release leases that
-          wait for memory, until when a maintenance lasts, and the host cleanup scope."
+        - "`qits targets show` and -o json have the rest: reservations, until when a maintenance lasts, and the host cleanup scope."
         examples:
         - qits targets list
         - qits targets list -o json
         output:
           columns: [name, connectionState, runnerVersion, used.workspace, used.desk, slotsTotal,
-            releaseMemory.used, releaseMemory.total, login.claude, login.kimi, login.agy, quarantined, maintenance.active]
+            login.claude, login.kimi, login.agy, quarantined, maintenance.active]
       responses:
         "200":
           description: "Every target, by name"
@@ -4925,13 +4917,12 @@ paths:
         version: 1
         command: targets usage
         summary: "Every target's live use, one row per node: whether its runner is online, CPU
-          busy, memory, release memory (MB) and storage used of total (the disk docker
+          busy, memory and storage used of total (the disk docker
           keeps its data on), its running and queued leases, and when its runner sent
           the figures."
         notes:
         - Each runner sends them every 5 seconds; an offline target shows its last.
-        - Running leases are its granted, running and ending ones, its standing release
-          preparer left out. Queued leases are the ones that can only run there.
+        - Running leases are its granted, running and ending ones. Queued leases are the ones that can only run there.
           `unplacedQueued` in -o json counts the queued leases any target may take.
         - An empty figure is one the runner could not read or has not sent since
           qits-system started.
@@ -4942,8 +4933,7 @@ paths:
         output:
           rows: targets
           columns: [name, online, connectionState, cpu.busyPercent, cpu.cores,
-            memory.usedBytes, memory.totalBytes, releaseMemory.used,
-            releaseMemory.total, storage.usedBytes, storage.totalBytes, leases.running,
+            memory.usedBytes, memory.totalBytes, storage.usedBytes, storage.totalBytes, leases.running,
             leases.queued, sampledAt]
       responses:
         "200":
@@ -5018,17 +5008,15 @@ paths:
         version: 2
         command: targets update
         summary: "Change a target's name, description, slot reservations, slot maximums, node memory
-          reserve, slots setting, node mirror, release memory or host cleanup. Only what is given is
+          reserve, slots setting, node mirror or host cleanup. Only what is given is
           sent and changes."
         notes:
         - "A reservation is a floor, not a limit: a type may use more while shared slots are
           free. A maximum is the limit: a type never runs more leases than that there. The slots
           setting is your ceiling on the target's slots total: the total is the smaller of it
           and what the target's memory holds."
-        - "--release-memory is the memory, in MB, the target offers to release work; the memory
-          of every other lease there is that much smaller."
-        - "`none` clears a maximum or the slots setting, puts the node memory reserve back on
-          the global one, and stops offering release memory."
+        - "`none` clears a maximum or the slots setting, and puts the node memory reserve back
+          on the global one."
         - "The node mirror only serves reads: publishing goes straight to qits-artifacts, and a
           built image straight to the registry."
         - "--name renames the target. Its id stays, and with it its runner, leases, sign-ins and
@@ -5040,11 +5028,7 @@ paths:
           MAXIMUM_BELOW_RESERVATION: a maximum would be below that type's reservation. HTTP 400
           SLOTS_EXCEED_MEMORY: the target's reported memory can never hold the maximum or the
           reservations; the message names the limit. HTTP 400 on --node-memory-reserve: the
-          service could not read the size. HTTP 400 RELEASE_MEMORY_EXCEEDS_MEMORY: the release
-          memory is above the target's memory less its node memory reserve; the message names
-          the most it can offer."
-        - "--release-memory none sends an explicit null; 0 is sent as 0. The service reads both
-          as \"offers none\"."
+          service could not read the size."
         - "`qits targets show` prints the slots total with where it comes from; `qits targets
           recalculate` works it out again at once."
         - "Turning --git-mirror on commissions the mirror's client at qits-idp first: HTTP 502
@@ -5066,8 +5050,6 @@ paths:
         - qits targets update --target localhost --artifacts-mirror on
         - qits targets update --target localhost --image-mirror on
         - qits targets update --target localhost --host-cleanup NODE
-        - qits targets update --target localhost --release-memory 8000
-        - qits targets update --target localhost --release-memory none
         args:
           id: { option: "--target", completes: targets list }
           body.name: {}
@@ -5081,12 +5063,11 @@ paths:
           body.gitMirror: { values: { "on": true, "off": false } }
           body.artifactsMirror: { values: { "on": true, "off": false } }
           body.imageMirror: { values: { "on": true, "off": false } }
-          body.releaseMemory: { values: { none: null } }
           body.hostCleanup: {}
         output:
           columns: [name, description, used.workspace, used.desk, reservations.workspace,
             reservations.desk, maximums.workspace, maximums.desk, slotsTotal, slots.setting,
-            memory.nodeMemoryReserveBytes, releaseMemory.total, releaseMemory.used, gitMirror,
+            memory.nodeMemoryReserveBytes, gitMirror,
             artifactsMirror, imageMirror, hostCleanup]
       parameters:
       - name: id
@@ -5175,7 +5156,7 @@ paths:
         version: 1
         command: targets show
         summary: "Show one target in full: its connection, slots, logins, quarantine, health,
-          memory, release memory, node mirrors, host cleanup scope, maintenance, runner
+          memory, node mirrors, host cleanup scope, maintenance, runner
           image and node mirror image."
         notes:
         - The slots total is the smaller of the slots setting and what the memory holds, else
@@ -5183,8 +5164,6 @@ paths:
         - "loginCommand, kimiLoginCommand and agyLoginCommand sign its credential volume in. They are empty until
           a login state has arrived on its current connection: `qits targets sign-in` names
           that."
-        - releaseMemory.queued are the release leases that wait for release memory on any
-          target, not on this one.
         - "maintenanceSchedules is their number: `qits targets maintenance schedule list` lists
           them."
         examples:
@@ -5202,7 +5181,6 @@ paths:
             quarantined, quarantineReason, registered, registeredAt, lastSeenAt,
             lastHealthCheckAt, lastHealthCheckOk, memory.nodeOomKills, memory.kernelOomKills,
             memory.memoryMaxBytes, memory.reportedAt, memory.nodeMemoryReserveBytes,
-            releaseMemory.total, releaseMemory.used, releaseMemory.free, releaseMemory.queued,
             gitMirror, artifactsMirror, imageMirror, mirrorResets, hostCleanup, maintenance.active,
             maintenance.kind, maintenance.startedAt, maintenance.until, maintenance.startedBy,
             maintenance.leases, maintenance.reason, maintenanceWindow.startsAt,
@@ -8159,7 +8137,6 @@ paths:
             quarantined, quarantineReason, registered, registeredAt, lastSeenAt,
             lastHealthCheckAt, lastHealthCheckOk, memory.nodeOomKills, memory.kernelOomKills,
             memory.memoryMaxBytes, memory.reportedAt, memory.nodeMemoryReserveBytes,
-            releaseMemory.total, releaseMemory.used, releaseMemory.free, releaseMemory.queued,
             gitMirror, artifactsMirror, imageMirror, hostCleanup, maintenance.active,
             maintenance.kind, maintenance.startedAt, maintenance.until, maintenance.startedBy,
             maintenance.leases, maintenance.reason, maintenanceWindow.startsAt,
@@ -8719,6 +8696,8 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+x-qits-action-breaks:
+  targets update --release-memory: Releases run in containers of nodes-control, so a target offers them no memory (qits-6002).
 x-qits-action-groups:
   targets:
     summary: The execution targets qits-system-runner runs on, their leases, their docker
