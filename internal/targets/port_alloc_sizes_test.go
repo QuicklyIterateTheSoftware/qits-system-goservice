@@ -37,9 +37,6 @@ func TestAllocSlotTypesAndLeaseStatesParseAsJava(t *testing.T) {
 	if _, ok := ParseLeaseState("LOST"); ok {
 		t.Error("an unknown state is refused")
 	}
-	if !NeedsSignIn(apigen.SlotTypeWorkspace.String()) || !NeedsSignIn(PoolDesk) || NeedsSignIn(apigen.SlotTypeRelease.String()) || NeedsSignIn(apigen.SlotTypeImageBuild.String()) {
-		t.Error("only workspace and desk need a sign-in")
-	}
 }
 
 func TestAllocDockerSizesAreBinaryUnits(t *testing.T) {

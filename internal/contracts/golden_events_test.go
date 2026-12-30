@@ -20,7 +20,6 @@ import (
 // The events' names, as the listeners of other services subscribe to them.
 const (
 	evLeaseChanged       = "TargetLeaseChanged"
-	evLoginChanged       = "TargetLoginChanged"
 	evConnectionChanged  = "TargetConnectionChanged"
 	evOomKilled          = "TargetOomKilled"
 	evMaintenanceStarted = "TargetMaintenanceStarted"
@@ -211,11 +210,6 @@ func eventScenarios(t *testing.T, env *testkit.Env, ps *providerStates, bus *eve
 				ps.closeRunner()
 				return nil
 			}),
-		publishes("login-lost", []string{evLoginChanged}, declared, nil, func(ctx context.Context) error {
-			env.Targets.OnLoginState(ctx, gmTargetID, protocol.LoginState{
-				Claude: "ABSENT", Kimi: "ABSENT", Agy: "UNKNOWN", CheckedAt: "2026-01-01T00:00:00Z"})
-			return nil
-		}),
 		publishes("lease-oom-killed", []string{evOomKilled}, declared, aWorkspaceOfAProject,
 			func(ctx context.Context) error {
 				env.Targets.OnInventory(ctx, gmTargetID, inventory(1, "RUNNING"))

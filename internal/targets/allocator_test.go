@@ -36,7 +36,6 @@ func TestSlotAllocatorReservationsAndMaximums(t *testing.T) {
 		Name:         "lab",
 		Total:        4,
 		Connected:    true,
-		SignedIn:     true,
 		Reservations: map[targets.SlotType]int{targets.PoolDesk: 2, apigen.SlotTypeWorkspace.String(): 1},
 		Maximums:     map[targets.SlotType]*int{targets.PoolDesk: &maxDesk},
 		Used:         map[targets.SlotType]int{targets.PoolDesk: 1},
@@ -51,23 +50,14 @@ func TestSlotAllocatorReservationsAndMaximums(t *testing.T) {
 	if targets.SlotsFit(t1, targets.PoolDesk) {
 		t.Fatal("expected 3rd DESK slot to be refused by maxDesk=2")
 	}
-	// A WORKSPACE lease fits when signed in and fails when not signed in.
+	// A WORKSPACE lease fits regardless of sign-in state (sign-in gate removed in qits-5345).
 	res := targets.Allocate(
 		[]targets.TargetSlots{t1},
 		[]targets.AllocRequest{{LeaseID: "l1", Type: apigen.SlotTypeWorkspace.String()}},
 		nil,
 	)
 	if len(res) != 1 || !res[0].Granted() || res[0].TargetID != "t1" {
-		t.Fatalf("expected WORKSPACE grant on signed-in target, got %+v", res)
-	}
-	t1.SignedIn = false
-	res2 := targets.Allocate(
-		[]targets.TargetSlots{t1},
-		[]targets.AllocRequest{{LeaseID: "l2", Type: apigen.SlotTypeWorkspace.String()}},
-		nil,
-	)
-	if len(res2) != 1 || res2[0].Granted() {
-		t.Fatalf("expected WORKSPACE refused on unsigned-in target, got %+v", res2)
+		t.Fatalf("expected WORKSPACE grant, got %+v", res)
 	}
 }
 
@@ -82,7 +72,6 @@ func TestSlotAllocatorMemoryHonoursReservations(t *testing.T) {
 		Name:         "mem-box",
 		Total:        6,
 		Connected:    true,
-		SignedIn:     true,
 		Reservations: map[targets.SlotType]int{targets.PoolDesk: 1, apigen.SlotTypeWorkspace.String(): 1},
 		Used:         map[targets.SlotType]int{targets.PoolDesk: 1},
 		Memory: targets.MemoryState{

@@ -199,17 +199,3 @@ func TestLineRaisesSlotsToOne(t *testing.T) {
 		t.Fatalf("line = %s", got)
 	}
 }
-
-func TestLoginCommand(t *testing.T) {
-	for _, c := range []struct{ volume, image, harness, want string }{
-		{"vol", "img", "claude", "docker run --rm -it -v vol:/home/developer/.claude img claude"},
-		{"vol", "img", "", "docker run --rm -it -v vol:/home/developer/.claude img claude"},
-		{"vol", "img", " KIMI ", "docker run --rm -it -v vol:/home/developer/.claude -v vol-kimi:/home/developer/.kimi img kimi login"},
-		{"vol", "img", " AGY ", "docker run --rm -it --user 1000 --entrypoint agy -v vol:/claude-home -e HOME=/claude-home -e AGY_CLI_DISABLE_AUTO_UPDATE=true img --no-server --output-format text -p 'Reply with OK'"},
-		{" ", "img", "claude", "docker run --rm -it -v qits-system-runner-credentials:/home/developer/.claude img claude"},
-	} {
-		if got := LoginCommand(c.volume, c.image, c.harness); got != c.want {
-			t.Errorf("LoginCommand(%q,%q,%q) = %s", c.volume, c.image, c.harness, got)
-		}
-	}
-}

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
-	"qits.wohlben.eu/qits-system-goservice/internal/runner"
 	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
 )
@@ -340,13 +339,6 @@ func (s *Server) handleTriggerHealthCheck(ctx context.Context, call apigen.Reque
 	return apigen.RequestTargetHealthCheck202(res), nil
 }
 
-func (s *Server) handleLoginCheck(ctx context.Context, call apigen.RequestTargetLoginCheckCall) (none apigen.RequestTargetLoginCheckAnswer, _ error) {
-	if err := s.deps.Targets.ProbeLogin(ctx, call.ID()); err != nil {
-		return none, err
-	}
-	return apigen.RequestTargetLoginCheck202(), nil
-}
-
 func (s *Server) handleResetNodeMirror(ctx context.Context, call apigen.ResetTargetNodeMirrorCall) (none apigen.ResetTargetNodeMirrorAnswer, _ error) {
 	body, err := bodyOf(call.Body)
 	if err != nil {
@@ -369,66 +361,6 @@ func (s *Server) handleRecalculateSlots(ctx context.Context, call apigen.Recalcu
 		return none, err
 	}
 	return apigen.RecalculateTargetSlots200(v), nil
-}
-
-// --- Target Sign-Ins ---
-
-func (s *Server) handleStartSignIn(ctx context.Context, call apigen.StartTargetSignInCall) (none apigen.StartTargetSignInAnswer, _ error) {
-	body, err := bodyOf(call.Body)
-	if err != nil {
-		return none, err
-	}
-	h := strings.ToLower(strings.TrimSpace(body.Harness))
-	if h != "claude" && h != "kimi" && h != "agy" {
-		return none, syserr.BadRequest("harness must be claude, kimi or agy")
-	}
-	if _, err := s.deps.Targets.GetTargetView(ctx, call.ID()); err != nil {
-		return none, err
-	}
-	if err := s.deps.Targets.RequireWorkspaceImage(); err != nil {
-		return none, err
-	}
-	v, err := s.deps.Targets.SignInManager().Start(call.ID(), h, orZero(body.Renew))
-	if err != nil {
-		return none, err
-	}
-	return apigen.StartTargetSignIn202(signInView(v)), nil
-}
-
-func (s *Server) handleGetSignIn(ctx context.Context, call apigen.GetTargetSignInCall) (none apigen.GetTargetSignInAnswer, _ error) {
-	v, err := s.deps.Targets.SignInManager().Get(call.ID(), call.SignInID())
-	if err != nil {
-		return none, err
-	}
-	return apigen.GetTargetSignIn200(signInView(v)), nil
-}
-
-func (s *Server) handleSignInCode(ctx context.Context, call apigen.SubmitTargetSignInCodeCall) (none apigen.SubmitTargetSignInCodeAnswer, _ error) {
-	body, err := bodyOf(call.Body)
-	if err != nil {
-		return none, err
-	}
-	if strings.TrimSpace(body.Code) == "" {
-		return none, syserr.BadRequest("code is required")
-	}
-	v, err := s.deps.Targets.SignInManager().SubmitCode(call.ID(), call.SignInID(), body.Code)
-	if err != nil {
-		return none, err
-	}
-	return apigen.SubmitTargetSignInCode202(signInView(v)), nil
-}
-
-func (s *Server) handleCancelSignIn(ctx context.Context, call apigen.CancelTargetSignInCall) (none apigen.CancelTargetSignInAnswer, _ error) {
-	v, err := s.deps.Targets.SignInManager().Cancel(call.ID(), call.SignInID())
-	if err != nil {
-		return none, err
-	}
-	return apigen.CancelTargetSignIn202(signInView(v)), nil
-}
-
-func signInView(v *runner.SignInView) apigen.TargetSignIn {
-	return apigen.TargetSignIn{SignInID: v.SignInID, Harness: v.Harness, State: v.State, URL: v.URL, UserCode: v.UserCode, Detail: v.Detail,
-		StartedAt: v.StartedAt, UpdatedAt: v.UpdatedAt}
 }
 
 // --- Target runner image (qits-4294) ---

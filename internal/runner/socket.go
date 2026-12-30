@@ -20,7 +20,6 @@ type TargetCallbacks interface {
 	OnHello(ctx context.Context, targetID, connID string, hello protocol.Hello)
 	OnInventory(ctx context.Context, targetID string, inv protocol.Inventory)
 	OnUsage(ctx context.Context, targetID string, usage protocol.NodeUsage)
-	OnLoginState(ctx context.Context, targetID string, login protocol.LoginState)
 	OnHealthChecked(ctx context.Context, targetID string, rep protocol.HealthReport)
 	// OnUpgradeReady: a runner that pulls before it drains pulled the version it names (qits-4786).
 	OnUpgradeReady(ctx context.Context, targetID, connID string, ready protocol.UpgradeReady)
@@ -33,12 +32,11 @@ type SocketHandler struct {
 	health   *HealthManager
 	docker   *DockerManager
 	builds   *ImageBuildManager
-	signIns  *SignInManager
 	cb       TargetCallbacks
 	log      *slog.Logger
 }
 
-func NewSocketHandler(registry *Registry, health *HealthManager, docker *DockerManager, builds *ImageBuildManager, signIns *SignInManager, cb TargetCallbacks, log *slog.Logger) *SocketHandler {
+func NewSocketHandler(registry *Registry, health *HealthManager, docker *DockerManager, builds *ImageBuildManager, cb TargetCallbacks, log *slog.Logger) *SocketHandler {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -47,7 +45,6 @@ func NewSocketHandler(registry *Registry, health *HealthManager, docker *DockerM
 		health:   health,
 		docker:   docker,
 		builds:   builds,
-		signIns:  signIns,
 		cb:       cb,
 		log:      log,
 	}
@@ -94,7 +91,6 @@ func (h *SocketHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		_, wasLast := h.registry.Unregister(context.Background(), sender.ID())
 		if wasLast {
-			h.signIns.OnTargetDisconnected(targetID)
 			h.cb.OnDisconnected(context.Background(), targetID)
 		}
 	}()
@@ -136,21 +132,12 @@ func (h *SocketHandler) dispatch(ctx context.Context, targetID, connID string, e
 	case protocol.TypeUsage:
 		usage := protocol.DecodeNodeUsage(env.Raw)
 		h.cb.OnUsage(ctx, targetID, usage)
-	case protocol.TypeLoginState:
-		h.registry.MarkLoginSeen(targetID)
-		login := protocol.DecodeLoginState(env.Raw)
-		h.cb.OnLoginState(ctx, targetID, login)
+	case protocol.TypeLoginState, protocol.TypeSignInProgress:
+		// Silently ignore legacy loginState / signInProgress frames from draining older runners during rollout.
 	case protocol.TypeHealthChecked:
 		rep := protocol.DecodeHealthChecked(env.Raw)
 		h.health.Complete(rep)
 		h.cb.OnHealthChecked(ctx, targetID, rep)
-	case protocol.TypeSignInProgress:
-		p, err := protocol.DecodeSignInProgress(env.Raw)
-		if err != nil {
-			h.log.Warn("malformed signInProgress frame", "targetId", targetID, "error", err)
-			return
-		}
-		h.signIns.OnProgress(targetID, p)
 	case protocol.TypeDockerResult:
 		res, err := protocol.DecodeDockerResult(env.Raw)
 		if err != nil {

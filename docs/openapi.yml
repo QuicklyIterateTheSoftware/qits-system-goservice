@@ -1461,20 +1461,6 @@ components:
           description: "A full image reference of the Go node mirror's repository,\
             \ <registry>/qits/qits-mirror-node-go:<tag>. A digest, another registry or\
             \ another repository is refused, the Java mirror's included"
-    StartTargetSignInRequest:
-      type: object
-      required: [harness]
-      properties:
-        harness:
-          type: string
-          description: claude, kimi or agy
-        renew:
-          type: boolean
-          default: false
-          description: "Sign in although the login is present, and replace it once\
-            \ the sign-in succeeds. Without it a present login settles the sign-in\
-            \ as SUCCEEDED at once and nothing is renewed. Needs a runner whose Hello\
-            \ has the capability renewsSignIn"
     SwarmInfo:
       type: object
       required: [state, nodeId, nodeAddress, controlAvailable, managers, nodes, clusterId, error]
@@ -1499,8 +1485,8 @@ components:
           type: [string, "null"]
     Target:
       type: object
-      required: [id, name, description, slotsTotal, slots, reservations, maximums, used, login,
-        harnessLogins, credentialVolume, loginCommand, kimiLoginCommand, agyLoginCommand, connected, connectedSince,
+      required: [id, name, description, slotsTotal, slots, reservations, maximums, used,
+        credentialVolume, connected, connectedSince,
         connectionState, upgradingFrom, upgradingTo, upgradingSince, quarantined, quarantineReason,
         quarantinedAt, runnerVersion, runnerImage, runnerPin, nodeMirrorImage, nodeMirrorPin, hostname, engineId, registered,
         registeredAt, lastSeenAt, lastHealthCheckAt, lastHealthCheckOk, createdAt, memory,
@@ -1535,23 +1521,7 @@ components:
           $ref: "#/components/schemas/SlotCounts"
           description: "GRANTED, RUNNING and ENDING leases: workspace counts the\
             \ WORKSPACE leases without reserved, desk those with it"
-        login:
-          $ref: "#/components/schemas/TargetLogin"
-        harnessLogins:
-          type: array
-          items:
-            $ref: "#/components/schemas/TargetHarnessLogin"
-          description: Every coding-agent harness's login state and manual sign-in command on this target, in display order (qits-5187).
         credentialVolume:
-          type: [string, "null"]
-        loginCommand:
-          type: [string, "null"]
-          description: "The manual fallback, run on the target's node: the sign-in\
-            \ doors need no shell. Null until a loginState arrived on the current\
-            \ connection, and while there is no workspace image yet"
-        kimiLoginCommand:
-          type: [string, "null"]
-        agyLoginCommand:
           type: [string, "null"]
         connected:
           type: boolean
@@ -1940,45 +1910,6 @@ components:
           items:
             type: string
           description: Reference prefixes whose images are kept PINNED
-    TargetHarnessLogin:
-      type: object
-      required: [harness, displayName, state, loginCommand]
-      properties:
-        harness:
-          type: string
-          description: Wire harness key accepted by POST /system/api/targets/{id}/sign-ins (e.g. claude, kimi, agy).
-        displayName:
-          type: string
-          description: Human-readable label for the harness (e.g. Claude, Kimi, Antigravity).
-        state:
-          type: string
-          description: PRESENT, ABSENT or UNKNOWN.
-        loginCommand:
-          type: [string, "null"]
-          description: Manual docker run fallback command; null until a loginState arrived on the current connection and a workspace image is known.
-    TargetLogin:
-      type: object
-      required: [claude, kimi, agy, checkedAt, readAt, unansweredSince]
-      properties:
-        claude:
-          type: [string, "null"]
-        kimi:
-          type: [string, "null"]
-        agy:
-          type: [string, "null"]
-        checkedAt:
-          type: [string, "null"]
-          format: date-time
-        readAt:
-          description: When a probe last answered for claude (PRESENT or ABSENT); null when none ever
-            did (qits-4834). A probe with no answer leaves claude, kimi and agy as they were until the
-            first such probe is 15 minutes old.
-          type: [string, "null"]
-          format: date-time
-        unansweredSince:
-          description: When the probes stopped answering; null while the last one answered
-          type: [string, "null"]
-          format: date-time
     TargetMaintenance:
       type: object
       required: [active, kind, reason, startedAt, until, startedBy, leases, scheduleId]
@@ -2319,40 +2250,6 @@ components:
           format: int32
           description: "The QUEUED RELEASE leases. They wait for release memory on any\
             \ target, so each target shows the same number"
-    TargetSignIn:
-      type: object
-      required: [signInId, harness, state, url, userCode, detail, startedAt, updatedAt]
-      properties:
-        signInId:
-          $ref: "#/components/schemas/UUID"
-        harness:
-          type: string
-          description: claude, kimi or agy
-        state:
-          type: string
-          description: "STARTING, AWAITING_CODE (claude or agy: open url, post the code it\
-            \ shows), AWAITING_BROWSER (kimi: open url, approve userCode), or the\
-            \ terminal SUCCEEDED, FAILED, EXPIRED, CANCELLED"
-        url:
-          type: [string, "null"]
-          description: The browser url the CLI printed; null until it did
-        userCode:
-          type: [string, "null"]
-          description: Kimi Code's device code; null for claude and agy
-        detail:
-          type: [string, "null"]
-          description: "Why, on a terminal state; else null"
-        startedAt:
-          $ref: "#/components/schemas/Instant"
-        updatedAt:
-          $ref: "#/components/schemas/Instant"
-    TargetSignInCodeRequest:
-      type: object
-      required: [code]
-      properties:
-        code:
-          type: string
-          description: The code the browser showed after the sign-in
     TargetSlots:
       type: object
       required: [setting, byMemory, reported, source]
@@ -4715,7 +4612,7 @@ paths:
         - qits targets list -o json
         output:
           columns: [name, connectionState, runnerVersion, used.workspace, used.desk, slotsTotal,
-            login.claude, login.kimi, login.agy, quarantined, maintenance.active]
+            quarantined, maintenance.active]
       responses:
         "200":
           description: "Every target, by name"
@@ -5019,7 +4916,7 @@ paths:
           on the global one."
         - "The node mirror only serves reads: publishing goes straight to qits-artifacts, and a
           built image straight to the registry."
-        - "--name renames the target. Its id stays, and with it its runner, leases, sign-ins and
+        - "--name renames the target. Its id stays, and with it its runner, leases and
           settings, and nothing on its machine changes. The old name is unknown from then on: a
           script that uses it fails. HTTP 400: the name is malformed or reserved. HTTP 409
           TARGET_NAME_TAKEN: another target has it."
@@ -5155,15 +5052,12 @@ paths:
       x-qits-action:
         version: 1
         command: targets show
-        summary: "Show one target in full: its connection, slots, logins, quarantine, health,
+        summary: "Show one target in full: its connection, slots, quarantine, health,
           memory, node mirrors, host cleanup scope, maintenance, runner
           image and node mirror image."
         notes:
         - The slots total is the smaller of the slots setting and what the memory holds, else
           what the runner reported; slots.source says which.
-        - "loginCommand, kimiLoginCommand and agyLoginCommand sign its credential volume in. They are empty until
-          a login state has arrived on its current connection: `qits targets sign-in` names
-          that."
         - "maintenanceSchedules is their number: `qits targets maintenance schedule list` lists
           them."
         examples:
@@ -5176,8 +5070,6 @@ paths:
             upgradingSince, runnerVersion, reservations.workspace, reservations.desk,
             maximums.workspace, maximums.desk, used.workspace, used.desk, slotsTotal,
             slots.source, slots.setting, slots.byMemory, slots.reported, credentialVolume,
-            login.claude, login.kimi, login.agy, login.checkedAt, login.readAt, login.unansweredSince,
-            loginCommand, kimiLoginCommand, agyLoginCommand,
             quarantined, quarantineReason, registered, registeredAt, lastSeenAt,
             lastHealthCheckAt, lastHealthCheckOk, memory.nodeOomKills, memory.kernelOomKills,
             memory.memoryMaxBytes, memory.reportedAt, memory.nodeMemoryReserveBytes,
@@ -6817,52 +6709,6 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
-  /system/api/targets/{id}/login-check:
-    post:
-      summary: Ask a connected target to probe its sign-in now
-      operationId: requestTargetLoginCheck
-      parameters:
-      - name: id
-        description: The target's name.
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        "202":
-          description: Sent
-        "404":
-          description: No such target
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "409":
-          description: "TARGET_UNAVAILABLE: the target is not connected"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "401":
-          description: Not Authorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "403":
-          description: Not Allowed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-      tags:
-      - Target Controller
-      security:
-      - SecurityScheme:
-        - qits:admin
-        - qits:admin-agent
-        - qits:desk-admin
-        - qits:system
   /system/api/targets/{id}/maintenance:
     post:
       summary: "Put a target in maintenance: set its ad hoc window, now or from startsAt,\
@@ -7861,239 +7707,6 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
-  /system/api/targets/{id}/sign-ins:
-    post:
-      summary: "Sign a connected target in to a harness: its runner runs the harness's\
-        \ own login"
-      description: "Poll the sign-in until it is AWAITING_CODE (claude or agy: open its url,\
-        \ then post the code the browser shows) or AWAITING_BROWSER (kimi: open its\
-        \ url and approve its userCode), and then until it settles. It expires after\
-        \ 10 minutes."
-      operationId: startTargetSignIn
-      parameters:
-      - name: id
-        description: The target's name.
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/StartTargetSignInRequest"
-        required: true
-      responses:
-        "202":
-          description: "Started: the sign-in, STARTING"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TargetSignIn"
-        "400":
-          description: A harness other than claude, kimi or agy
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "404":
-          description: No such target
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "409":
-          description: "TARGET_UNAVAILABLE: the target is not connected; SIGN_IN_RUNNING:\
-            \ a sign-in for that harness has not settled, and the message names it; NO_WORKSPACE_IMAGE:\
-            \ no workspace image was released yet, and a sign-in runs in it; RUNNER_CANNOT_RENEW:\
-            \ renew was asked and the target's runner cannot, so its runner must be upgraded\
-            \ first, and nothing was started"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "401":
-          description: Not Authorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "403":
-          description: "Not Allowed; qits:system is refused too"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-      tags:
-      - Target Controller
-      security:
-      - SecurityScheme:
-        - qits:admin
-        - qits:admin-agent
-        - qits:desk-admin
-  /system/api/targets/{id}/sign-ins/{signInId}:
-    get:
-      summary: "One sign-in, while it runs and ~15 minutes after"
-      operationId: getTargetSignIn
-      parameters:
-      - name: id
-        description: The target's name.
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: signInId
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          description: The sign-in
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TargetSignIn"
-        "404":
-          description: "No such target, or SIGN_IN_NOT_FOUND"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "401":
-          description: Not Authorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "403":
-          description: "Not Allowed; qits:system is refused too"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-      tags:
-      - Target Controller
-      security:
-      - SecurityScheme:
-        - qits:admin
-        - qits:admin-agent
-        - qits:desk-admin
-    delete:
-      summary: Stop a sign-in
-      operationId: cancelTargetSignIn
-      parameters:
-      - name: id
-        description: The target's name.
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: signInId
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        "202":
-          description: "The sign-in, CANCELLED; one that had settled, as it settled"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TargetSignIn"
-        "404":
-          description: "No such target, or SIGN_IN_NOT_FOUND"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "401":
-          description: Not Authorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "403":
-          description: "Not Allowed; qits:system is refused too"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-      tags:
-      - Target Controller
-      security:
-      - SecurityScheme:
-        - qits:admin
-        - qits:admin-agent
-        - qits:desk-admin
-  /system/api/targets/{id}/sign-ins/{signInId}/code:
-    post:
-      summary: Hand an AWAITING_CODE sign-in the code the browser showed
-      operationId: submitTargetSignInCode
-      parameters:
-      - name: id
-        description: The target's name.
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: signInId
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/TargetSignInCodeRequest"
-        required: true
-      responses:
-        "202":
-          description: "Relayed to the runner: the sign-in, which moves once the CLI\
-            \ took it"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TargetSignIn"
-        "400":
-          description: A blank code
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "404":
-          description: "No such target, or SIGN_IN_NOT_FOUND"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "409":
-          description: "SIGN_IN_NOT_AWAITING_CODE: the sign-in is not AWAITING_CODE;\
-            \ TARGET_UNAVAILABLE: its runner is gone"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "401":
-          description: Not Authorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "403":
-          description: "Not Allowed; qits:system is refused too"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-      tags:
-      - Target Controller
-      security:
-      - SecurityScheme:
-        - qits:admin
-        - qits:admin-agent
-        - qits:desk-admin
   /system/api/targets/{id}/slots/recalculate:
     post:
       summary: "Recalculate a target's slots total from its memory, its setting and\
@@ -8121,8 +7734,6 @@ paths:
             upgradingSince, runnerVersion, reservations.workspace, reservations.desk,
             maximums.workspace, maximums.desk, used.workspace, used.desk, slotsTotal,
             slots.source, slots.setting, slots.byMemory, slots.reported, credentialVolume,
-            login.claude, login.kimi, login.agy, login.checkedAt, login.readAt, login.unansweredSince,
-            loginCommand, kimiLoginCommand, agyLoginCommand,
             quarantined, quarantineReason, registered, registeredAt, lastSeenAt,
             lastHealthCheckAt, lastHealthCheckOk, memory.nodeOomKills, memory.kernelOomKills,
             memory.memoryMaxBytes, memory.reportedAt, memory.nodeMemoryReserveBytes,
@@ -8694,12 +8305,12 @@ x-qits-action-groups:
       resources and their maintenance windows.
     notes:
     - A target is named by its name (`qits targets list`).
-    - Reading is open to qits:agent, except for the docker commands and a sign-in.
+    - Reading is open to qits:agent, except for the docker commands.
     - Declaring, rotating a registration token, updating, recalculating, resetting a
-      node mirror, lifting a quarantine, deleting, signing in, and setting or clearing a
+      node mirror, lifting a quarantine, deleting, and setting or clearing a
       runner image need qits:admin, qits:admin-agent or qits:desk-admin. qits:agent,
       qits:desk and qits:system are refused (HTTP 403).
-    - Asking for a health check or a login check needs one of those or qits:system.
+    - Asking for a health check needs one of those or qits:system.
     - Ending a lease takes qits:admin, qits:admin-agent or qits:desk-admin, which end
       any lease and are audited, or qits:system, which ends its own.
     - "`qits targets maintenance` start, end, schedule add and schedule remove need

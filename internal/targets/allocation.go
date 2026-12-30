@@ -624,7 +624,6 @@ func (s *Service) slotsWithCharges(ctx context.Context, q *store.Queries, target
 			Used:         used[t.ID],
 			Connected:    s.registry.Connected(t.ID),
 			Quarantined:  targetQuarantined(t),
-			SignedIn:     targetSignedIn(t),
 			Memory: MemoryState{
 				CapacityBytes:  s.capacityOf(t, globalReserve),
 				CommittedBytes: committed[t.ID],
@@ -775,7 +774,6 @@ func (s *Service) requireMemoryHoldsSlotsInTx(ctx context.Context, q *store.Quer
 		Reservations: targetReservations(t),
 		Maximums:     targetMaximums(t),
 		Connected:    true,
-		SignedIn:     true,
 		Memory: MemoryState{
 			CapacityBytes: s.capacityOf(t, globalReserve),
 			LastCharge:    allLast[t.ID],

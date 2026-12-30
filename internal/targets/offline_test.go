@@ -99,10 +99,9 @@ func newOfflineFleet(t *testing.T) *offlineFleet {
 		runner.NewHealthManager(reg, 5*time.Second),
 		runner.NewDockerManager(reg, 5*time.Second),
 		runner.NewImageBuildManager(reg, 5*time.Second),
-		runner.NewSignInManager(reg, 5*time.Second),
 		runner.NewAddresses(cfg), runner.NewPins(cfg),
 		runner.NewInstallScript(runner.NewAddresses(cfg), runner.NewPins(cfg)),
-		nil, nil, targets.NewEvents(outbox, nil, slog.Default()), nil, slog.Default(),
+		nil, nil, targets.NewEvents(outbox, nil, slog.Default()), slog.Default(),
 	)
 	t.Cleanup(svc.Close)
 	f := &offlineFleet{t: t, ctx: ctx, pool: pool, q: q, reg: reg, svc: svc, outbox: outbox, conns: map[string]string{}}

@@ -3,9 +3,7 @@ package targets_test
 import (
 	"slices"
 	"testing"
-	"time"
 
-	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
@@ -313,109 +311,6 @@ func TestLeaseAnInventoryAppliesItsLeaseReports(t *testing.T) {
 	r.svc.OnInventory(r.ctx, lab, protocol.Inventory{})
 	if _, err := r.q.GetWorkVolume(r.ctx, store.GetWorkVolumeParams{OwnerApp: leaseRelease, WorkKey: "rel-rr-9"}); err == nil {
 		t.Fatal("the purged volume is still there")
-	}
-}
-
-// OnLoginState records the harness logins and announces a change once.
-func TestLeaseALoginStateIsRecordedAndAChangeAnnounced(t *testing.T) {
-	r := leaseNewRig(t, nil, nil)
-	lab := r.target("lab", 0)
-	r.connect(lab)
-	at := "2026-12-20T10:00:00Z"
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "ABSENT", Kimi: "UNKNOWN", Agy: "ABSENT", CheckedAt: at, Volume: "creds-lab"})
-	row := r.targetRow(lab)
-	if *row.LoginClaude != "ABSENT" || *row.LoginAgy != "ABSENT" || *row.CredentialVolume != "creds-lab" || row.LoginCheckedAt.UTC().Format(time.RFC3339) != at {
-		t.Fatalf("recorded = %v %v %v %v", *row.LoginClaude, row.LoginAgy, row.CredentialVolume, row.LoginCheckedAt)
-	}
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "ABSENT", Kimi: "UNKNOWN", Agy: "ABSENT", CheckedAt: "not a time"})
-	if n := len(r.outbox.named("TargetLoginChanged")); n != 1 {
-		t.Fatalf("TargetLoginChanged = %d, want 1", n)
-	}
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "PRESENT", Kimi: "PRESENT", Agy: "PRESENT"})
-	if n := len(r.outbox.named("TargetLoginChanged")); n != 2 {
-		t.Fatalf("TargetLoginChanged after the sign-in = %d, want 2", n)
-	}
-	if row := r.targetRow(lab); *row.CredentialVolume != "creds-lab" {
-		t.Fatal("a report without a volume dropped the stored one")
-	}
-	r.svc.OnLoginState(r.ctx, "00000000-0000-4000-8000-000000000999", protocol.LoginState{Claude: "PRESENT"})
-}
-
-// qits-4834: a probe with no answer says nothing about the login. The last
-// answer stands until the first unanswered probe is LoginUnansweredGrace old;
-// a real ABSENT counts at once.
-func TestLeaseAProbeWithNoAnswerKeepsTheLastAnsweredLoginForAWhile(t *testing.T) {
-	r := leaseNewRig(t, nil, nil)
-	lab := r.target("lab", 0)
-	r.connect(lab)
-	t0 := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
-	at := func(d time.Duration) string { return t0.Add(d).Format(time.RFC3339Nano) }
-	grantable := func() int {
-		c, err := r.svc.Capacity(r.ctx, apigen.SlotTypeWorkspace.String())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return int(c.Grantable)
-	}
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "PRESENT", Kimi: "ABSENT", Agy: "PRESENT", CheckedAt: at(0)})
-	announced := len(r.outbox.named("TargetLoginChanged"))
-	signedIn := grantable()
-	if signedIn == 0 {
-		t.Fatal("a signed-in target grants no workspace")
-	}
-
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "UNKNOWN", Kimi: "UNKNOWN", Agy: "UNKNOWN", CheckedAt: at(time.Minute)})
-	row := r.targetRow(lab)
-	if *row.LoginClaude != "PRESENT" || *row.LoginKimi != "ABSENT" || *row.LoginAgy != "PRESENT" {
-		t.Fatalf("held = %v %v %v, want the last answer", *row.LoginClaude, *row.LoginKimi, *row.LoginAgy)
-	}
-	if !row.LoginReadAt.Equal(t0) || !row.LoginUnansweredSince.Equal(t0.Add(time.Minute)) ||
-		!row.LoginCheckedAt.Equal(t0.Add(time.Minute)) {
-		t.Fatalf("readAt %v unansweredSince %v checkedAt %v", row.LoginReadAt, row.LoginUnansweredSince, row.LoginCheckedAt)
-	}
-	if n := len(r.outbox.named("TargetLoginChanged")); n != announced {
-		t.Fatal("an unanswered probe announced a change")
-	}
-	if g := grantable(); g != signedIn {
-		t.Fatalf("one unanswered probe cost workspace slots: %d, was %d", g, signedIn)
-	}
-
-	// The next answer ends it.
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "PRESENT", Kimi: "ABSENT", CheckedAt: at(2 * time.Minute)})
-	row = r.targetRow(lab)
-	if !row.LoginReadAt.Equal(t0.Add(2*time.Minute)) || row.LoginUnansweredSince != nil {
-		t.Fatalf("readAt %v unansweredSince %v", row.LoginReadAt, row.LoginUnansweredSince)
-	}
-
-	// Silence for the whole grace reads UNKNOWN, and says since when.
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "UNKNOWN", Kimi: "ABSENT", CheckedAt: at(3 * time.Minute)})
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "UNKNOWN", Kimi: "ABSENT", CheckedAt: at(10 * time.Minute)})
-	if row = r.targetRow(lab); *row.LoginClaude != "PRESENT" {
-		t.Fatal("inside the grace the login is no longer held")
-	}
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "UNKNOWN", Kimi: "ABSENT", CheckedAt: at(3*time.Minute + targets.LoginUnansweredGrace)})
-	row = r.targetRow(lab)
-	if *row.LoginClaude != "UNKNOWN" || !row.LoginUnansweredSince.Equal(t0.Add(3*time.Minute)) ||
-		!row.LoginReadAt.Equal(t0.Add(2*time.Minute)) {
-		t.Fatalf("after the grace = %v since %v readAt %v", *row.LoginClaude, row.LoginUnansweredSince, row.LoginReadAt)
-	}
-	if g := grantable(); g != 0 {
-		t.Fatalf("a login unread for the whole grace still grants %d workspaces", g)
-	}
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "UNKNOWN", Kimi: "ABSENT", CheckedAt: at(30 * time.Minute)})
-	if row = r.targetRow(lab); !row.LoginUnansweredSince.Equal(t0.Add(3 * time.Minute)) {
-		t.Fatal("a later unanswered probe moved when the silence began")
-	}
-
-	// A real ABSENT counts at once, and an UNKNOWN after it holds ABSENT.
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "PRESENT", Kimi: "ABSENT", CheckedAt: at(31 * time.Minute)})
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "ABSENT", Kimi: "ABSENT", CheckedAt: at(32 * time.Minute)})
-	if row = r.targetRow(lab); *row.LoginClaude != "ABSENT" || grantable() != 0 {
-		t.Fatal("an answered ABSENT did not count at once")
-	}
-	r.svc.OnLoginState(r.ctx, lab, protocol.LoginState{Claude: "UNKNOWN", Kimi: "UNKNOWN", CheckedAt: at(33 * time.Minute)})
-	if row = r.targetRow(lab); *row.LoginClaude != "ABSENT" {
-		t.Fatal("an unanswered probe after ABSENT changed it")
 	}
 }
 

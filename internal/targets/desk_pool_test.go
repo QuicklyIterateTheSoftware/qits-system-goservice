@@ -113,7 +113,7 @@ func TestTheDeskPoolGrantsWhatTheDeskTypeDid(t *testing.T) {
 											res: map[string]int{oldWorkspace: resW, oldDesk: resD}, used: map[string]int{oldWorkspace: usedW, oldDesk: usedD},
 											max: map[string]*int{oldWorkspace: maxW, oldDesk: maxD}, capacity: capacity, committed: committed,
 											price: map[string]int64{oldWorkspace: 6, oldDesk: priceD}}
-										now := targets.TargetSlots{ID: "t", Name: "t", Total: total, Connected: true, SignedIn: true,
+										now := targets.TargetSlots{ID: "t", Name: "t", Total: total, Connected: true,
 											Reservations: map[targets.SlotType]int{apigen.SlotTypeWorkspace.String(): resW, targets.PoolDesk: resD},
 											Maximums:     map[targets.SlotType]*int{apigen.SlotTypeWorkspace.String(): maxW, targets.PoolDesk: maxD},
 											Used:         map[targets.SlotType]int{apigen.SlotTypeWorkspace.String(): usedW, targets.PoolDesk: usedD},

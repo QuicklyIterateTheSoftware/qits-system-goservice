@@ -15,7 +15,7 @@ import (
 
 func releaseTarget(id, name string, caps map[string]bool) targets.TargetSlots {
 	return targets.TargetSlots{
-		ID: id, Name: name, Total: 4, Connected: true, SignedIn: true,
+		ID: id, Name: name, Total: 4, Connected: true,
 		Release:      targets.ReleasePoolOf(ptrInt(32000), 0),
 		Capabilities: caps,
 	}

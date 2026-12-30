@@ -3,7 +3,6 @@ package targets
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"time"
 
 	"qits.wohlben.eu/qits-system-goservice/internal/apigen"
@@ -16,8 +15,6 @@ import (
 // The shapes of the API, as docs/openapi.yml has them.
 type (
 	SlotCounts                    = apigen.SlotCounts
-	TargetHarnessLoginView        = apigen.TargetHarnessLogin
-	TargetLoginView               = apigen.TargetLogin
 	TargetMemoryView              = apigen.TargetMemory
 	TargetSlotsView               = apigen.TargetSlots
 	TargetMirrorResetView         = apigen.TargetMirrorReset
@@ -335,11 +332,6 @@ func targetReleaseMemoryBytes(t store.Target) int64 {
 	return int64(*t.MaxReleaseMemory) * MBBytes
 }
 
-func targetSignedIn(t store.Target) bool {
-	return strOrEmpty(t.LoginClaude) == "PRESENT" || strOrEmpty(t.LoginKimi) == "PRESENT" ||
-		strOrEmpty(t.LoginAgy) == "PRESENT"
-}
-
 func targetRegistered(t store.Target) bool {
 	return t.ClientID != nil && *t.ClientID != ""
 }
@@ -352,14 +344,6 @@ func targetReservationsSum(t store.Target) int {
 	return int(t.ReservedWorkspace + t.ReservedDesk)
 }
 
-func loginOrUnknown(v *string) *string {
-	if v != nil && strings.TrimSpace(*v) != "" {
-		return v
-	}
-	u := "UNKNOWN"
-	return &u
-}
-
 // TargetToView builds the full TargetView for t.
 func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[SlotType]int, relMem *TargetReleaseMemoryView) TargetView {
 	scheduleRows, err := s.q.ListMaintenanceSchedulesByTarget(ctx, t.ID)
@@ -367,12 +351,11 @@ func (s *Service) TargetToView(ctx context.Context, t store.Target, used map[Slo
 		s.log.Warn("could not read a target's maintenance schedules", "targetId", t.ID, "error", err)
 		scheduleRows = nil
 	}
-	return s.targetView(t, used, relMem, scheduleRows, s.probeImage)
+	return s.targetView(t, used, relMem, scheduleRows)
 }
 
-// targetView is TargetToView with t's maintenance schedules already read. probeImage is asked only
-// for a target whose sign-in is known.
-func (s *Service) targetView(t store.Target, used map[SlotType]int, relMem *TargetReleaseMemoryView, scheduleRows []store.TargetMaintenanceSchedule, probeImage func() string) TargetView {
+// targetView is TargetToView with t's maintenance schedules already read.
+func (s *Service) targetView(t store.Target, used map[SlotType]int, relMem *TargetReleaseMemoryView, scheduleRows []store.TargetMaintenanceSchedule) TargetView {
 	// qits-3705: asked of the windows at the time of the read, so a window is never stale here.
 	now := time.Now().UTC()
 	schedules := make([]TargetMaintenanceScheduleView, 0, len(scheduleRows))
@@ -405,19 +388,6 @@ func (s *Service) targetView(t store.Target, used map[SlotType]int, relMem *Targ
 		reserveSource = "TARGET"
 	}
 
-	var claudeCmd, kimiCmd, agyCmd *string
-	if t.LoginCheckedAt != nil && connState != apigen.TargetConnectionStateDisconnected && s.registry.LoginSeen(t.ID) {
-		vol := strOrEmpty(t.CredentialVolume)
-		if img := probeImage(); img != "" {
-			c := runner.LoginCommand(vol, img, "claude")
-			k := runner.LoginCommand(vol, img, "kimi")
-			a := runner.LoginCommand(vol, img, "agy")
-			claudeCmd = &c
-			kimiCmd = &k
-			agyCmd = &a
-		}
-	}
-
 	var unstarted *TargetUnstartedLeaseView
 	if t.UnstartedLeaseID != nil {
 		unstarted = &TargetUnstartedLeaseView{
@@ -438,26 +408,10 @@ func (s *Service) targetView(t store.Target, used map[SlotType]int, relMem *Targ
 			Reported: t.SlotsReported,
 			Source:   enum(apigen.ParseTargetSlotsSource, slotsSource(t)),
 		},
-		Reservations: slotCountsOf(targetReservations(t)),
-		Maximums:     slotCountsNullable(targetMaximums(t)),
-		Used:         slotCountsOf(used),
-		Login: TargetLoginView{
-			Claude:          loginOrUnknown(t.LoginClaude),
-			Kimi:            loginOrUnknown(t.LoginKimi),
-			Agy:             loginOrUnknown(t.LoginAgy),
-			CheckedAt:       t.LoginCheckedAt,
-			ReadAt:          t.LoginReadAt,
-			UnansweredSince: t.LoginUnansweredSince,
-		},
-		HarnessLogins: []TargetHarnessLoginView{
-			{Harness: "claude", DisplayName: "Claude", State: *loginOrUnknown(t.LoginClaude), LoginCommand: claudeCmd},
-			{Harness: "kimi", DisplayName: "Kimi", State: *loginOrUnknown(t.LoginKimi), LoginCommand: kimiCmd},
-			{Harness: "agy", DisplayName: "Antigravity", State: *loginOrUnknown(t.LoginAgy), LoginCommand: agyCmd},
-		},
+		Reservations:      slotCountsOf(targetReservations(t)),
+		Maximums:          slotCountsNullable(targetMaximums(t)),
+		Used:              slotCountsOf(used),
 		CredentialVolume:  t.CredentialVolume,
-		LoginCommand:      claudeCmd,
-		KimiLoginCommand:  kimiCmd,
-		AgyLoginCommand:   agyCmd,
 		Connected:         connState == apigen.TargetConnectionStateConnected,
 		ConnectedSince:    connectedSince,
 		ConnectionState:   connState,

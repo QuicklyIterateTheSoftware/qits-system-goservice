@@ -191,18 +191,17 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"a target reporting its usage":                       p.aTargetReportingUsage,
 		"a target with little memory":                        p.aTargetWithLittleMemory,
 
-		"a target asked for by its name":                             p.aTargetAskedForByItsName,
-		"no target of that name":                                     func() map[string]string { return map[string]string{"target": "nowhere"} },
-		"a connected target":                                         p.aConnectedTarget,
-		"a target in maintenance":                                    p.aTargetInMaintenance,
-		"a target with a maintenance schedule":                       p.aTargetWithAMaintenanceSchedule,
-		"a connected target with leases":                             p.aConnectedTargetWithLeases,
-		"a connected target with a claude sign-in awaiting its code": p.aClaudeSignInAwaitingCode,
-		"a connected target with a lease container":                  p.aConnectedTargetWithLeaseContainer,
-		"a released slot image":                                      p.aReleasedSlotImage,
-		"no terminal":                                                func() map[string]string { return map[string]string{} },
-		"a stopped container":                                        func() map[string]string { return map[string]string{} },
-		"an open exec terminal":                                      p.anOpenExecTerminal,
+		"a target asked for by its name":            p.aTargetAskedForByItsName,
+		"no target of that name":                    func() map[string]string { return map[string]string{"target": "nowhere"} },
+		"a connected target":                        p.aConnectedTarget,
+		"a target in maintenance":                   p.aTargetInMaintenance,
+		"a target with a maintenance schedule":      p.aTargetWithAMaintenanceSchedule,
+		"a connected target with leases":            p.aConnectedTargetWithLeases,
+		"a connected target with a lease container": p.aConnectedTargetWithLeaseContainer,
+		"a released slot image":                     p.aReleasedSlotImage,
+		"no terminal":                               func() map[string]string { return map[string]string{} },
+		"a stopped container":                       func() map[string]string { return map[string]string{} },
+		"an open exec terminal":                     p.anOpenExecTerminal,
 	}
 }
 
@@ -763,35 +762,6 @@ func (p *providerStates) seedRunningLease(id, slotType, app, ownerRef, workKey, 
 		p.execSQL(`insert into work_volume (owner_app, work_key, target_id, volume_name, created_at) values ($1,$2,$3,$4,$5)`,
 			app, workKey, gmTargetID, "qits-system-runner-work-"+workKey+"-00000000", gmT0)
 	}
-}
-
-func (p *providerStates) aClaudeSignInAwaitingCode() map[string]string {
-	p.aConnectedTarget()
-	view, err := p.env.SignIns.Start(gmTargetID, "claude", false)
-	if err != nil {
-		p.t.Fatalf("start sign-in: %v", err)
-	}
-	p.runner.AwaitFrame(p.t, 5*time.Second, func(e protocol.Envelope) bool {
-		return e.Type == protocol.TypeSignIn && e.Raw["signInId"] == view.SignInID
-	})
-	if err := p.runner.Send(map[string]any{
-		"type":     protocol.TypeSignInProgress,
-		"signInId": view.SignInID,
-		"harness":  "claude",
-		"state":    "AWAITING_CODE",
-		"url":      gmClaudeSignInURL,
-	}); err != nil {
-		p.t.Fatalf("send signInProgress: %v", err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		v, err := p.env.SignIns.Get(gmTargetID, view.SignInID)
-		if err == nil && v.State == "AWAITING_CODE" {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return map[string]string{"targetId": gmTargetID, "signInId": view.SignInID}
 }
 
 func (p *providerStates) aConnectedTargetWithLeaseContainer() map[string]string {

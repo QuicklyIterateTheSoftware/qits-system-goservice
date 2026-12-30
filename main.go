@@ -150,7 +150,6 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	}
 	commissioner := peers.NewCommissioner(cfg.IdpURL, cfg.IdpClientID, cfg.IdpClientSecret, nil, log)
 	projectsClient := peers.NewProjectsClient(cfg.Targets.ProjectsURL, bearerSource, nil, log)
-	egressClient := peers.NewEgressClient(cfg.Targets.EgressURL, bearerSource, nil, log)
 	artifactsClient := peers.NewArtifactsClient(cfg.Targets.ArtifactsURL, bearerSource, nil, log)
 
 	// --- Targets & Runner Control Plane ---
@@ -166,19 +165,17 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	healthMgr := runner.NewHealthManager(registry, cfg.Targets.HealthTimeout)
 	dockerMgr := runner.NewDockerManager(registry, cfg.Targets.DockerTimeout)
 	imageBuildMgr := runner.NewImageBuildManager(registry, cfg.Targets.ImageBuildTimeout)
-	signInMgr := runner.NewSignInManager(registry, cfg.Targets.SignInTimeout)
 	addresses := runner.NewAddresses(cfg)
 	installScript := runner.NewInstallScript(addresses, pins)
 
 	var esBus *eventstream.Bus
 	var outbox targets.Outbox
 	eventsPub := targets.NewEvents(nil, projectsClient, log)
-	loginIssues := targets.NewLoginIssues(q, cfg.Targets, projectsClient, egressClient, log)
 
 	// Wire eventstream bus after targets service so listeners can invoke targetSvc.
 	targetSvc := targets.NewService(
-		pool.Pool, cfg, registry, healthMgr, dockerMgr, imageBuildMgr, signInMgr,
-		addresses, pins, installScript, commissioner, projectsClient, eventsPub, loginIssues, log,
+		pool.Pool, cfg, registry, healthMgr, dockerMgr, imageBuildMgr,
+		addresses, pins, installScript, commissioner, projectsClient, eventsPub, log,
 	)
 	defer targetSvc.Close()
 	targetSvc.SetImageTags(artifactsClient)
@@ -219,7 +216,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	}
 
 	targetSvc.StartLive(ctx) // SIGTERM ends ctx, and with it the open streams
-	runnerSocket := runner.NewSocketHandler(registry, healthMgr, dockerMgr, imageBuildMgr, signInMgr, targetSvc, log)
+	runnerSocket := runner.NewSocketHandler(registry, healthMgr, dockerMgr, imageBuildMgr, targetSvc, log)
 
 	// Startup tasks.
 	termSessions.BootSweep(ctx)
@@ -267,9 +264,6 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	startTicker(targets.ResetLookInterval, func(c context.Context) { targetSvc.ResetTick(c) })
 	startTicker(cfg.Targets.CommissionInterval, func(c context.Context) { targetSvc.CommissionReconcileTick(c) })
 	startTicker(cfg.Targets.ReleasePreparerInterval, func(c context.Context) { targetSvc.ReconcileReleasePreparers(c) })
-	startTicker(cfg.Targets.LoginIssuesInterval, func(c context.Context) {
-		_ = loginIssues.Sweep(c, time.Now().UTC(), registry.Connected, registry.RenewsSignIn)
-	})
 	startTicker(15*time.Second, func(_ context.Context) { termSessions.Reap(time.Now().UTC()) })
 
 	// Every service container's memory (qits-3830): read from the host's

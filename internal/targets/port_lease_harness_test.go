@@ -179,9 +179,8 @@ type leaseRig struct {
 	senders map[string]*leaseSender // target id -> its latest connection
 }
 
-// leaseNewRig wires a service; mod adjusts the configuration first, loginIssues (may be nil)
-// is handed to the service.
-func leaseNewRig(t *testing.T, mod func(*config.Config), loginIssues func(*store.Queries, config.TargetsConfig) *targets.LoginIssues) *leaseRig {
+// leaseNewRig wires a service; mod adjusts the configuration first.
+func leaseNewRig(t *testing.T, mod func(*config.Config), _ any) *leaseRig {
 	t.Helper()
 	ctx := context.Background()
 	pool := testkit.OpenDB(t)
@@ -217,18 +216,13 @@ func leaseNewRig(t *testing.T, mod func(*config.Config), loginIssues func(*store
 	pins := runner.NewPins(cfg)
 	comm := peers.NewCommissioner(cfg.IdpURL, cfg.IdpClientID, cfg.IdpClientSecret, &http.Client{Timeout: 5 * time.Second}, log)
 	outbox := &leaseOutbox{}
-	var li *targets.LoginIssues
-	if loginIssues != nil {
-		li = loginIssues(q, cfg.Targets)
-	}
 	svc := targets.NewService(
 		pool.Pool, cfg, reg,
 		runner.NewHealthManager(reg, 2*time.Second),
 		runner.NewDockerManager(reg, 2*time.Second),
 		builds,
-		runner.NewSignInManager(reg, 2*time.Second),
 		addresses, pins, runner.NewInstallScript(addresses, pins),
-		comm, nil, targets.NewEvents(outbox, peers.NewProjectsClient(cfg.Targets.ProjectsURL, nil, nil, log), log), li, log,
+		comm, nil, targets.NewEvents(outbox, peers.NewProjectsClient(cfg.Targets.ProjectsURL, nil, nil, log), log), log,
 	)
 	arts := testkit.NewArtifacts()
 	svc.SetImageTags(arts)

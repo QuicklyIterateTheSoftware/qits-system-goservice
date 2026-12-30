@@ -198,7 +198,6 @@ type TargetSlots struct {
 	Used         map[SlotType]int
 	Connected    bool
 	Quarantined  bool
-	SignedIn     bool
 	Memory       MemoryState
 	Release      ReleasePool
 	// Maintenance is why the target takes nothing now, as DescribeMaintenance words it; empty while
@@ -686,7 +685,6 @@ func alsoInMaintenance(d AllocDecision, candidates []TargetSlots, req AllocReque
 // chooseSlot is the unpinned rule for a lease that takes a slot.
 func chooseSlot(candidates []TargetSlots, req AllocRequest) AllocDecision {
 	var best *TargetSlots
-	var signedOut *TargetSlots
 	memoryShort := false
 	for _, t := range candidates {
 		if !t.Available() || !SlotsFit(t, req.Type) {
@@ -696,13 +694,6 @@ func chooseSlot(candidates []TargetSlots, req AllocRequest) AllocDecision {
 			memoryShort = true
 			continue
 		}
-		if NeedsSignIn(req.Type) && !t.SignedIn {
-			if signedOut == nil || betterTarget(t, *signedOut) {
-				cp := t
-				signedOut = &cp
-			}
-			continue
-		}
 		if best == nil || betterTarget(t, *best) {
 			cp := t
 			best = &cp
@@ -710,9 +701,6 @@ func chooseSlot(candidates []TargetSlots, req AllocRequest) AllocDecision {
 	}
 	if best != nil {
 		return AllocDecision{LeaseID: req.LeaseID, TargetID: best.ID}
-	}
-	if signedOut != nil {
-		return AllocDecision{LeaseID: req.LeaseID, Detail: NotSignedInDetail(signedOut.Name)}
 	}
 	if memoryShort {
 		return AllocDecision{LeaseID: req.LeaseID, Detail: "no target has memory for " + sizedLease(req.Type, req.ChargeBytes)}
@@ -976,14 +964,7 @@ func slotRefusal(t TargetSlots, slotType SlotType, chargeBytes int64) string {
 	if !MemoryFits(t, slotType, chargeBytes) {
 		return fmt.Sprintf("target %s has no memory for %s", t.Name, sizedLease(slotType, chargeBytes))
 	}
-	if NeedsSignIn(slotType) && !t.SignedIn {
-		return NotSignedInDetail(t.Name)
-	}
 	return ""
-}
-
-func NotSignedInDetail(targetName string) string {
-	return fmt.Sprintf("target %s is not signed in: qits targets sign-in --target %s", targetName, targetName)
 }
 
 func sizedLease(slotType SlotType, chargeBytes int64) string {

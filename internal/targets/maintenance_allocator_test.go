@@ -25,7 +25,7 @@ var maT0 = time.Date(2026, 12, 17, 8, 0, 0, 0, time.UTC)
 // maTarget is a connected, signed-in target of 4 slots offering 8000 MB of release memory.
 func maTarget(id, name string) TargetSlots {
 	pool := 8000
-	return TargetSlots{ID: id, Name: name, Total: 4, Connected: true, SignedIn: true, Release: ReleasePoolOf(&pool, 0)}
+	return TargetSlots{ID: id, Name: name, Total: 4, Connected: true, Release: ReleasePoolOf(&pool, 0)}
 }
 
 func maProofInMaintenance() TargetSlots {
@@ -127,7 +127,7 @@ func TestMaintenanceTheCapacityReadCountsNothingThereAndSaysWhy(t *testing.T) {
 
 func TestMaintenanceIsTheFirstReasonGiven(t *testing.T) {
 	// Disconnected and quarantined too: maintenance explains both, so it is what a lease reads.
-	away := TargetSlots{ID: maProof, Name: "ws-proof", Total: 4, Connected: false, Quarantined: true, SignedIn: true}.
+	away := TargetSlots{ID: maProof, Name: "ws-proof", Total: 4, Connected: false, Quarantined: true}.
 		WithMaintenance(maInMaintenance)
 	if got := slotRefusal(away, PoolDesk, 0); got != maInMaintenance {
 		t.Errorf("slotRefusal = %q", got)

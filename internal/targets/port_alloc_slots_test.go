@@ -24,7 +24,7 @@ func allocMax(ws, desk *int) map[SlotType]*int {
 }
 
 func allocSlotTarget(id, name string, total int, reservations, used map[SlotType]int, signedIn bool) TargetSlots {
-	return TargetSlots{ID: id, Name: name, Total: total, Reservations: reservations, Used: used, Connected: true, SignedIn: signedIn}
+	return TargetSlots{ID: id, Name: name, Total: total, Reservations: reservations, Used: used, Connected: true}
 }
 
 func allocReq(st SlotType, priority, secondsAfter int) AllocRequest {
@@ -173,35 +173,6 @@ func TestAllocPinsAndAvoidance(t *testing.T) {
 	}
 }
 
-func TestAllocTheSignInGate(t *testing.T) {
-	signedOut := allocSlotTarget(allocA, "alpha", 4, nil, nil, false)
-	for _, st := range []SlotType{apigen.SlotTypeWorkspace.String(), PoolDesk} {
-		d := Allocate([]TargetSlots{signedOut}, []AllocRequest{allocReq(st, 0, 0)}, nil)[0]
-		if d.Granted() || d.Detail != "target alpha is not signed in: qits targets sign-in --target alpha" {
-			t.Fatalf("%s: %+v", st, d)
-		}
-	}
-	// Prefers a signed-in target.
-	signedIn := allocSlotTarget(allocB, "beta", 2, nil, nil, true)
-	if got := Allocate([]TargetSlots{allocSlotTarget(allocA, "alpha", 8, nil, nil, false), signedIn}, []AllocRequest{allocReq(apigen.SlotTypeWorkspace.String(), 0, 0)}, nil)[0].TargetID; got != allocB {
-		t.Fatalf("signed in first: %s", got)
-	}
-	// Of two signed-out targets, the better one is named.
-	other := allocSlotTarget(allocB, "beta", 8, nil, nil, false)
-	if d := Allocate([]TargetSlots{signedOut, other}, []AllocRequest{allocReq(PoolDesk, 0, 0)}, nil)[0]; d.Detail != NotSignedInDetail("beta") {
-		t.Fatalf("names the roomiest: %q", d.Detail)
-	}
-	pinned := AllocRequest{LeaseID: ids.New().String(), Type: PoolDesk, RequestedAt: allocT0, PinnedTo: allocA}
-	if d := Allocate([]TargetSlots{signedOut}, []AllocRequest{pinned}, nil)[0]; d.Detail != NotSignedInDetail("alpha") {
-		t.Fatalf("pinned: %q", d.Detail)
-	}
-	// A release lease is never gated by the sign-in.
-	signedOut.Release = ReleasePoolOf(ptrInt(8000), 0)
-	if d := Allocate([]TargetSlots{signedOut}, []AllocRequest{allocBuild(100)}, nil)[0]; d.TargetID != allocA {
-		t.Fatalf("release is not gated: %+v", d)
-	}
-}
-
 func TestAllocQuarantineAndDisconnection(t *testing.T) {
 	q := allocSlotTarget(allocA, "alpha", 4, nil, nil, true)
 	q.Quarantined = true
@@ -220,11 +191,11 @@ func TestAllocQuarantineAndDisconnection(t *testing.T) {
 		}
 	}
 	// A blocked lease does not hold back the ones behind it.
-	signedOut := allocSlotTarget(allocA, "alpha", 4, nil, nil, false)
-	signedOut.Release = ReleasePoolOf(ptrInt(8000), 0)
+	noSlots := allocSlotTarget(allocA, "alpha", 0, nil, nil, false)
+	noSlots.Release = ReleasePoolOf(ptrInt(8000), 0)
 	ws := allocReq(apigen.SlotTypeWorkspace.String(), 9, 0)
 	rel := allocBuild(100)
-	ds := Allocate([]TargetSlots{signedOut}, []AllocRequest{ws, rel}, nil)
+	ds := Allocate([]TargetSlots{noSlots}, []AllocRequest{ws, rel}, nil)
 	if ds[0].Granted() || !ds[1].Granted() {
 		t.Fatalf("decisions %+v", ds)
 	}
@@ -481,11 +452,6 @@ func TestAllocWhatTheTargetsCouldStillGrantOfASlotType(t *testing.T) {
 	if before.Grantable != 2 || after.Grantable != 1 || after.Held != 1 {
 		t.Fatalf("before %+v after %+v", before, after)
 	}
-	// A signed-out target grants no workspace and says why.
-	out := Grantable([]TargetSlots{allocSlotTarget(local, "localhost", 4, nil, nil, false)}, nil, apigen.SlotTypeWorkspace.String(), allocSixG, nil)[0]
-	if out.Grantable != 0 || *out.Detail != NotSignedInDetail("localhost") {
-		t.Fatalf("signed out %+v", out)
-	}
 	// A type never run there is priced like the others; never granted anywhere, at nothing.
 	fresh := allocSlotTarget(local, "fresh", 4, nil, nil, true)
 	fresh.Memory.CapacityBytes = Capacity(2*allocGiB, allocBytes(16*allocGiB))
@@ -512,7 +478,7 @@ func TestAllocWhatTheTargetsCouldStillGrantOfASlotType(t *testing.T) {
 
 func TestAllocSettingsTheMemoryCannotHoldAreRefused(t *testing.T) {
 	refusal := func(total int, res map[SlotType]int, max map[SlotType]*int, capacity *int64, last map[SlotType]int64) string {
-		return SettingsRefusal(TargetSlots{ID: allocA, Name: "workstation", Total: total, Reservations: res, Maximums: max, Connected: true, SignedIn: true,
+		return SettingsRefusal(TargetSlots{ID: allocA, Name: "workstation", Total: total, Reservations: res, Maximums: max, Connected: true,
 			Memory: MemoryState{CapacityBytes: capacity, LastCharge: last}})
 	}
 	c29 := allocBytes(allocGiBs(29.2))

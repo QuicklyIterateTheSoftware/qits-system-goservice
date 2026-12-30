@@ -34,7 +34,6 @@ func TestATargetIsNamedByNameOrID(t *testing.T) {
 		{"POST", "/greenlight", "", 200},
 		{"GET", "/health", "", 200},
 		{"POST", "/healthcheck", "", 409},
-		{"POST", "/login-check", "", 409},
 		{"POST", "/node-mirror/reset", `{"mirror":"git"}`, 202},
 		{"POST", "/slots/recalculate", "", 200},
 		{"PUT", "/runner-image", image, 200},
@@ -46,8 +45,6 @@ func TestATargetIsNamedByNameOrID(t *testing.T) {
 		{"POST", "/maintenance/schedules", schedule, 201},
 		{"GET", "/maintenance/schedules", "", 200},
 		{"DELETE", "/maintenance/schedules/" + rtUnknown, "", 404},
-		{"POST", "/sign-ins", `{"harness":"claude"}`, 409},
-		{"GET", "/sign-ins/none", "", 404},
 		{"GET", "/docker/containers", "", 409},
 		{"GET", "/docker/audit", "", 200},
 	} {
@@ -58,7 +55,7 @@ func TestATargetIsNamedByNameOrID(t *testing.T) {
 			}
 		}
 		for _, target := range []string{"nowhere", rtUnknown} {
-			if c.path == "/sign-ins/none" || c.path == "/docker/audit" && target == rtUnknown {
+			if c.path == "/docker/audit" && target == rtUnknown {
 				continue
 			}
 			status, _, text := p.raw(p.admin(), c.method, "/system/api/targets/"+target+c.path, c.body)

@@ -19,8 +19,6 @@ import (
 var allowedEvents = map[string]string{
 	NameTargetLeaseChanged: "What ran on a lease is over (EXITED, FAILED) or its lease is given back (ENDED): " +
 		"its owner takes the result or starts again, and waits end on it.",
-	NameTargetLoginChanged: "A target lost or got a sign-in, or its sign-ins have a new name: agents " +
-		"are placed elsewhere, or there again.",
 	NameTargetConnectionChanged: "A target went away, came back or began its upgrade: the desk is told of a " +
 		"node that stays away, and not of one that upgrades.",
 	NameTargetDeleted:            "A target is gone for good: whoever keeps something of it drops it.",

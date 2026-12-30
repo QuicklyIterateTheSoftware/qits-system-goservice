@@ -1058,16 +1058,6 @@ type SetTargetMirrorImageRequest struct {
 	NodeMirrorImage *string `json:"nodeMirrorImage"`
 }
 
-// StartTargetSignInRequest is the document's schema.
-type StartTargetSignInRequest struct {
-	// claude, kimi or agy
-	Harness string `json:"harness"`
-	// Sign in although the login is present, and replace it once the sign-in succeeds. Without it
-	// a present login settles the sign-in as SUCCEEDED at once and nothing is renewed. Needs a
-	// runner whose Hello has the capability renewsSignIn
-	Renew *bool `json:"renew,omitempty"`
-}
-
 // SwarmInfo is the document's schema.
 type SwarmInfo struct {
 	State            *string `json:"state"`
@@ -1144,17 +1134,8 @@ type Target struct {
 	Maximums SlotCounts `json:"maximums"`
 	// GRANTED, RUNNING and ENDING leases: workspace counts the WORKSPACE leases without reserved,
 	// desk those with it
-	Used  SlotCounts  `json:"used"`
-	Login TargetLogin `json:"login"`
-	// Every coding-agent harness's login state and manual sign-in command on this target, in
-	// display order (qits-5187).
-	HarnessLogins    []TargetHarnessLogin `json:"harnessLogins"`
-	CredentialVolume *string              `json:"credentialVolume"`
-	// The manual fallback, run on the target's node: the sign-in doors need no shell. Null until
-	// a loginState arrived on the current connection, and while there is no workspace image yet
-	LoginCommand     *string `json:"loginCommand"`
-	KimiLoginCommand *string `json:"kimiLoginCommand"`
-	AgyLoginCommand  *string `json:"agyLoginCommand"`
+	Used             SlotCounts `json:"used"`
+	CredentialVolume *string    `json:"credentialVolume"`
 	// Whether a connection serves the target: it takes new leases. False while it upgrades
 	// (connectionState UPGRADING)
 	Connected bool `json:"connected"`
@@ -1383,34 +1364,6 @@ type TargetImageGcRequest struct {
 	Keep []string `json:"keep,omitempty"`
 	// Reference prefixes whose images are kept PINNED
 	KeepPrefixes []string `json:"keepPrefixes,omitempty"`
-}
-
-// TargetHarnessLogin is the document's schema.
-type TargetHarnessLogin struct {
-	// Wire harness key accepted by POST /system/api/targets/{id}/sign-ins (e.g. claude, kimi,
-	// agy).
-	Harness string `json:"harness"`
-	// Human-readable label for the harness (e.g. Claude, Kimi, Antigravity).
-	DisplayName string `json:"displayName"`
-	// PRESENT, ABSENT or UNKNOWN.
-	State string `json:"state"`
-	// Manual docker run fallback command; null until a loginState arrived on the current
-	// connection and a workspace image is known.
-	LoginCommand *string `json:"loginCommand"`
-}
-
-// TargetLogin is the document's schema.
-type TargetLogin struct {
-	Claude    *string    `json:"claude"`
-	Kimi      *string    `json:"kimi"`
-	Agy       *string    `json:"agy"`
-	CheckedAt *time.Time `json:"checkedAt"`
-	// When a probe last answered for claude (PRESENT or ABSENT); null when none ever did
-	// (qits-4834). A probe with no answer leaves claude, kimi and agy as they were until the
-	// first such probe is 15 minutes old.
-	ReadAt *time.Time `json:"readAt"`
-	// When the probes stopped answering; null while the last one answered
-	UnansweredSince *time.Time `json:"unansweredSince"`
 }
 
 // TargetMaintenanceKind: AD_HOC or SCHEDULED: the window that holds it, the ad hoc one first;
@@ -1869,30 +1822,6 @@ type TargetReleaseMemory struct {
 	// The QUEUED RELEASE leases. They wait for release memory on any target, so each target shows
 	// the same number
 	Queued int32 `json:"queued"`
-}
-
-// TargetSignIn is the document's schema.
-type TargetSignIn struct {
-	SignInID UUID `json:"signInId"`
-	// claude, kimi or agy
-	Harness string `json:"harness"`
-	// STARTING, AWAITING_CODE (claude or agy: open url, post the code it shows), AWAITING_BROWSER
-	// (kimi: open url, approve userCode), or the terminal SUCCEEDED, FAILED, EXPIRED, CANCELLED
-	State string `json:"state"`
-	// The browser url the CLI printed; null until it did
-	URL *string `json:"url"`
-	// Kimi Code's device code; null for claude and agy
-	UserCode *string `json:"userCode"`
-	// Why, on a terminal state; else null
-	Detail    *string `json:"detail"`
-	StartedAt Instant `json:"startedAt"`
-	UpdatedAt Instant `json:"updatedAt"`
-}
-
-// TargetSignInCodeRequest is the document's schema.
-type TargetSignInCodeRequest struct {
-	// The code the browser showed after the sign-in
-	Code string `json:"code"`
 }
 
 // TargetSlotsSource: Which figure slotsTotal is: SETTING when the setting is at or below
@@ -4946,50 +4875,6 @@ func TakeTargetUsesAway504(body ErrorBody) TakeTargetUsesAwayAnswer {
 	return TakeTargetUsesAwayAnswer{apicall.JSON(504, body)}
 }
 
-// OpRequestTargetLoginCheck is the operation requestTargetLoginCheck.
-var OpRequestTargetLoginCheck = apicall.Operation{ID: "requestTargetLoginCheck", Pattern: "POST /system/api/targets/{id}/login-check"}
-
-// RequestTargetLoginCheckCall is a call of requestTargetLoginCheck.
-type RequestTargetLoginCheckCall struct{ isRequestTargetLoginCheckCall apicall.Call }
-
-// ID is the path parameter id. The target's name.
-func (c RequestTargetLoginCheckCall) ID() string {
-	return c.isRequestTargetLoginCheckCall.Text("path", "id")
-}
-
-// RequestTargetLoginCheckAnswer is an answer of requestTargetLoginCheck. Only the functions below make one.
-type RequestTargetLoginCheckAnswer struct{ isRequestTargetLoginCheckAnswer apicall.Answer }
-
-// With is a with the header name set to value.
-func (a RequestTargetLoginCheckAnswer) With(name, value string) RequestTargetLoginCheckAnswer {
-	return RequestTargetLoginCheckAnswer{a.isRequestTargetLoginCheckAnswer.With(name, value)}
-}
-
-// RequestTargetLoginCheck202 answers 202. Sent
-func RequestTargetLoginCheck202() RequestTargetLoginCheckAnswer {
-	return RequestTargetLoginCheckAnswer{apicall.Empty(202)}
-}
-
-// RequestTargetLoginCheck404 answers 404. No such target
-func RequestTargetLoginCheck404(body ErrorBody) RequestTargetLoginCheckAnswer {
-	return RequestTargetLoginCheckAnswer{apicall.JSON(404, body)}
-}
-
-// RequestTargetLoginCheck409 answers 409. TARGET_UNAVAILABLE: the target is not connected
-func RequestTargetLoginCheck409(body ErrorBody) RequestTargetLoginCheckAnswer {
-	return RequestTargetLoginCheckAnswer{apicall.JSON(409, body)}
-}
-
-// RequestTargetLoginCheck401 answers 401. Not Authorized
-func RequestTargetLoginCheck401(body ErrorBody) RequestTargetLoginCheckAnswer {
-	return RequestTargetLoginCheckAnswer{apicall.JSON(401, body)}
-}
-
-// RequestTargetLoginCheck403 answers 403. Not Allowed
-func RequestTargetLoginCheck403(body ErrorBody) RequestTargetLoginCheckAnswer {
-	return RequestTargetLoginCheckAnswer{apicall.JSON(403, body)}
-}
-
 // OpSetTargetMaintenance is the operation setTargetMaintenance.
 var OpSetTargetMaintenance = apicall.Operation{ID: "setTargetMaintenance", Pattern: "POST /system/api/targets/{id}/maintenance"}
 
@@ -5714,216 +5599,6 @@ func ClearTargetMirrorImage403(body ErrorBody) ClearTargetMirrorImageAnswer {
 // ClearTargetMirrorImage400 answers 400. A malformed request
 func ClearTargetMirrorImage400(body ErrorBody) ClearTargetMirrorImageAnswer {
 	return ClearTargetMirrorImageAnswer{apicall.JSON(400, body)}
-}
-
-// OpStartTargetSignIn is the operation startTargetSignIn.
-var OpStartTargetSignIn = apicall.Operation{ID: "startTargetSignIn", Pattern: "POST /system/api/targets/{id}/sign-ins"}
-
-// StartTargetSignInCall is a call of startTargetSignIn.
-type StartTargetSignInCall struct{ isStartTargetSignInCall apicall.Call }
-
-// ID is the path parameter id. The target's name.
-func (c StartTargetSignInCall) ID() string { return c.isStartTargetSignInCall.Text("path", "id") }
-
-// Body is the call's body, of at most limit bytes.
-func (c StartTargetSignInCall) Body(limit int64) (StartTargetSignInRequest, error) {
-	return apicall.Body[StartTargetSignInRequest](c.isStartTargetSignInCall, limit)
-}
-
-// ContentType is the header of that name.
-func (c StartTargetSignInCall) ContentType() string { return c.isStartTargetSignInCall.ContentType() }
-
-// StartTargetSignInAnswer is an answer of startTargetSignIn. Only the functions below make one.
-type StartTargetSignInAnswer struct{ isStartTargetSignInAnswer apicall.Answer }
-
-// With is a with the header name set to value.
-func (a StartTargetSignInAnswer) With(name, value string) StartTargetSignInAnswer {
-	return StartTargetSignInAnswer{a.isStartTargetSignInAnswer.With(name, value)}
-}
-
-// StartTargetSignIn202 answers 202. Started: the sign-in, STARTING
-func StartTargetSignIn202(body TargetSignIn) StartTargetSignInAnswer {
-	return StartTargetSignInAnswer{apicall.JSON(202, body)}
-}
-
-// StartTargetSignIn400 answers 400. A harness other than claude, kimi or agy
-func StartTargetSignIn400(body ErrorBody) StartTargetSignInAnswer {
-	return StartTargetSignInAnswer{apicall.JSON(400, body)}
-}
-
-// StartTargetSignIn404 answers 404. No such target
-func StartTargetSignIn404(body ErrorBody) StartTargetSignInAnswer {
-	return StartTargetSignInAnswer{apicall.JSON(404, body)}
-}
-
-// StartTargetSignIn409 answers 409. TARGET_UNAVAILABLE: the target is not connected;
-// SIGN_IN_RUNNING: a sign-in for that harness has not settled, and the message names it;
-// NO_WORKSPACE_IMAGE: no workspace image was released yet, and a sign-in runs in it;
-// RUNNER_CANNOT_RENEW: renew was asked and the target's runner cannot, so its runner must be
-// upgraded first, and nothing was started
-func StartTargetSignIn409(body ErrorBody) StartTargetSignInAnswer {
-	return StartTargetSignInAnswer{apicall.JSON(409, body)}
-}
-
-// StartTargetSignIn401 answers 401. Not Authorized
-func StartTargetSignIn401(body ErrorBody) StartTargetSignInAnswer {
-	return StartTargetSignInAnswer{apicall.JSON(401, body)}
-}
-
-// StartTargetSignIn403 answers 403. Not Allowed; qits:system is refused too
-func StartTargetSignIn403(body ErrorBody) StartTargetSignInAnswer {
-	return StartTargetSignInAnswer{apicall.JSON(403, body)}
-}
-
-// OpGetTargetSignIn is the operation getTargetSignIn.
-var OpGetTargetSignIn = apicall.Operation{ID: "getTargetSignIn", Pattern: "GET /system/api/targets/{id}/sign-ins/{signInId}"}
-
-// GetTargetSignInCall is a call of getTargetSignIn.
-type GetTargetSignInCall struct{ isGetTargetSignInCall apicall.Call }
-
-// ID is the path parameter id. The target's name.
-func (c GetTargetSignInCall) ID() string { return c.isGetTargetSignInCall.Text("path", "id") }
-
-// SignInID is the path parameter signInId.
-func (c GetTargetSignInCall) SignInID() string {
-	return c.isGetTargetSignInCall.Text("path", "signInId")
-}
-
-// GetTargetSignInAnswer is an answer of getTargetSignIn. Only the functions below make one.
-type GetTargetSignInAnswer struct{ isGetTargetSignInAnswer apicall.Answer }
-
-// With is a with the header name set to value.
-func (a GetTargetSignInAnswer) With(name, value string) GetTargetSignInAnswer {
-	return GetTargetSignInAnswer{a.isGetTargetSignInAnswer.With(name, value)}
-}
-
-// GetTargetSignIn200 answers 200. The sign-in
-func GetTargetSignIn200(body TargetSignIn) GetTargetSignInAnswer {
-	return GetTargetSignInAnswer{apicall.JSON(200, body)}
-}
-
-// GetTargetSignIn404 answers 404. No such target, or SIGN_IN_NOT_FOUND
-func GetTargetSignIn404(body ErrorBody) GetTargetSignInAnswer {
-	return GetTargetSignInAnswer{apicall.JSON(404, body)}
-}
-
-// GetTargetSignIn401 answers 401. Not Authorized
-func GetTargetSignIn401(body ErrorBody) GetTargetSignInAnswer {
-	return GetTargetSignInAnswer{apicall.JSON(401, body)}
-}
-
-// GetTargetSignIn403 answers 403. Not Allowed; qits:system is refused too
-func GetTargetSignIn403(body ErrorBody) GetTargetSignInAnswer {
-	return GetTargetSignInAnswer{apicall.JSON(403, body)}
-}
-
-// OpCancelTargetSignIn is the operation cancelTargetSignIn.
-var OpCancelTargetSignIn = apicall.Operation{ID: "cancelTargetSignIn", Pattern: "DELETE /system/api/targets/{id}/sign-ins/{signInId}"}
-
-// CancelTargetSignInCall is a call of cancelTargetSignIn.
-type CancelTargetSignInCall struct{ isCancelTargetSignInCall apicall.Call }
-
-// ID is the path parameter id. The target's name.
-func (c CancelTargetSignInCall) ID() string { return c.isCancelTargetSignInCall.Text("path", "id") }
-
-// SignInID is the path parameter signInId.
-func (c CancelTargetSignInCall) SignInID() string {
-	return c.isCancelTargetSignInCall.Text("path", "signInId")
-}
-
-// CancelTargetSignInAnswer is an answer of cancelTargetSignIn. Only the functions below make one.
-type CancelTargetSignInAnswer struct{ isCancelTargetSignInAnswer apicall.Answer }
-
-// With is a with the header name set to value.
-func (a CancelTargetSignInAnswer) With(name, value string) CancelTargetSignInAnswer {
-	return CancelTargetSignInAnswer{a.isCancelTargetSignInAnswer.With(name, value)}
-}
-
-// CancelTargetSignIn202 answers 202. The sign-in, CANCELLED; one that had settled, as it
-// settled
-func CancelTargetSignIn202(body TargetSignIn) CancelTargetSignInAnswer {
-	return CancelTargetSignInAnswer{apicall.JSON(202, body)}
-}
-
-// CancelTargetSignIn404 answers 404. No such target, or SIGN_IN_NOT_FOUND
-func CancelTargetSignIn404(body ErrorBody) CancelTargetSignInAnswer {
-	return CancelTargetSignInAnswer{apicall.JSON(404, body)}
-}
-
-// CancelTargetSignIn401 answers 401. Not Authorized
-func CancelTargetSignIn401(body ErrorBody) CancelTargetSignInAnswer {
-	return CancelTargetSignInAnswer{apicall.JSON(401, body)}
-}
-
-// CancelTargetSignIn403 answers 403. Not Allowed; qits:system is refused too
-func CancelTargetSignIn403(body ErrorBody) CancelTargetSignInAnswer {
-	return CancelTargetSignInAnswer{apicall.JSON(403, body)}
-}
-
-// OpSubmitTargetSignInCode is the operation submitTargetSignInCode.
-var OpSubmitTargetSignInCode = apicall.Operation{ID: "submitTargetSignInCode", Pattern: "POST /system/api/targets/{id}/sign-ins/{signInId}/code"}
-
-// SubmitTargetSignInCodeCall is a call of submitTargetSignInCode.
-type SubmitTargetSignInCodeCall struct{ isSubmitTargetSignInCodeCall apicall.Call }
-
-// ID is the path parameter id. The target's name.
-func (c SubmitTargetSignInCodeCall) ID() string {
-	return c.isSubmitTargetSignInCodeCall.Text("path", "id")
-}
-
-// SignInID is the path parameter signInId.
-func (c SubmitTargetSignInCodeCall) SignInID() string {
-	return c.isSubmitTargetSignInCodeCall.Text("path", "signInId")
-}
-
-// Body is the call's body, of at most limit bytes.
-func (c SubmitTargetSignInCodeCall) Body(limit int64) (TargetSignInCodeRequest, error) {
-	return apicall.Body[TargetSignInCodeRequest](c.isSubmitTargetSignInCodeCall, limit)
-}
-
-// ContentType is the header of that name.
-func (c SubmitTargetSignInCodeCall) ContentType() string {
-	return c.isSubmitTargetSignInCodeCall.ContentType()
-}
-
-// SubmitTargetSignInCodeAnswer is an answer of submitTargetSignInCode. Only the functions below make one.
-type SubmitTargetSignInCodeAnswer struct{ isSubmitTargetSignInCodeAnswer apicall.Answer }
-
-// With is a with the header name set to value.
-func (a SubmitTargetSignInCodeAnswer) With(name, value string) SubmitTargetSignInCodeAnswer {
-	return SubmitTargetSignInCodeAnswer{a.isSubmitTargetSignInCodeAnswer.With(name, value)}
-}
-
-// SubmitTargetSignInCode202 answers 202. Relayed to the runner: the sign-in, which moves once
-// the CLI took it
-func SubmitTargetSignInCode202(body TargetSignIn) SubmitTargetSignInCodeAnswer {
-	return SubmitTargetSignInCodeAnswer{apicall.JSON(202, body)}
-}
-
-// SubmitTargetSignInCode400 answers 400. A blank code
-func SubmitTargetSignInCode400(body ErrorBody) SubmitTargetSignInCodeAnswer {
-	return SubmitTargetSignInCodeAnswer{apicall.JSON(400, body)}
-}
-
-// SubmitTargetSignInCode404 answers 404. No such target, or SIGN_IN_NOT_FOUND
-func SubmitTargetSignInCode404(body ErrorBody) SubmitTargetSignInCodeAnswer {
-	return SubmitTargetSignInCodeAnswer{apicall.JSON(404, body)}
-}
-
-// SubmitTargetSignInCode409 answers 409. SIGN_IN_NOT_AWAITING_CODE: the sign-in is not
-// AWAITING_CODE; TARGET_UNAVAILABLE: its runner is gone
-func SubmitTargetSignInCode409(body ErrorBody) SubmitTargetSignInCodeAnswer {
-	return SubmitTargetSignInCodeAnswer{apicall.JSON(409, body)}
-}
-
-// SubmitTargetSignInCode401 answers 401. Not Authorized
-func SubmitTargetSignInCode401(body ErrorBody) SubmitTargetSignInCodeAnswer {
-	return SubmitTargetSignInCodeAnswer{apicall.JSON(401, body)}
-}
-
-// SubmitTargetSignInCode403 answers 403. Not Allowed; qits:system is refused too
-func SubmitTargetSignInCode403(body ErrorBody) SubmitTargetSignInCodeAnswer {
-	return SubmitTargetSignInCodeAnswer{apicall.JSON(403, body)}
 }
 
 // OpRecalculateTargetSlots is the operation recalculateTargetSlots.
@@ -6712,9 +6387,6 @@ type TargetControllerEndpoints interface {
 	// TakeTargetUsesAway answers POST /system/api/targets/{id}/use-off.
 	// Take the routes of the shared networks away on the target's machine (nodes-15)
 	TakeTargetUsesAway(ctx context.Context, call TakeTargetUsesAwayCall) (TakeTargetUsesAwayAnswer, error)
-	// RequestTargetLoginCheck answers POST /system/api/targets/{id}/login-check.
-	// Ask a connected target to probe its sign-in now
-	RequestTargetLoginCheck(ctx context.Context, call RequestTargetLoginCheckCall) (RequestTargetLoginCheckAnswer, error)
 	// ResetTargetNodeMirror answers POST /system/api/targets/{id}/node-mirror/reset.
 	// Reset a target's node mirror cache: its runner drops it, and clones afresh while the option
 	// is on
@@ -6740,18 +6412,6 @@ type TargetControllerEndpoints interface {
 	// ClearTargetMirrorImage answers DELETE /system/api/targets/{id}/mirror-image.
 	// Clear one target's own node mirror image: it follows the service pin again (qits-5049)
 	ClearTargetMirrorImage(ctx context.Context, call ClearTargetMirrorImageCall) (ClearTargetMirrorImageAnswer, error)
-	// StartTargetSignIn answers POST /system/api/targets/{id}/sign-ins.
-	// Sign a connected target in to a harness: its runner runs the harness's own login
-	StartTargetSignIn(ctx context.Context, call StartTargetSignInCall) (StartTargetSignInAnswer, error)
-	// GetTargetSignIn answers GET /system/api/targets/{id}/sign-ins/{signInId}.
-	// One sign-in, while it runs and ~15 minutes after
-	GetTargetSignIn(ctx context.Context, call GetTargetSignInCall) (GetTargetSignInAnswer, error)
-	// CancelTargetSignIn answers DELETE /system/api/targets/{id}/sign-ins/{signInId}.
-	// Stop a sign-in
-	CancelTargetSignIn(ctx context.Context, call CancelTargetSignInCall) (CancelTargetSignInAnswer, error)
-	// SubmitTargetSignInCode answers POST /system/api/targets/{id}/sign-ins/{signInId}/code.
-	// Hand an AWAITING_CODE sign-in the code the browser showed
-	SubmitTargetSignInCode(ctx context.Context, call SubmitTargetSignInCodeCall) (SubmitTargetSignInCodeAnswer, error)
 	// RecalculateTargetSlots answers POST /system/api/targets/{id}/slots/recalculate.
 	// Recalculate a target's slots total from its memory, its setting and its runner's hello
 	RecalculateTargetSlots(ctx context.Context, call RecalculateTargetSlotsCall) (RecalculateTargetSlotsAnswer, error)
@@ -6825,10 +6485,6 @@ func RegisterTargetController(mux apicall.Mux, h TargetControllerEndpoints, gate
 		a, err := h.TakeTargetUsesAway(ctx, TakeTargetUsesAwayCall{c})
 		return a.isTakeTargetUsesAwayAnswer, err
 	}, options...)))
-	mux.Handle(OpRequestTargetLoginCheck.Pattern, gate(OpRequestTargetLoginCheck, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
-		a, err := h.RequestTargetLoginCheck(ctx, RequestTargetLoginCheckCall{c})
-		return a.isRequestTargetLoginCheckAnswer, err
-	}, options...)))
 	mux.Handle(OpResetTargetNodeMirror.Pattern, gate(OpResetTargetNodeMirror, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.ResetTargetNodeMirror(ctx, ResetTargetNodeMirrorCall{c})
 		return a.isResetTargetNodeMirrorAnswer, err
@@ -6860,22 +6516,6 @@ func RegisterTargetController(mux apicall.Mux, h TargetControllerEndpoints, gate
 	mux.Handle(OpClearTargetMirrorImage.Pattern, gate(OpClearTargetMirrorImage, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.ClearTargetMirrorImage(ctx, ClearTargetMirrorImageCall{c})
 		return a.isClearTargetMirrorImageAnswer, err
-	}, options...)))
-	mux.Handle(OpStartTargetSignIn.Pattern, gate(OpStartTargetSignIn, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
-		a, err := h.StartTargetSignIn(ctx, StartTargetSignInCall{c})
-		return a.isStartTargetSignInAnswer, err
-	}, options...)))
-	mux.Handle(OpGetTargetSignIn.Pattern, gate(OpGetTargetSignIn, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
-		a, err := h.GetTargetSignIn(ctx, GetTargetSignInCall{c})
-		return a.isGetTargetSignInAnswer, err
-	}, options...)))
-	mux.Handle(OpCancelTargetSignIn.Pattern, gate(OpCancelTargetSignIn, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
-		a, err := h.CancelTargetSignIn(ctx, CancelTargetSignInCall{c})
-		return a.isCancelTargetSignInAnswer, err
-	}, options...)))
-	mux.Handle(OpSubmitTargetSignInCode.Pattern, gate(OpSubmitTargetSignInCode, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
-		a, err := h.SubmitTargetSignInCode(ctx, SubmitTargetSignInCodeCall{c})
-		return a.isSubmitTargetSignInCodeAnswer, err
 	}, options...)))
 	mux.Handle(OpRecalculateTargetSlots.Pattern, gate(OpRecalculateTargetSlots, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.RecalculateTargetSlots(ctx, RecalculateTargetSlotsCall{c})

@@ -151,7 +151,7 @@ func TestRaceALeaseEndedDuringItsGrantStaysEndedAndTheOthersAreGranted(t *testin
 // Writing why a lease waits is enough to bring an ended one back.
 func TestRaceALeaseEndedWhileItCannotBePlacedStaysEnded(t *testing.T) {
 	r := raceNewRig(t)
-	r.connect(r.target("lab", 0)) // not signed in, so it takes no WORKSPACE lease
+	r.target("lab", 0) // not connected, so it takes no WORKSPACE lease
 	id := r.lease("WORKSPACE", "qits-workspaces", "ws-1", nil, nil, "QUEUED")
 
 	decisions := r.passDuring(func() { r.endAs(id, "qits-workspaces", "ENDED") })

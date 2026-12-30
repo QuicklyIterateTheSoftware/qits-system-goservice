@@ -399,27 +399,6 @@ func TestRegistryAnnouncesNothingForAnUnseenDisconnect(t *testing.T) {
 	}
 }
 
-func TestRegistryLoginSeen(t *testing.T) {
-	r := NewRegistry(time.Minute, 0, 0, nil, nil)
-	r.Register("t1", "c", newPortSender("u"))
-	r.MarkLoginSeen("t1")
-	if r.LoginSeen("t1") {
-		t.Fatal("an ungreeted connection saw a login")
-	}
-	s := portGreeted(r, "t1", "c", "g", "v")
-	if r.LoginSeen("t1") {
-		t.Fatal("login seen before any loginState")
-	}
-	r.MarkLoginSeen("t1")
-	if !r.LoginSeen("t1") {
-		t.Fatal("login not seen after loginState")
-	}
-	_ = s.Close(1000, "")
-	if r.LoginSeen("t1") {
-		t.Fatal("a closed connection still counts its login")
-	}
-}
-
 func TestRegistryResetInMemoryClosesEverything(t *testing.T) {
 	r := NewRegistry(time.Minute, 0, 0, nil, nil)
 	a := portGreeted(r, "t1", "c", "a", "v")

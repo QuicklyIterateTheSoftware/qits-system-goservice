@@ -18,7 +18,7 @@ import (
 func TestTheSocketTakesEveryGoldenFrameARunnerSends(t *testing.T) {
 	var logged bytes.Buffer
 	reg := NewRegistry(time.Minute, 0, 0, nil, nil)
-	h := NewSocketHandler(reg, NewHealthManager(reg, 0), NewDockerManager(reg, 0), NewImageBuildManager(reg, 0), NewSignInManager(reg, 0),
+	h := NewSocketHandler(reg, NewHealthManager(reg, 0), NewDockerManager(reg, 0), NewImageBuildManager(reg, 0),
 		&portCallbacks{registry: reg}, slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	var ignored []string
 	for _, name := range goldenframes.Names() {

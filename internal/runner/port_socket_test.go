@@ -99,7 +99,6 @@ type portSocket struct {
 	health   *HealthManager
 	docker   *DockerManager
 	builds   *ImageBuildManager
-	signIns  *SignInManager
 }
 
 // startPortSocket serves the runner socket behind a stand-in for the auth middleware: the test
@@ -114,9 +113,8 @@ func startPortSocket(t *testing.T) *portSocket {
 		health:   NewHealthManager(reg, time.Second),
 		docker:   NewDockerManager(reg, time.Second),
 		builds:   NewImageBuildManager(reg, time.Second),
-		signIns:  NewSignInManager(reg, time.Minute),
 	}
-	h := NewSocketHandler(reg, p.health, p.docker, p.builds, p.signIns, cb, nil)
+	h := NewSocketHandler(reg, p.health, p.docker, p.builds, cb, nil)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if sub, ok := r.Header["X-Sub"]; ok {
 			c := &auth.Claims{RegisteredClaims: jwt.RegisteredClaims{Subject: sub[0]}}
@@ -265,25 +263,23 @@ func TestSocketDispatchesEveryFrameType(t *testing.T) {
 
 	portSend(t, c, map[string]any{"type": protocol.TypeInventory, "leases": []any{map[string]any{"leaseId": "l1", "state": "RUNNING"}}})
 	portSend(t, c, map[string]any{"type": protocol.TypeUsage, "cpuCount": 8})
+	// Legacy loginState from a draining older runner is silently ignored.
 	portSend(t, c, map[string]any{"type": protocol.TypeLoginState, "claude": "present"})
 	portSend(t, c, map[string]any{"type": protocol.TypeHealthChecked, "requestId": "stray", "ok": true})
 	portSend(t, c, map[string]any{"type": protocol.TypeUpgradeReady, "version": "2026.1222.203357"})
 	portWait(t, "every callback", func() bool {
 		return p.cb.count(func() int {
-			return len(p.cb.inventories) + len(p.cb.usages) + len(p.cb.logins) + len(p.cb.health) + len(p.cb.readies)
-		}) == 5
+			return len(p.cb.inventories) + len(p.cb.usages) + len(p.cb.health) + len(p.cb.readies)
+		}) == 4
 	})
 	p.cb.mu.Lock()
 	if len(p.cb.hellos) != 1 || p.cb.hellos[0].Slots != 4 || p.cb.inventories[0].Leases[0].LeaseID != "l1" ||
-		*p.cb.usages[0].CPUCount != 8 || p.cb.logins[0].Claude != "PRESENT" ||
+		*p.cb.usages[0].CPUCount != 8 ||
 		p.cb.readies[0].Version == nil || *p.cb.readies[0].Version != "2026.1222.203357" {
 		p.cb.mu.Unlock()
 		t.Fatalf("callbacks = %+v", p.cb)
 	}
 	p.cb.mu.Unlock()
-	if !p.registry.LoginSeen("t1") {
-		t.Fatal("a loginState frame did not mark the login seen")
-	}
 
 	// The RPC answers complete their pending calls through the socket.
 	go func() {
@@ -307,8 +303,6 @@ func TestSocketDispatchesEveryFrameType(t *testing.T) {
 				reply(map[string]any{"type": protocol.TypeDockerResult, "requestId": f["requestId"], "status": "ok", "body": "[]"})
 			case protocol.TypeImageBuild:
 				reply(map[string]any{"type": protocol.TypeImageBuildResult, "requestId": f["requestId"], "status": "ok", "address": "tcp://b:1234", "detail": nil})
-			case protocol.TypeSignIn:
-				reply(map[string]any{"type": protocol.TypeSignInProgress, "signInId": f["signInId"], "state": "awaiting_code"})
 			}
 		}
 	}()
@@ -322,24 +316,12 @@ func TestSocketDispatchesEveryFrameType(t *testing.T) {
 	if res, err := p.builds.Call(rctx, "t1", protocol.ImageBuildOpEnd, "l1", "b1", nil); err != nil || res.Status != "OK" || *res.Address != "tcp://b:1234" {
 		t.Fatalf("image build = %+v, %v", res, err)
 	}
-	v, err := p.signIns.Start("t1", "claude", false)
-	if err != nil {
-		t.Fatalf("sign-in: %v", err)
-	}
-	portWait(t, "sign-in progress", func() bool {
-		got, _ := p.signIns.Get("t1", v.SignInID)
-		return got != nil && got.State == "AWAITING_CODE"
-	})
 
-	// The runner goes: its sign-in fails and the target is reported disconnected.
+	// The runner goes: the target is reported disconnected.
 	c.Close(websocket.StatusNormalClosure, "bye")
 	portWait(t, "disconnect", func() bool {
 		return p.cb.count(func() int { return len(p.cb.disconnected) }) == 1
 	})
-	got, _ := p.signIns.Get("t1", v.SignInID)
-	if got.State != "FAILED" {
-		t.Fatalf("sign-in after disconnect = %+v", got)
-	}
 	if p.registry.Connected("t1") {
 		t.Fatal("still connected after close")
 	}

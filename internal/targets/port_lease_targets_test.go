@@ -282,7 +282,6 @@ func TestRenamedTargetKeepsAllThatHangsOnItsID(t *testing.T) {
 	usage := protocol.NodeUsage{DiskTotalBytes: &total, DiskUsedBytes: &used}
 	r.svc.RecordUsage(r.ctx, id, usage)
 	before := r.targetRow(id)
-	events := len(r.outbox.named("TargetLoginChanged"))
 
 	v, err := r.svc.PatchTarget(r.ctx, id, targets.PatchTargetInput{Name: leasePtr("ubuntu-16gb-fsn1-1"), Description: leasePtr("the host"), HasDescription: true})
 	if err != nil {
@@ -307,16 +306,12 @@ func TestRenamedTargetKeepsAllThatHangsOnItsID(t *testing.T) {
 		renames[0].payload["previousName"] != "localhost" {
 		t.Fatalf("renames = %v", renames)
 	}
-	evs := r.outbox.named("TargetLoginChanged")
-	if len(evs) != events+1 || evs[events].payload["targetName"] != "ubuntu-16gb-fsn1-1" || evs[events].payload["targetId"] != id {
-		t.Fatalf("events = %v", evs)
-	}
 
 	// The name it has is no rename, and the old name is free again.
 	if _, err := r.svc.PatchTarget(r.ctx, id, targets.PatchTargetInput{Name: leasePtr("ubuntu-16gb-fsn1-1")}); err != nil {
 		t.Fatalf("the same name: %v", err)
 	}
-	if n := len(r.outbox.named("TargetLoginChanged")) + len(r.outbox.named("TargetRenamed")); n != events+2 {
+	if n := len(r.outbox.named("TargetRenamed")); n != 1 {
 		t.Fatalf("the same name was published: %d", n)
 	}
 	if _, err := r.svc.PatchTarget(r.ctx, r.target("edge", 0), targets.PatchTargetInput{Name: leasePtr("localhost")}); err != nil {
@@ -616,10 +611,8 @@ func TestLeaseHealthChecksAndLoginProbesNeedAConnectedRunner(t *testing.T) {
 
 	_, err = r.svc.TriggerHealthCheck(r.ctx, id)
 	leaseWant(t, err, 409, syserr.TargetUnavailable)
-	leaseWant(t, r.svc.ProbeLogin(r.ctx, id), 409, syserr.TargetUnavailable)
 	_, err = r.svc.TriggerHealthCheck(r.ctx, "x")
 	leaseWant(t, err, 404, "")
-	leaseWant(t, r.svc.ProbeLogin(r.ctx, "x"), 404, "")
 
 	s := r.connect(id)
 	req, err := r.svc.TriggerHealthCheck(r.ctx, id)
@@ -628,9 +621,6 @@ func TestLeaseHealthChecksAndLoginProbesNeedAConnectedRunner(t *testing.T) {
 	}
 	if hc := s.last(protocol.TypeHealthCheck); hc == nil || hc["requestId"] != req.RequestID {
 		t.Fatalf("health check frame = %v", hc)
-	}
-	if err := r.svc.ProbeLogin(r.ctx, id); err != nil || s.last(protocol.TypeProbeLogin) == nil {
-		t.Fatalf("probe login: %v", err)
 	}
 	r.svc.HealthTick(r.ctx)
 	if n := len(s.typed(protocol.TypeHealthCheck)); n != 2 {
@@ -736,8 +726,8 @@ func TestLeaseUsageIsReadPerTargetAndPublishedNever(t *testing.T) {
 func TestLeaseServiceHandsOutItsParts(t *testing.T) {
 	r := leaseNewRig(t, nil, nil)
 	if r.svc.Registry() != r.reg || r.svc.Queries() == nil || r.svc.Events() == nil ||
-		r.svc.HealthManager() == nil || r.svc.DockerManager() == nil || r.svc.SignInManager() == nil ||
-		r.svc.InstallScript() == nil || r.svc.Addresses() == nil || r.svc.Pins() == nil || r.svc.LoginIssues() != nil {
+		r.svc.HealthManager() == nil || r.svc.DockerManager() == nil ||
+		r.svc.InstallScript() == nil || r.svc.Addresses() == nil || r.svc.Pins() == nil {
 		t.Fatal("the service does not hand out the parts it was built with")
 	}
 	if _, err := r.svc.ListWarmImages(r.ctx); err != nil {

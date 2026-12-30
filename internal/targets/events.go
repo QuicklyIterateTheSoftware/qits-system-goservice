@@ -16,7 +16,6 @@ import (
 // The names of the events this service publishes.
 const (
 	NameTargetLeaseChanged       = "TargetLeaseChanged"
-	NameTargetLoginChanged       = "TargetLoginChanged"
 	NameTargetConnectionChanged  = "TargetConnectionChanged"
 	NameTargetDeleted            = "TargetDeleted"
 	NameTargetRenamed            = "TargetRenamed"
@@ -33,7 +32,6 @@ var keeps = map[string]eventstream.Keep{
 
 	NameTargetLeaseChanged: eventstream.KeepDays(10),
 
-	NameTargetLoginChanged:       eventstream.KeepDays(30),
 	NameTargetConnectionChanged:  eventstream.KeepDays(30),
 	NameTargetRenamed:            eventstream.KeepDays(30),
 	NameTargetOomKilled:          eventstream.KeepDays(30),
@@ -112,17 +110,6 @@ type targetLeaseChangedEvent struct {
 	TargetName       *string   `json:"targetName,omitempty"`
 	OomKilled        *bool     `json:"oomKilled,omitempty"`
 	MemoryLimitBytes *int64    `json:"memoryLimitBytes,omitempty"`
-}
-
-type targetLoginChangedEvent struct {
-	EventID    string    `json:"eventId"`
-	TargetID   string    `json:"targetId"`
-	TargetName string    `json:"targetName"`
-	Claude     string    `json:"claude"`
-	Kimi       string    `json:"kimi"`
-	Agy        string    `json:"agy"`
-	CheckedAt  *string   `json:"checkedAt"`
-	OccurredAt time.Time `json:"occurredAt"`
 }
 
 type targetConnectionChangedEvent struct {
@@ -208,42 +195,6 @@ func (e *Events) LeaseChanged(ctx context.Context, lease store.Lease, targetName
 	}
 	if err := e.outbox.Publish(ctx, NameTargetLeaseChanged, ev); err != nil {
 		e.log.Warn("failed to publish TargetLeaseChanged", "leaseId", lease.ID, "error", err)
-	}
-}
-
-func (e *Events) LoginChanged(ctx context.Context, target store.Target) {
-	if e == nil || e.outbox == nil {
-		return
-	}
-	var checked *string
-	if target.LoginCheckedAt != nil {
-		s := target.LoginCheckedAt.UTC().Format(time.RFC3339Nano)
-		checked = &s
-	}
-	claude := strOrEmpty(target.LoginClaude)
-	if claude == "" {
-		claude = "UNKNOWN"
-	}
-	kimi := strOrEmpty(target.LoginKimi)
-	if kimi == "" {
-		kimi = "UNKNOWN"
-	}
-	agy := strOrEmpty(target.LoginAgy)
-	if agy == "" {
-		agy = "UNKNOWN"
-	}
-	ev := targetLoginChangedEvent{
-		EventID:    ids.New().String(),
-		TargetID:   target.ID,
-		TargetName: target.Name,
-		Claude:     claude,
-		Kimi:       kimi,
-		Agy:        agy,
-		CheckedAt:  checked,
-		OccurredAt: time.Now().UTC(),
-	}
-	if err := e.outbox.Publish(ctx, NameTargetLoginChanged, ev); err != nil {
-		e.log.Warn("failed to publish TargetLoginChanged", "targetId", target.ID, "error", err)
 	}
 }
 

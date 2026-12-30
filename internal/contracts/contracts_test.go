@@ -16,7 +16,6 @@ import (
 	"github.com/pact-foundation/pact-go/v2/provider"
 
 	certificatesgoldenmasters "qits.wohlben.eu/qits-certificates-golden-masters"
-	egressgoldenmasters "qits.wohlben.eu/qits-egress-golden-masters"
 	eventsgoldenmasters "qits.wohlben.eu/qits-events-golden-masters"
 	"qits.wohlben.eu/qits-eventstream-golib"
 	idpgoldenmasters "qits.wohlben.eu/qits-idp-golden-masters"
@@ -363,32 +362,6 @@ func projectsPact(t *testing.T) contracts.ConsumerPact {
 	)
 }
 
-func egressPact(t *testing.T) contracts.ConsumerPact {
-	gm := contracts.MustReadGoldenMasters(t, egressgoldenmasters.FS, "qits-egress-service")
-	return gm.Pact(t, "qits-system-goservice", nil,
-		contracts.GoldenRow{
-			Trigger:        contracts.OnSchedule("qits.system.targets.login-issues.sweep"),
-			State:          "a claude credential is held",
-			OperationID:    "getClaudeCredential",
-			Client:         "internal/peers.EgressClient.credential",
-			RequestHeaders: map[string]string{"Authorization": "{authorization}"},
-			Consumes:       []string{"held", "usable", "lastRefreshError", "refreshExpiresAt"},
-			Call: func(ctx context.Context, base string, op contracts.Operation) error {
-				bearer := func(_ context.Context) (string, error) { return op.Params["authorization"], nil }
-				c := peers.NewEgressClient(base+"/egress/api", bearer, http.DefaultClient, slog.Default())
-				st, err := c.ClaudeCredential(ctx)
-				if err != nil {
-					return err
-				}
-				if st == nil || !st.Held || st.RefreshExpiresAt == nil {
-					return fmt.Errorf("expected held claude credential with its refresh expiry, got %+v", st)
-				}
-				return nil
-			},
-		},
-	)
-}
-
 func ownPacts(t *testing.T) []contracts.ConsumerPact {
 	out := idpPact(t)
 	return append(out,
@@ -407,7 +380,6 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 			},
 		}),
 		projectsPact(t),
-		egressPact(t),
 		artifactsPact(),
 		softwareReleasePact(t),
 		certificateEventsPact(t),

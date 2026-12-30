@@ -352,14 +352,6 @@
           "cardinality": "single"
         },
         {
-          "operationId": "cancelTargetSignIn",
-          "method": "DELETE",
-          "path": "/system/api/targets/{id}/sign-ins/{signInId}",
-          "dto": "TargetSignIn",
-          "kind": "schema",
-          "cardinality": "single"
-        },
-        {
           "operationId": "checkTargetRegistration",
           "method": "POST",
           "path": "/system/api/targets/{id}/registration-check",
@@ -460,14 +452,6 @@
           "method": "GET",
           "path": "/system/api/targets/capacity",
           "dto": "TargetCapacity",
-          "kind": "schema",
-          "cardinality": "single"
-        },
-        {
-          "operationId": "getTargetSignIn",
-          "method": "GET",
-          "path": "/system/api/targets/{id}/sign-ins/{signInId}",
-          "dto": "TargetSignIn",
           "kind": "schema",
           "cardinality": "single"
         },
@@ -640,26 +624,10 @@
           "cardinality": "single"
         },
         {
-          "operationId": "startTargetSignIn",
-          "method": "POST",
-          "path": "/system/api/targets/{id}/sign-ins",
-          "dto": "TargetSignIn",
-          "kind": "schema",
-          "cardinality": "single"
-        },
-        {
           "operationId": "stopTargetContainer",
           "method": "POST",
           "path": "/system/api/targets/{id}/docker/containers/{name}/stop",
           "dto": "DockerDone",
-          "kind": "schema",
-          "cardinality": "single"
-        },
-        {
-          "operationId": "submitTargetSignInCode",
-          "method": "POST",
-          "path": "/system/api/targets/{id}/sign-ins/{signInId}/code",
-          "dto": "TargetSignIn",
           "kind": "schema",
           "cardinality": "single"
         },

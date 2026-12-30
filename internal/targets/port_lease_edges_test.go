@@ -4,7 +4,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -173,16 +172,13 @@ func TestLeaseAServiceWithoutALoggerAndTheDroppedStore(t *testing.T) {
 	pool := testkit.OpenDB(t)
 	cfg := config.FromEnv()
 	reg := runner.NewRegistry(time.Minute, time.Minute, time.Minute, nil, slog.Default())
-	svc := targets.NewService(pool.Pool, cfg, reg, nil, nil, nil, nil, runner.NewAddresses(cfg), runner.NewPins(cfg),
-		nil, nil, nil, targets.NewEvents(nil, nil, nil), nil, nil)
+	svc := targets.NewService(pool.Pool, cfg, reg, nil, nil, nil, runner.NewAddresses(cfg), runner.NewPins(cfg),
+		nil, nil, nil, targets.NewEvents(nil, nil, nil), nil)
 	t.Cleanup(svc.Close)
 	svc.ResetInMemory()
 	dropped := targets.NewDBDroppedStore(svc.Queries())
 	if _, err := dropped.GetDroppedAt(t.Context(), "00000000-0000-4000-8000-000000000999"); err == nil {
 		t.Fatal("the dropped time of an unknown target was read")
-	}
-	if err := svc.ProbeLogin(t.Context(), "nope"); err == nil || !strings.Contains(err.Error(), "nope") {
-		t.Fatalf("probe of an unknown target = %v", err)
 	}
 }
 

@@ -2,8 +2,6 @@ package targets_test
 
 import (
 	"context"
-	"errors"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -11,7 +9,6 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/ids"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
-	"qits.wohlben.eu/qits-system-goservice/internal/syserr"
 )
 
 // qits-4307: the login-probe image travelled only in the Ack of a runner's startup handshake, so
@@ -254,19 +251,11 @@ func TestWithoutAWorkspaceImageNoneIsNamedUntilTheFirstRelease(t *testing.T) {
 	if got := sender.acks(); len(got) != 1 || got[0] != "" {
 		t.Fatalf("Acks without a workspace image = %q, want one naming none", got)
 	}
-	err := svc.RequireWorkspaceImage()
-	var se *syserr.Error
-	if !errors.As(err, &se) || se.Status != 409 || se.Code != syserr.NoWorkspaceImage || !strings.Contains(se.Message, "no workspace image yet") {
-		t.Fatalf("a sign-in without a workspace image = %v, want 409 %s", err, syserr.NoWorkspaceImage)
-	}
 
 	if err := svc.OnSoftwareRelease(ctx, "qits/workspace", "2026.1220.194722", nil); err != nil {
 		t.Fatalf("software release: %v", err)
 	}
 	if got := sender.acks(); len(got) != 2 || got[1] != probeNew {
 		t.Fatalf("Acks after the first release = %q, want a second naming %s", got, probeNew)
-	}
-	if err := svc.RequireWorkspaceImage(); err != nil {
-		t.Fatalf("a sign-in after the first release: %v", err)
 	}
 }

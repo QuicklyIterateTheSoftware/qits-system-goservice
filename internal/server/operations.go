@@ -220,10 +220,6 @@ func (s *Server) RequestTargetHealthCheck(ctx context.Context, call apigen.Reque
 	return refusals[apigen.RequestTargetHealthCheckAnswer]{403: apigen.RequestTargetHealthCheck403, 404: apigen.RequestTargetHealthCheck404, 409: apigen.RequestTargetHealthCheck409}.of(s.handleTriggerHealthCheck(ctx, call))
 }
 
-func (s *Server) RequestTargetLoginCheck(ctx context.Context, call apigen.RequestTargetLoginCheckCall) (apigen.RequestTargetLoginCheckAnswer, error) {
-	return refusals[apigen.RequestTargetLoginCheckAnswer]{403: apigen.RequestTargetLoginCheck403, 404: apigen.RequestTargetLoginCheck404, 409: apigen.RequestTargetLoginCheck409}.of(s.handleLoginCheck(ctx, call))
-}
-
 func (s *Server) ClearTargetMaintenance(ctx context.Context, call apigen.ClearTargetMaintenanceCall) (apigen.ClearTargetMaintenanceAnswer, error) {
 	return refusals[apigen.ClearTargetMaintenanceAnswer]{400: apigen.ClearTargetMaintenance400, 403: apigen.ClearTargetMaintenance403, 404: apigen.ClearTargetMaintenance404}.of(s.handleClearTargetMaintenance(ctx, call))
 }
@@ -282,22 +278,6 @@ func (s *Server) ClearTargetMirrorImage(ctx context.Context, call apigen.ClearTa
 
 func (s *Server) SetTargetMirrorImage(ctx context.Context, call apigen.SetTargetMirrorImageCall) (apigen.SetTargetMirrorImageAnswer, error) {
 	return refusals[apigen.SetTargetMirrorImageAnswer]{400: apigen.SetTargetMirrorImage400, 403: apigen.SetTargetMirrorImage403, 404: apigen.SetTargetMirrorImage404, 422: apigen.SetTargetMirrorImage422, 503: apigen.SetTargetMirrorImage503}.of(s.handleSetTargetMirrorImage(ctx, call))
-}
-
-func (s *Server) StartTargetSignIn(ctx context.Context, call apigen.StartTargetSignInCall) (apigen.StartTargetSignInAnswer, error) {
-	return refusals[apigen.StartTargetSignInAnswer]{400: apigen.StartTargetSignIn400, 403: apigen.StartTargetSignIn403, 404: apigen.StartTargetSignIn404, 409: apigen.StartTargetSignIn409}.of(s.handleStartSignIn(ctx, call))
-}
-
-func (s *Server) CancelTargetSignIn(ctx context.Context, call apigen.CancelTargetSignInCall) (apigen.CancelTargetSignInAnswer, error) {
-	return refusals[apigen.CancelTargetSignInAnswer]{403: apigen.CancelTargetSignIn403, 404: apigen.CancelTargetSignIn404}.of(s.handleCancelSignIn(ctx, call))
-}
-
-func (s *Server) GetTargetSignIn(ctx context.Context, call apigen.GetTargetSignInCall) (apigen.GetTargetSignInAnswer, error) {
-	return refusals[apigen.GetTargetSignInAnswer]{403: apigen.GetTargetSignIn403, 404: apigen.GetTargetSignIn404}.of(s.handleGetSignIn(ctx, call))
-}
-
-func (s *Server) SubmitTargetSignInCode(ctx context.Context, call apigen.SubmitTargetSignInCodeCall) (apigen.SubmitTargetSignInCodeAnswer, error) {
-	return refusals[apigen.SubmitTargetSignInCodeAnswer]{400: apigen.SubmitTargetSignInCode400, 403: apigen.SubmitTargetSignInCode403, 404: apigen.SubmitTargetSignInCode404, 409: apigen.SubmitTargetSignInCode409}.of(s.handleSignInCode(ctx, call))
 }
 
 func (s *Server) RecalculateTargetSlots(ctx context.Context, call apigen.RecalculateTargetSlotsCall) (apigen.RecalculateTargetSlotsAnswer, error) {

@@ -76,7 +76,6 @@ type Service struct {
 	health       *runner.HealthManager
 	docker       *runner.DockerManager
 	imageBuilds  *runner.ImageBuildManager
-	signIns      *runner.SignInManager
 	addresses    *runner.Addresses
 	pins         *runner.Pins
 	mirrorPins   *runner.Pins
@@ -85,7 +84,6 @@ type Service struct {
 	projects     *peers.ProjectsClient
 	imageTags    ImageTags
 	events       *Events
-	loginIssues  *LoginIssues
 	log          *slog.Logger
 
 	// releaseAdmitMu serialises what places a release request on a target
@@ -145,14 +143,12 @@ func NewService(
 	health *runner.HealthManager,
 	docker *runner.DockerManager,
 	imageBuilds *runner.ImageBuildManager,
-	signIns *runner.SignInManager,
 	addresses *runner.Addresses,
 	pins *runner.Pins,
 	install *runner.InstallScript,
 	commissioner *peers.Commissioner,
 	projects *peers.ProjectsClient,
 	events *Events,
-	loginIssues *LoginIssues,
 	log *slog.Logger,
 ) *Service {
 	if log == nil {
@@ -166,7 +162,6 @@ func NewService(
 		health:          health,
 		docker:          docker,
 		imageBuilds:     imageBuilds,
-		signIns:         signIns,
 		addresses:       addresses,
 		pins:            pins,
 		mirrorPins:      runner.NewMirrorPins(cfg),
@@ -174,7 +169,6 @@ func NewService(
 		commissioner:    commissioner,
 		projects:        projects,
 		events:          events,
-		loginIssues:     loginIssues,
 		log:             log,
 		allocCh:         make(chan struct{}, 1),
 		runnerConnected: make(chan string, 64),
@@ -211,9 +205,6 @@ func (s *Service) ResetInMemory() {
 	s.ackedProbe = nil
 	s.probeMu.Unlock()
 	s.registry.ResetInMemory()
-	if s.signIns != nil {
-		s.signIns.ResetInMemory()
-	}
 }
 
 // Close stops background allocation worker goroutines.
@@ -224,12 +215,10 @@ func (s *Service) Close() {
 func (s *Service) Registry() *runner.Registry           { return s.registry }
 func (s *Service) HealthManager() *runner.HealthManager { return s.health }
 func (s *Service) DockerManager() *runner.DockerManager { return s.docker }
-func (s *Service) SignInManager() *runner.SignInManager { return s.signIns }
 func (s *Service) InstallScript() *runner.InstallScript { return s.install }
 func (s *Service) Addresses() *runner.Addresses         { return s.addresses }
 func (s *Service) Pins() *runner.Pins                   { return s.pins }
 func (s *Service) Queries() *store.Queries              { return s.q }
-func (s *Service) LoginIssues() *LoginIssues            { return s.loginIssues }
 func (s *Service) Events() *Events                      { return s.events }
 
 // --- DroppedStore implementation (qits-4040: target.dropped_at in PostgreSQL) ---
@@ -345,10 +334,9 @@ func (s *Service) ListTargets(ctx context.Context) ([]TargetView, error) {
 		schedules[row.TargetID] = append(schedules[row.TargetID], row)
 	}
 	relMem := s.releaseMemoryViews(ctx, rows)
-	probeImage := sync.OnceValue(s.probeImage)
 	out := make([]TargetView, 0, len(rows))
 	for _, t := range rows {
-		out = append(out, s.targetView(t, used[t.ID], relMem[t.ID], schedules[t.ID], probeImage))
+		out = append(out, s.targetView(t, used[t.ID], relMem[t.ID], schedules[t.ID]))
 	}
 	return out, nil
 }
@@ -752,7 +740,6 @@ func (s *Service) renamed(ctx context.Context, t store.Target, before string) {
 	s.usageNames[t.ID] = t.Name
 	s.usageMu.Unlock()
 	s.events.TargetRenamed(ctx, t.ID, t.Name, before)
-	s.events.LoginChanged(ctx, t)
 	s.RequestPass()
 }
 
@@ -884,9 +871,6 @@ func (s *Service) DeleteTarget(ctx context.Context, id string) error {
 	}
 	if gone.RegistrationTokenID != nil {
 		s.commissioner.DeleteToken(ctx, *gone.RegistrationTokenID)
-	}
-	if s.loginIssues != nil {
-		s.loginIssues.TargetDeleted(ctx, gone.ID, gone.Name)
 	}
 	s.events.TargetDeleted(ctx, gone.ID, gone.Name)
 	return nil
@@ -1184,17 +1168,6 @@ func (s *Service) TriggerHealthCheck(ctx context.Context, id string) (HealthChec
 		return HealthCheckRequestedView{}, syserr.Conflict("TARGET_UNAVAILABLE", "Target "+t.Name+" is not connected, so it cannot run a health check now")
 	}
 	return HealthCheckRequestedView{RequestID: reqID}, nil
-}
-
-func (s *Service) ProbeLogin(ctx context.Context, id string) error {
-	t, err := s.getTarget(ctx, id)
-	if err != nil {
-		return err
-	}
-	if !s.registry.SendToServing(id, protocol.BuildProbeLogin(), true) {
-		return syserr.Conflict("TARGET_UNAVAILABLE", "Target "+t.Name+" is not connected, so it cannot check its sign-in now")
-	}
-	return nil
 }
 
 // --- WarmImages ---
@@ -1586,16 +1559,6 @@ func (s *Service) probeImage() string {
 		return img
 	}
 	return s.cfg.Targets.ProbeImageFallback
-}
-
-// RequireWorkspaceImage refuses a sign-in while there is no workspace image to run it in, which
-// the runner would only answer with "the host named no probe image" (qits-4813).
-func (s *Service) RequireWorkspaceImage() error {
-	if s.probeImage() == "" {
-		return syserr.Conflict(syserr.NoWorkspaceImage,
-			"There is no workspace image yet: a sign-in runs in it, so start again once "+config.WorkspaceImagePackage+" has been released")
-	}
-	return nil
 }
 
 // IsTargetName says whether text can be the name of an existing target.

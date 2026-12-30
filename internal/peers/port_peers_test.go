@@ -313,9 +313,6 @@ func TestBadURLsFailFast(t *testing.T) {
 	if err := pc.ResolveIssue(context.Background(), "q", "r"); err == nil {
 		t.Fatal("resolve")
 	}
-	if _, err := NewEgressClient("http://bad host", nil, nil, nil).ClaudeCredential(context.Background()); err == nil {
-		t.Fatal("egress")
-	}
 }
 
 // --- ProjectsClient ---
@@ -482,68 +479,8 @@ func TestResolveIssue(t *testing.T) {
 	}
 }
 
-// --- EgressClient ---
-
-func TestClaudeCredential(t *testing.T) {
-	ctx := context.Background()
-	p := newPeer(t, answer(200, `{"held":true,"usable":false,"lastRefreshError":"refresh token revoked"}`))
-	e := NewEgressClient(p.URL+"/egress", bearer("Bearer sys"), nil, nil)
-	st, err := e.ClaudeCredential(ctx)
-	if err != nil || !st.Held || st.Usable || st.LastRefreshError == nil || *st.LastRefreshError != "refresh token revoked" {
-		t.Fatalf("%+v %v", st, err)
-	}
-	if r := p.requests()[0]; r.Path != "/egress/api/claude-credential" || r.Auth != "Bearer sys" {
-		t.Fatalf("%+v", r)
-	}
-	// usable defaults to true; a blank error is no error.
-	q := newPeer(t, answer(200, `{"held":false,"lastRefreshError":"  "}`))
-	st, err = NewEgressClient(q.URL+"/egress/api", failingBearer, nil, nil).ClaudeCredential(ctx)
-	if err != nil || st.Held || !st.Usable || st.LastRefreshError != nil {
-		t.Fatalf("%+v %v", st, err)
-	}
-	if q.requests()[0].Auth != "" || q.requests()[0].Path != "/egress/api/claude-credential" {
-		t.Fatalf("%+v", q.requests()[0])
-	}
-	// The login's own end is read in UTC; an absent, null, blank or garbled one is no date.
-	for raw, want := range map[string]string{
-		`"2026-12-28T05:50:31Z"`:          "2026-12-28T05:50:31Z",
-		`"2026-12-28T06:50:31.123+01:00"`: "2026-12-28T05:50:31.123Z",
-		`null`:                            "", `""`: "", `"soon"`: "", `17`: "",
-	} {
-		c := newPeer(t, answer(200, `{"held":true,"usable":true,"refreshExpiresAt":`+raw+`}`))
-		st, err := NewEgressClient(c.URL+"/egress", nil, nil, nil).ClaudeCredential(ctx)
-		if err != nil || !st.Held || !st.Usable {
-			t.Fatalf("%s: %+v %v", raw, st, err)
-		}
-		got := ""
-		if st.RefreshExpiresAt != nil {
-			got = st.RefreshExpiresAt.Format(time.RFC3339Nano)
-		}
-		if got != want {
-			t.Errorf("refreshExpiresAt %s read as %q, want %q", raw, got, want)
-		}
-	}
-	// Unconfigured: nothing to say, and no error.
-	if st, err := NewEgressClient("", nil, nil, nil).ClaudeCredential(ctx); st != nil || err != nil {
-		t.Fatalf("%v %v", st, err)
-	}
-	if st, err := (*EgressClient)(nil).ClaudeCredential(ctx); st != nil || err != nil {
-		t.Fatal("nil")
-	}
-	if _, err := NewEgressClient(newPeer(t, answer(503, ``)).URL, nil, nil, nil).ClaudeCredential(ctx); err == nil || !strings.Contains(err.Error(), "answered 503") {
-		t.Fatal(err)
-	}
-	if _, err := NewEgressClient(newPeer(t, answer(200, `x`)).URL, nil, nil, nil).ClaudeCredential(ctx); err == nil {
-		t.Fatal("garbled")
-	}
-	if _, err := NewEgressClient("http://127.0.0.1:1", nil, nil, nil).ClaudeCredential(ctx); err == nil {
-		t.Fatal("unreachable")
-	}
-}
-
 func TestConstructorsDefaultTimeouts(t *testing.T) {
-	if NewProjectsClient("x", nil, nil, nil).httpClient.Timeout != 5*time.Second ||
-		NewEgressClient("x", nil, nil, nil).httpClient.Timeout != 5*time.Second {
+	if NewProjectsClient("x", nil, nil, nil).httpClient.Timeout != 5*time.Second {
 		t.Fatal("default timeouts")
 	}
 	hc := &http.Client{Timeout: time.Second}

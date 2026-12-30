@@ -93,10 +93,6 @@ func parseCounted(s string) (SlotType, bool) {
 	return ParseSlotType(s)
 }
 
-func NeedsSignIn(s SlotType) bool {
-	return s == apigen.SlotTypeWorkspace.String() || s == PoolDesk
-}
-
 func ParseLeaseState(s string) (string, bool) {
 	switch strings.ToUpper(strings.TrimSpace(s)) {
 	case apigen.ListLeasesStateQueued.String():

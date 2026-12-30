@@ -22,38 +22,7 @@
       "workspace": 0,
       "desk": 0
     },
-    "login": {
-      "claude": "PRESENT",
-      "kimi": "ABSENT",
-      "agy": "UNKNOWN",
-      "checkedAt": "2026-01-01T00:00:00Z",
-      "readAt": null,
-      "unansweredSince": null
-    },
-    "harnessLogins": [
-      {
-        "harness": "claude",
-        "displayName": "Claude",
-        "state": "PRESENT",
-        "loginCommand": null
-      },
-      {
-        "harness": "kimi",
-        "displayName": "Kimi",
-        "state": "ABSENT",
-        "loginCommand": null
-      },
-      {
-        "harness": "agy",
-        "displayName": "Antigravity",
-        "state": "UNKNOWN",
-        "loginCommand": null
-      }
-    ],
     "credentialVolume": "qits-system-runner-dot-claude-00000000",
-    "loginCommand": null,
-    "kimiLoginCommand": null,
-    "agyLoginCommand": null,
     "connected": false,
     "connectedSince": null,
     "connectionState": "DISCONNECTED",

@@ -84,7 +84,6 @@ func TestAllocANilOrUnwiredEventsPublishNothing(t *testing.T) {
 	var nilEvents *Events
 	nilEvents.SetOutbox(&allocOutbox{})
 	nilEvents.LeaseChanged(ctx, store.Lease{State: "ENDED"}, nil)
-	nilEvents.LoginChanged(ctx, store.Target{})
 	nilEvents.ConnectionChanged(ctx, "t", "n", true, apigen.TargetConnectionStateConnected, nil, nil)
 	nilEvents.TargetDeleted(ctx, "t", "n")
 	nilEvents.OomKilled(ctx, store.Target{}, 1, nil, nil)
@@ -113,16 +112,6 @@ func TestAllocEveryEventCarriesWhatItsJavaRecordCarried(t *testing.T) {
 	projects := allocProjects(t, map[string]string{"p-1": "qits"})
 	e := NewEvents(o, projects, slog.Default())
 	checked := time.Date(2026, 12, 17, 8, 0, 0, 0, time.UTC)
-
-	e.LoginChanged(ctx, store.Target{ID: "t1", Name: "lab", LoginCheckedAt: &checked, LoginClaude: allocStrp("PRESENT")})
-	e.LoginChanged(ctx, store.Target{ID: "t2", Name: "box"})
-	logins := o.named("TargetLoginChanged")
-	if len(logins) != 2 || logins[0]["claude"] != "PRESENT" || logins[0]["kimi"] != "UNKNOWN" || logins[0]["checkedAt"] != "2026-12-17T08:00:00Z" {
-		t.Fatalf("login %v", logins)
-	}
-	if logins[1]["claude"] != "UNKNOWN" || logins[1]["checkedAt"] != nil {
-		t.Fatalf("an unchecked login %v", logins[1])
-	}
 
 	e.ConnectionChanged(ctx, "t1", "lab", false, apigen.TargetConnectionStateUpgrading, allocStrp("2026.2"), allocStrp("2026.1"))
 	if c := o.named("TargetConnectionChanged"); len(c) != 1 || c[0]["connectionState"] != apigen.TargetConnectionStateUpgrading.String() || c[0]["upgradingTo"] != "2026.2" || c[0]["connected"] != false {
@@ -203,13 +192,12 @@ func TestAllocAFailedPublishOfEveryOtherEventIsLoggedNotRaised(t *testing.T) {
 	ctx := context.Background()
 	log, buf := allocLogged()
 	e := NewEvents(&allocOutbox{fail: errors.New("bus down")}, nil, log)
-	e.LoginChanged(ctx, store.Target{ID: "t"})
 	e.ConnectionChanged(ctx, "t", "n", true, apigen.TargetConnectionStateConnected, nil, nil)
 	e.TargetDeleted(ctx, "t", "n")
 	e.OomKilled(ctx, store.Target{ID: "t"}, 1, nil, []string{"l"})
 	e.MaintenanceStarted(ctx, "t", "n", MaintenanceStatus{})
 	e.MaintenanceEnded(ctx, "t", "n", nil, time.Now(), "ops")
-	for _, name := range []string{"TargetLoginChanged", "TargetConnectionChanged", "TargetDeleted", "TargetOomKilled", "TargetMaintenanceStarted", "TargetMaintenanceEnded"} {
+	for _, name := range []string{"TargetConnectionChanged", "TargetDeleted", "TargetOomKilled", "TargetMaintenanceStarted", "TargetMaintenanceEnded"} {
 		if !strings.Contains(buf.String(), "failed to publish "+name) {
 			t.Errorf("%s: not logged", name)
 		}

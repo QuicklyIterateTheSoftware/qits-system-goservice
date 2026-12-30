@@ -398,7 +398,6 @@ type Env struct {
 	Registry   *runner.Registry
 	Health     *runner.HealthManager
 	DockerRPC  *runner.DockerManager
-	SignIns    *runner.SignInManager
 	Targets    *targets.Service
 	Server     *httptest.Server
 	URL        string
@@ -466,7 +465,6 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 	healthMgr := runner.NewHealthManager(reg, cfg.Targets.HealthTimeout)
 	dockerMgr := runner.NewDockerManager(reg, cfg.Targets.DockerTimeout)
 	imageBuildMgr := runner.NewImageBuildManager(reg, cfg.Targets.ImageBuildTimeout)
-	signInMgr := runner.NewSignInManager(reg, cfg.Targets.SignInTimeout)
 	addresses := runner.NewAddresses(cfg)
 	pins := runner.NewPins(cfg)
 	installScript := runner.NewInstallScript(addresses, pins)
@@ -476,16 +474,15 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 		func(context.Context) (string, error) { return "Bearer suite-system-client", nil },
 		&http.Client{Timeout: 5 * time.Second}, log)
 	eventsPub := targets.NewEvents(nil, projectsClient, log)
-	loginIssues := targets.NewLoginIssues(q, cfg.Targets, nil, nil, log)
 
 	targetSvc := targets.NewService(
-		pool.Pool, cfg, reg, healthMgr, dockerMgr, imageBuildMgr, signInMgr,
-		addresses, pins, installScript, comm, projectsClient, eventsPub, loginIssues, log,
+		pool.Pool, cfg, reg, healthMgr, dockerMgr, imageBuildMgr,
+		addresses, pins, installScript, comm, projectsClient, eventsPub, log,
 	)
 	arts := NewArtifacts()
 	targetSvc.SetImageTags(arts)
 	targetSvc.StartLive(t.Context())
-	runnerSock := runner.NewSocketHandler(reg, healthMgr, dockerMgr, imageBuildMgr, signInMgr, targetSvc, log)
+	runnerSock := runner.NewSocketHandler(reg, healthMgr, dockerMgr, imageBuildMgr, targetSvc, log)
 
 	baseHandler := server.New(server.Deps{
 		Config:         cfg,
@@ -530,7 +527,6 @@ func Start(t *testing.T, mods ...func(*config.Config)) *Env {
 		Registry:   reg,
 		Health:     healthMgr,
 		DockerRPC:  dockerMgr,
-		SignIns:    signInMgr,
 		Targets:    targetSvc,
 		Server:     srv,
 		URL:        srv.URL,

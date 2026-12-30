@@ -12,8 +12,7 @@ import (
 // with its volume.
 func (f *offlineFleet) busy(targetID, name string, n int) {
 	f.t.Helper()
-	f.allocExec("update target set login_checked_at=now(), credential_volume='qits-cred-'||name where id=$1", targetID)
-	f.reg.MarkLoginSeen(targetID)
+	f.allocExec("update target set credential_volume='qits-cred-'||name where id=$1", targetID)
 	f.allocExec(`insert into target_maintenance_schedule (id, target_id, days, start_time, end_time, zone, reason, created_by, created_at)
 		values (gen_random_uuid(), $1, '', '03:00', '04:00', 'UTC', $2, 'suite', now())`, targetID, "window of "+name)
 	for i := range n {
@@ -82,8 +81,8 @@ func TestListingTargetsAsksTheDatabaseOnceForAll(t *testing.T) {
 		if !reflect.DeepEqual(inUsage[row.Name], row.ReleaseMemory) {
 			t.Errorf("%s in the usage: %+v, in the list: %+v", row.Name, inUsage[row.Name], row.ReleaseMemory)
 		}
-		if row.LoginCommand == nil || len(row.MaintenanceSchedules) != 1 || *row.MaintenanceSchedules[0].Reason != "window of "+row.Name {
-			t.Errorf("%s: login %v, windows %+v", row.Name, row.LoginCommand, row.MaintenanceSchedules)
+		if len(row.MaintenanceSchedules) != 1 || *row.MaintenanceSchedules[0].Reason != "window of "+row.Name {
+			t.Errorf("%s: windows %+v", row.Name, row.MaintenanceSchedules)
 		}
 		switch m := row.ReleaseMemory; {
 		case row.Name == "lab-none":

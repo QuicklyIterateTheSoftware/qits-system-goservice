@@ -37,7 +37,7 @@ func bareServer(t *testing.T, validator *auth.Validator) string {
 		Reads:          reads.New(cli, 5000, 1<<20),
 		Terminals:      sessions,
 		TerminalSocket: terminal.NewSocketHandler(sessions, cfg.TerminalOriginDomain, time.Second, nil),
-		RunnerSocket:   runner.NewSocketHandler(reg, nil, nil, nil, nil, nil, nil),
+		RunnerSocket:   runner.NewSocketHandler(reg, nil, nil, nil, nil, nil),
 	}))
 	t.Cleanup(func() {
 		srv.Close()

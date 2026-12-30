@@ -2,17 +2,12 @@ package targets_test
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
 	"qits.wohlben.eu/qits-system-goservice/internal/config"
-	"qits.wohlben.eu/qits-system-goservice/internal/peers"
 	"qits.wohlben.eu/qits-system-goservice/internal/runner"
 	"qits.wohlben.eu/qits-system-goservice/internal/store"
 	"qits.wohlben.eu/qits-system-goservice/internal/targets"
@@ -117,10 +112,9 @@ func TestTargetDroppedAtPersistsAcrossRestart(t *testing.T) {
 		runner.NewHealthManager(reg2, 5*time.Second),
 		runner.NewDockerManager(reg2, 5*time.Second),
 		runner.NewImageBuildManager(reg2, 5*time.Second),
-		runner.NewSignInManager(reg2, 5*time.Second),
 		runner.NewAddresses(cfg), runner.NewPins(cfg),
 		runner.NewInstallScript(runner.NewAddresses(cfg), runner.NewPins(cfg)),
-		nil, nil, targets.NewEvents(nil, nil, slog.Default()), nil, slog.Default(),
+		nil, nil, targets.NewEvents(nil, nil, slog.Default()), slog.Default(),
 	)
 	defer svc2.Close()
 
@@ -219,179 +213,6 @@ func TestTargetDroppedAtPersistsAcrossRestart(t *testing.T) {
 	}
 	if rowAfterReconnect.DroppedAt != nil {
 		t.Fatalf("expected target.dropped_at to be NULL after reconnect, got %v", *rowAfterReconnect.DroppedAt)
-	}
-}
-
-// TestLoginIssueSightingPersistsAcrossRestart proves that LoginIssues persists
-// first-sighting timestamps in login_issue_sighting so a service restart does not
-// reset the login-issues.confirm window before filing an issue at qits-projects,
-// and resolves the issue once the login returns to PRESENT.
-func TestLoginIssueSightingPersistsAcrossRestart(t *testing.T) {
-	ctx := context.Background()
-	pool := testkit.OpenDB(t)
-	q := store.New(pool.Pool)
-
-	var (
-		mu       sync.Mutex
-		created  []map[string]any
-		resolved []string
-	)
-	projectsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/projects/api/projects":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"entries": []map[string]any{
-					{"project": map[string]any{"id": "proj-1", "slug": "qits"}},
-				},
-			})
-		case r.Method == http.MethodPost && r.URL.Path == "/projects/api/work":
-			var body map[string]any
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			mu.Lock()
-			created = append(created, body)
-			mu.Unlock()
-			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"id":          "work-1",
-				"qualifiedId": "qits-9999",
-				"status":      "OPEN",
-			})
-		case r.Method == http.MethodPost && r.URL.Path == "/projects/api/work/qits-9999/status":
-			mu.Lock()
-			resolved = append(resolved, r.URL.Path)
-			mu.Unlock()
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"id":          "work-1",
-				"qualifiedId": "qits-9999",
-				"status":      "DONE",
-			})
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(projectsSrv.Close)
-
-	t0 := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
-	targetID := ids.New().String()
-	_, err := q.CreateTarget(ctx, store.CreateTargetParams{
-		ID:                targetID,
-		Name:              "login-box",
-		Description:       ptrStr("login issue restart test"),
-		SlotsTotal:        4,
-		ReservedWorkspace: 1,
-		CreatedAt:         t0.Add(-time.Hour),
-	})
-	if err != nil {
-		t.Fatalf("create target: %v", err)
-	}
-	if _, err := q.UpdateTargetRegistered(ctx, store.UpdateTargetRegisteredParams{
-		ID:           targetID,
-		ClientID:     ptrStr("target-runner-client-login"),
-		RegisteredAt: &t0,
-	}); err != nil {
-		t.Fatalf("update registered: %v", err)
-	}
-	if _, err := q.UpdateTargetLogin(ctx, store.UpdateTargetLoginParams{
-		ID:               targetID,
-		LoginClaude:      ptrStr("ABSENT"),
-		LoginKimi:        ptrStr("UNKNOWN"),
-		LoginCheckedAt:   &t0,
-		CredentialVolume: ptrStr("qits-system-runner-dot-claude-00000000"),
-	}); err != nil {
-		t.Fatalf("update login: %v", err)
-	}
-
-	tCfg := config.FromEnv().Targets
-	tCfg.LoginIssuesEnabled = true
-	tCfg.LoginIssuesProjectSlug = "qits"
-	tCfg.LoginIssuesConfirm = 10 * time.Minute
-
-	bearer := func(_ context.Context) (string, error) { return "Bearer test", nil }
-	pClient := peers.NewProjectsClient(projectsSrv.URL+"/projects/api", bearer, nil, slog.Default())
-	connected := func(id string) bool { return id == targetID }
-
-	// Pass 1 (before restart): records first sighting in PostgreSQL, does NOT file yet.
-	li1 := targets.NewLoginIssues(q, tCfg, pClient, nil, slog.Default())
-	if err := li1.Sweep(ctx, t0, connected, func(string) bool { return false }); err != nil {
-		t.Fatalf("sweep 1: %v", err)
-	}
-	sightings, err := q.ListLoginIssueSightings(ctx)
-	if err != nil {
-		t.Fatalf("list sightings: %v", err)
-	}
-	if len(sightings) != 1 || sightings[0].Subject != "target:"+targetID || sightings[0].Harness != "claude" {
-		t.Fatalf("expected 1 persisted sighting for target:%s/claude, got %+v", targetID, sightings)
-	}
-	if len(created) != 0 {
-		t.Fatalf("expected 0 issues filed before confirm window, got %d", len(created))
-	}
-
-	// Simulate service restart: brand-new LoginIssues with zero in-memory state.
-	// Advance probe reading past the 10-minute confirm window.
-	t1 := t0.Add(11 * time.Minute)
-	if _, err := q.UpdateTargetLogin(ctx, store.UpdateTargetLoginParams{
-		ID:               targetID,
-		LoginClaude:      ptrStr("ABSENT"),
-		LoginKimi:        ptrStr("UNKNOWN"),
-		LoginCheckedAt:   &t1,
-		CredentialVolume: ptrStr("qits-system-runner-dot-claude-00000000"),
-	}); err != nil {
-		t.Fatalf("update login t1: %v", err)
-	}
-
-	li2 := targets.NewLoginIssues(q, tCfg, pClient, nil, slog.Default())
-	if err := li2.Sweep(ctx, t1, connected, func(string) bool { return false }); err != nil {
-		t.Fatalf("sweep 2 after restart: %v", err)
-	}
-	mu.Lock()
-	gotCreated := len(created)
-	mu.Unlock()
-	if gotCreated != 1 {
-		t.Fatalf("expected 1 issue filed immediately after restart once confirm window elapsed, got %d", gotCreated)
-	}
-
-	issues, err := q.ListOpenLoginIssues(ctx)
-	if err != nil {
-		t.Fatalf("list login_issue: %v", err)
-	}
-	if len(issues) != 1 || issues[0].Issue != "qits-9999" {
-		t.Fatalf("expected 1 open login_issue qits-9999, got %+v", issues)
-	}
-	sightingsAfterFile, err := q.ListLoginIssueSightings(ctx)
-	if err != nil {
-		t.Fatalf("list sightings after file: %v", err)
-	}
-	if len(sightingsAfterFile) != 0 {
-		t.Fatalf("expected sighting cleaned up after filing, got %+v", sightingsAfterFile)
-	}
-
-	// Pass 3: login recovers to PRESENT -> resolves open issue at qits-projects.
-	t2 := t1.Add(time.Minute)
-	if _, err := q.UpdateTargetLogin(ctx, store.UpdateTargetLoginParams{
-		ID:               targetID,
-		LoginClaude:      ptrStr("PRESENT"),
-		LoginKimi:        ptrStr("UNKNOWN"),
-		LoginCheckedAt:   &t2,
-		CredentialVolume: ptrStr("qits-system-runner-dot-claude-00000000"),
-	}); err != nil {
-		t.Fatalf("update login PRESENT: %v", err)
-	}
-	if err := li2.Sweep(ctx, t2, connected, func(string) bool { return false }); err != nil {
-		t.Fatalf("sweep 3 recover: %v", err)
-	}
-	mu.Lock()
-	gotResolved := len(resolved)
-	mu.Unlock()
-	if gotResolved != 1 {
-		t.Fatalf("expected 1 issue resolution call on PRESENT, got %d", gotResolved)
-	}
-	issuesAfterResolve, err := q.ListOpenLoginIssues(ctx)
-	if err != nil {
-		t.Fatalf("list login_issue after resolve: %v", err)
-	}
-	if len(issuesAfterResolve) != 0 {
-		t.Fatalf("expected 0 open login_issues after resolve, got %+v", issuesAfterResolve)
 	}
 }
 

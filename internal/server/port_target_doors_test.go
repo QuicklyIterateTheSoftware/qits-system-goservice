@@ -1,15 +1,12 @@
 package server_test
 
 import (
-	"context"
 	"fmt"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"qits.wohlben.eu/qits-integrations-golib/ids"
-	"qits.wohlben.eu/qits-system-goservice/internal/config"
 	"qits.wohlben.eu/qits-system-goservice/internal/protocol"
 )
 
@@ -91,23 +88,6 @@ func TestPortTargetDeclareReadAndRoles(t *testing.T) {
 			t.Errorf("agent install.sh = %d, want 403", st)
 		}
 	})
-}
-
-// qits-4813: before the first workspace image a sign-in is refused in plain words, and no runner is
-// asked; after the first release it starts.
-func TestPortTargetSignInWaitsForAWorkspaceImage(t *testing.T) {
-	s := connectedLab(t, func(c *config.Config) { c.Targets.ProbeImageFallback = "" })
-	api := "/system/api/targets/" + s.lab + "/sign-ins"
-	status, obj, _ := s.call(s.alice, "POST", api, `{"harness":"claude"}`)
-	s.expect(status, 409, obj)
-	if obj["code"] != "NO_WORKSPACE_IMAGE" || !strings.Contains(fmt.Sprint(obj["message"]), "no workspace image yet") {
-		t.Errorf("refusal = %v", obj)
-	}
-	if err := s.env.Targets.OnSoftwareRelease(context.Background(), "qits/workspace", "2026.1223.2456", nil); err != nil {
-		t.Fatalf("software release: %v", err)
-	}
-	status, obj, _ = s.call(s.alice, "POST", api, `{"harness":"claude"}`)
-	s.expect(status, 202, obj)
 }
 
 func TestPortTargetPatchDoor(t *testing.T) {
@@ -299,7 +279,7 @@ func TestPortTargetCommissioningDoors(t *testing.T) {
 		}
 	})
 
-	t.Run("health, a health check and a login check ask the connected runner", func(t *testing.T) {
+	t.Run("health and a health check ask the connected runner", func(t *testing.T) {
 		status, obj, _ := s.call(s.alice, "GET", "/system/api/targets/"+s.lab+"/health", "")
 		s.expect(status, 200, obj)
 		status, obj, _ = s.call(system, "POST", "/system/api/targets/"+s.lab+"/healthcheck", "")
@@ -308,15 +288,9 @@ func TestPortTargetCommissioningDoors(t *testing.T) {
 			t.Errorf("healthcheck = %v", obj)
 		}
 		s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeHealthCheck })
-		if st, body := s.rawCall(system, "POST", "/system/api/targets/"+s.lab+"/login-check", ""); st != 202 {
-			t.Errorf("login-check = %d %s", st, body)
-		}
-		s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeProbeLogin })
 		// A target with no runner can be asked nothing.
-		for _, door := range []string{"/healthcheck", "/login-check"} {
-			if st, obj, _ := s.call(system, "POST", "/system/api/targets/"+edge+door, ""); st != 409 || obj["code"] != "TARGET_UNAVAILABLE" {
-				t.Errorf("%s on an unconnected target = %d %v", door, st, obj)
-			}
+		if st, obj, _ := s.call(system, "POST", "/system/api/targets/"+edge+"/healthcheck", ""); st != 409 || obj["code"] != "TARGET_UNAVAILABLE" {
+			t.Errorf("/healthcheck on an unconnected target = %d %v", st, obj)
 		}
 		if st, _, _ := s.call(s.alice, "GET", "/system/api/targets/"+ids.New().String()+"/health", ""); st != 404 {
 			t.Errorf("unknown health = %d", st)
@@ -355,190 +329,6 @@ func TestPortTargetCommissioningDoors(t *testing.T) {
 		}
 		if st, _, _ := s.call(s.alice, "DELETE", "/system/api/targets/"+edge, ""); st != 404 {
 			t.Errorf("delete again = %d, want 404", st)
-		}
-	})
-}
-
-// landingSignInID is how the landing page finds the running sign-in in a SIGN_IN_RUNNING message: its
-// first match (SIGN_IN_ID and runningSignInId in qits-landing-app, src/app/core/system/sign-in.ts).
-var landingSignInID = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
-
-func TestPortTargetSignInDoors(t *testing.T) {
-	s := connectedLab(t)
-	api := "/system/api/targets/" + s.lab + "/sign-ins"
-	progress := func(id, harness, state string, extra map[string]any) {
-		t.Helper()
-		frame := map[string]any{"type": protocol.TypeSignInProgress, "signInId": id, "harness": harness, "state": state}
-		for k, v := range extra {
-			frame[k] = v
-		}
-		if err := s.runner.Send(frame); err != nil {
-			t.Fatalf("send progress: %v", err)
-		}
-	}
-	awaitState := func(id, state string) map[string]any {
-		t.Helper()
-		var obj map[string]any
-		eventually(t, "sign-in "+state, func() bool {
-			_, obj, _ = s.call(s.alice, "GET", api+"/"+id, "")
-			return obj["state"] == state
-		})
-		return obj
-	}
-
-	t.Run("only an administrator signs a target in, with a known harness", func(t *testing.T) {
-		for _, who := range []string{"qits:system", "qits:agent", "qits:desk"} {
-			if st, _, _ := s.call("Bearer "+s.env.Idp.MintSub(t, "x", who), "POST", api, `{"harness":"claude"}`); st != 403 {
-				t.Errorf("%s = %d, want 403", who, st)
-			}
-		}
-		for _, body := range []string{`{"harness":"gemini"}`, `{}`, `{"harness":`} {
-			if st, _, _ := s.call(s.alice, "POST", api, body); st != 400 {
-				t.Errorf("%s = %d, want 400", body, st)
-			}
-		}
-		if st, _, _ := s.call(s.alice, "POST", "/system/api/targets/"+ids.New().String()+"/sign-ins", `{"harness":"claude"}`); st != 404 {
-			t.Errorf("unknown target = %d, want 404", st)
-		}
-	})
-
-	t.Run("a claude sign-in runs on the runner and the code is relayed to it", func(t *testing.T) {
-		status, started, _ := s.call(s.alice, "POST", api, `{"harness":" Claude "}`)
-		s.expect(status, 202, started)
-		checks(t, started, map[string]any{"harness": "claude", "state": "STARTING", "url": nil, "userCode": nil, "detail": nil})
-		id := pstr(started, "signInId")
-		sent := s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeSignIn })
-		if sent.Raw["signInId"] != id || sent.Raw["harness"] != "claude" {
-			t.Errorf("signIn frame = %v", sent.Raw)
-		}
-		// The target by its id and by its name: the message must lead the page to the sign-in.
-		for _, target := range []string{s.lab, "lab"} {
-			st, obj, _ := s.call(s.alice, "POST", "/system/api/targets/"+target+"/sign-ins", `{"harness":"claude"}`)
-			if st != 409 || obj["code"] != "SIGN_IN_RUNNING" || landingSignInID.FindString(pstr(obj, "message")) != id {
-				t.Errorf("a second start on %s = %d %v, want 409 SIGN_IN_RUNNING naming %s", target, st, obj, id)
-			}
-		}
-
-		progress(id, "claude", "AWAITING_CODE", map[string]any{"url": "https://claude.ai/oauth"})
-		checks(t, awaitState(id, "AWAITING_CODE"), map[string]any{"url": "https://claude.ai/oauth"})
-		for _, body := range []string{`{"code":""}`, `{"code":"  "}`, `{"code":`} {
-			if st, _, _ := s.call(s.alice, "POST", api+"/"+id+"/code", body); st != 400 {
-				t.Errorf("code %s = %d, want 400", body, st)
-			}
-		}
-		status, obj, _ := s.call(s.alice, "POST", api+"/"+id+"/code", `{"code":"the-browser-code#state"}`)
-		s.expect(status, 202, obj)
-		code := s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool { return e.Type == protocol.TypeSignInCode })
-		if code.Raw["signInId"] != id || code.Raw["code"] != "the-browser-code#state" {
-			t.Errorf("code frame = %v", code.Raw)
-		}
-		progress(id, "claude", "SUCCEEDED", nil)
-		awaitState(id, "SUCCEEDED")
-		if st, _, _ := s.call(s.alice, "POST", api+"/"+id+"/code", `{"code":"late"}`); st != 409 {
-			t.Errorf("a code for a finished sign-in = %d, want 409", st)
-		}
-		status, obj, _ = s.call(s.alice, "POST", api, `{"harness":"kimi"}`)
-		s.expect(status, 202, obj)
-		status, obj, _ = s.call(s.alice, "POST", api, `{"harness":"agy"}`)
-		s.expect(status, 202, obj)
-	})
-
-	t.Run("a cancel tells the runner and settles at once", func(t *testing.T) {
-		s.env.SignIns.ResetInMemory()
-		status, started, _ := s.call(s.alice, "POST", api, `{"harness":"kimi"}`)
-		s.expect(status, 202, started)
-		id := pstr(started, "signInId")
-		progress(id, "kimi", "AWAITING_BROWSER", map[string]any{"url": "https://www.kimi.com/code", "userCode": "ABCD-1234"})
-		checks(t, awaitState(id, "AWAITING_BROWSER"), map[string]any{"userCode": "ABCD-1234"})
-		status, obj, _ := s.call(s.alice, "DELETE", api+"/"+id, "")
-		s.expect(status, 202, obj)
-		checks(t, obj, map[string]any{"state": "CANCELLED"})
-		s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool {
-			return e.Type == protocol.TypeSignInCancel && e.Raw["signInId"] == id
-		})
-		status, obj, _ = s.call(s.alice, "DELETE", api+"/"+id, "")
-		s.expect(status, 202, obj)
-		checks(t, obj, map[string]any{"state": "CANCELLED", "userCode": "ABCD-1234"})
-		unknown := ids.New().String()
-		for _, c := range []struct{ method, path, body string }{
-			{"GET", api + "/" + unknown, ""}, {"DELETE", api + "/" + unknown, ""}, {"POST", api + "/" + unknown + "/code", `{"code":"c"}`},
-		} {
-			if st, _, _ := s.call(s.alice, c.method, c.path, c.body); st != 404 {
-				t.Errorf("%s %s = %d, want 404", c.method, c.path, st)
-			}
-		}
-	})
-
-	t.Run("a sign-in the runner reports expired says so and frees the target at once", func(t *testing.T) {
-		s.env.SignIns.ResetInMemory()
-		status, started, _ := s.call(s.alice, "POST", api, `{"harness":"claude"}`)
-		s.expect(status, 202, started)
-		id := pstr(started, "signInId")
-		progress(id, "claude", "EXPIRED", map[string]any{"detail": "nobody finished the sign-in in time"})
-		checks(t, awaitState(id, "EXPIRED"), map[string]any{"detail": "nobody finished the sign-in in time"})
-		if st, obj, _ := s.call(s.alice, "POST", api+"/"+id+"/code", `{"code":"late"}`); st != 409 {
-			t.Errorf("a code for an expired sign-in = %d %v, want 409", st, obj)
-		}
-		status, next, _ := s.call(s.alice, "POST", api, `{"harness":"claude"}`)
-		s.expect(status, 202, next)
-		// A late cancel leaves the old one expired.
-		status, obj, _ := s.call(s.alice, "DELETE", api+"/"+id, "")
-		s.expect(status, 202, obj)
-		checks(t, obj, map[string]any{"state": "EXPIRED"})
-	})
-
-	t.Run("a renewal needs a runner that can renew", func(t *testing.T) {
-		s.env.SignIns.ResetInMemory()
-		if st, _, _ := s.call(s.alice, "POST", api, `{"harness":"claude","renew":"yes"}`); st != 400 {
-			t.Errorf("a renew that is no boolean = %d, want 400", st)
-		}
-		st, obj, _ := s.call(s.alice, "POST", api, `{"harness":"claude","renew":true}`)
-		if st != 409 || obj["code"] != "RUNNER_CANNOT_RENEW" || !strings.Contains(pstr(obj, "message"), "upgraded") ||
-			landingSignInID.MatchString(pstr(obj, "message")) {
-			t.Fatalf("a renewal on an old runner = %d %v, want 409 RUNNER_CANNOT_RENEW naming no id", st, obj)
-		}
-		// Nothing was left behind: the same runner takes a plain sign-in at once, without renew.
-		status, started, _ := s.call(s.alice, "POST", api, `{"harness":"claude","renew":false}`)
-		s.expect(status, 202, started)
-		sent := s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool {
-			return e.Type == protocol.TypeSignIn && e.Raw["signInId"] == started["signInId"]
-		})
-		if _, has := sent.Raw["renew"]; has {
-			t.Errorf("signIn frame = %v, want none with renew", sent.Raw)
-		}
-
-		s.env.SignIns.ResetInMemory()
-		if err := s.runner.Send(map[string]any{
-			"type": protocol.TypeHello, "runnerVersion": config.PinnedSystemRunnerVersion,
-			"capabilityVersion": protocol.CapabilityVersion, "slots": 4, "heldLeases": []string{},
-			"capabilities": map[string]any{"docker": true, "renewsSignIn": true},
-		}); err != nil {
-			t.Fatalf("hello: %v", err)
-		}
-		eventually(t, "the runner can renew", func() bool { return s.env.Registry.RenewsSignIn(s.lab) })
-		status, started, _ = s.call(s.alice, "POST", api, `{"harness":"claude","renew":true}`)
-		s.expect(status, 202, started)
-		sent = s.runner.AwaitFrame(t, 5*time.Second, func(e protocol.Envelope) bool {
-			return e.Type == protocol.TypeSignIn && e.Raw["signInId"] == started["signInId"]
-		})
-		if sent.Raw["renew"] != true {
-			t.Errorf("signIn frame = %v, want renew", sent.Raw)
-		}
-	})
-
-	t.Run("a runner that disconnects fails its sign-in", func(t *testing.T) {
-		s.env.SignIns.ResetInMemory()
-		status, started, _ := s.call(s.alice, "POST", api, `{"harness":"claude"}`)
-		s.expect(status, 202, started)
-		id := pstr(started, "signInId")
-		s.runner.Close()
-		obj := awaitState(id, "FAILED")
-		if !strings.Contains(fmt.Sprint(obj["detail"]), "disconnected") {
-			t.Errorf("detail = %v", obj["detail"])
-		}
-		eventually(t, "lab disconnected", func() bool { return !s.env.Registry.Connected(s.lab) })
-		if st, obj, _ := s.call(s.alice, "POST", api, `{"harness":"claude"}`); st != 409 {
-			t.Errorf("start on an unconnected target = %d %v, want 409", st, obj)
 		}
 	})
 }

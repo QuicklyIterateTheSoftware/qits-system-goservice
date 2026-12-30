@@ -43,9 +43,7 @@ type Session struct {
 	ConnectedAt   time.Time
 	LastHeardAt   time.Time
 	DrainingAt    time.Time
-	// In-memory login-seen-on-connection tracking
-	LoginSeen    bool
-	Capabilities map[string]any
+	Capabilities  map[string]any
 	// PendingUpgrade is the version a serving runner that pulls before it drains
 	// (pullsBeforeDrain, qits-4786) was told to Upgrade to and has not yet reported
 	// UpgradeReady for. It lives on the session: a reconnect's Hello derives it anew.
@@ -354,15 +352,6 @@ func (r *Registry) Connected(targetID string) bool {
 	return r.Serving(targetID) != nil
 }
 
-// RenewsSignIn reports whether targetID's serving runner said in its Hello that it can renew a login
-// that is present (qits-4997).
-func (r *Registry) RenewsSignIn(targetID string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	s := r.servingLocked(targetID)
-	return s != nil && protocol.RenewsSignIn(s.Capabilities)
-}
-
 // ProjectSessions reports whether the runner on connection connID said in its Hello that it keeps
 // projects' session files apart (qits-4739).
 func (r *Registry) ProjectSessions(connID string) bool {
@@ -587,29 +576,6 @@ func (r *Registry) prepareAnnounceLocked(targetID string, fallbackVer *string) f
 	return func() {
 		listener(targetID, connected, state, upTo, ver)
 	}
-}
-
-// MarkLoginSeen records that a loginState frame arrived on the target's live connection.
-func (r *Registry) MarkLoginSeen(targetID string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, s := range r.byTarget[targetID] {
-		if s.Greeted && s.Sender.IsOpen() {
-			s.LoginSeen = true
-		}
-	}
-}
-
-// LoginSeen reports whether any live greeted connection for targetID has delivered a loginState frame.
-func (r *Registry) LoginSeen(targetID string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, s := range r.byTarget[targetID] {
-		if s.Greeted && s.Sender.IsOpen() && s.LoginSeen {
-			return true
-		}
-	}
-	return false
 }
 
 // ResetInMemory closes every open runner session and clears all in-memory maps (used by tests).

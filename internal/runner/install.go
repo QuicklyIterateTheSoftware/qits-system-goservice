@@ -459,18 +459,3 @@ func RequireCarriable(token string) error {
 	}
 	return nil
 }
-
-// LoginCommand renders the operator shell command to sign in a harness on a target's credential volume.
-func LoginCommand(volume, probeImage, harness string) string {
-	if strings.TrimSpace(volume) == "" {
-		volume = "qits-system-runner-credentials"
-	}
-	switch strings.ToLower(strings.TrimSpace(harness)) {
-	case "kimi":
-		return fmt.Sprintf("docker run --rm -it -v %s:/home/developer/.claude -v %s-kimi:/home/developer/.kimi %s kimi login", volume, volume, probeImage)
-	case "agy":
-		return fmt.Sprintf("docker run --rm -it --user 1000 --entrypoint agy -v %s:/claude-home -e HOME=/claude-home -e AGY_CLI_DISABLE_AUTO_UPDATE=true %s --no-server --output-format text -p 'Reply with OK'", volume, probeImage)
-	default:
-		return fmt.Sprintf("docker run --rm -it -v %s:/home/developer/.claude %s claude", volume, probeImage)
-	}
-}

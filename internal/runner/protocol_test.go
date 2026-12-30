@@ -79,7 +79,7 @@ func TestRunnerWebSocketProtocol(t *testing.T) {
 		t.Fatalf("send heartbeat: %v", err)
 	}
 
-	// 3. LoginState -> persisted on target
+	// 3. Legacy LoginState from a draining older runner is silently ignored without disrupting the session.
 	if err := fr.Send(map[string]any{
 		"type":             protocol.TypeLoginState,
 		"claude":           "PRESENT",
@@ -90,12 +90,6 @@ func TestRunnerWebSocketProtocol(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("send loginState: %v", err)
 	}
-	waitUntil(t, 3*time.Second, func() bool {
-		row, err := env.Q.GetTarget(ctx, targetID)
-		return err == nil && row.LoginClaude != nil && *row.LoginClaude == "PRESENT" &&
-			row.LoginKimi != nil && *row.LoginKimi == "ABSENT" &&
-			row.LoginAgy != nil && *row.LoginAgy == "PRESENT"
-	}, "loginState persisted")
 
 	// 4. Inventory -> lease GRANTED->EXITED with OOM credit + node memory
 	leaseID := "00000000-0000-4000-8000-000000000002"

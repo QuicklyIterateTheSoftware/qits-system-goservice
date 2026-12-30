@@ -57,19 +57,6 @@
           }
         },
         {
-          "operationId": "requestTargetLoginCheck",
-          "method": "POST",
-          "path": "/system/api/targets/{targetId}/login-check",
-          "status": 202,
-          "file": "a-connected-target/requestTargetLoginCheck.json",
-          "frozen": {
-            "ids": [],
-            "instants": [],
-            "strings": [],
-            "listFilteredTo": null
-          }
-        },
-        {
           "operationId": "setTargetMaintenance",
           "method": "POST",
           "path": "/system/api/targets/{targetId}/maintenance",
@@ -125,99 +112,6 @@
               }
             }
           ]
-        },
-        {
-          "operationId": "startTargetSignIn",
-          "method": "POST",
-          "path": "/system/api/targets/{targetId}/sign-ins",
-          "body": {
-            "harness": "claude"
-          },
-          "status": 202,
-          "file": "a-connected-target/startTargetSignIn.json",
-          "frozen": {
-            "ids": [
-              "$.signInId",
-              "$.targetId"
-            ],
-            "instants": [
-              "$.startedAt",
-              "$.updatedAt"
-            ],
-            "strings": [],
-            "listFilteredTo": null
-          }
-        }
-      ]
-    },
-    {
-      "name": "a connected target with a claude sign-in awaiting its code",
-      "slug": "a-connected-target-with-a-claude-sign-in-awaiting-its-code",
-      "params": {
-        "signInId": "00000000-0000-4000-8000-000000000003",
-        "targetId": "00000000-0000-4000-8000-000000000001"
-      },
-      "dependsOn": [],
-      "operations": [
-        {
-          "operationId": "cancelTargetSignIn",
-          "method": "DELETE",
-          "path": "/system/api/targets/{targetId}/sign-ins/{signInId}",
-          "status": 202,
-          "file": "a-connected-target-with-a-claude-sign-in-awaiting-its-code/cancelTargetSignIn.json",
-          "frozen": {
-            "ids": [
-              "$.signInId",
-              "$.targetId"
-            ],
-            "instants": [
-              "$.startedAt",
-              "$.updatedAt"
-            ],
-            "strings": [],
-            "listFilteredTo": null
-          }
-        },
-        {
-          "operationId": "getTargetSignIn",
-          "method": "GET",
-          "path": "/system/api/targets/{targetId}/sign-ins/{signInId}",
-          "status": 200,
-          "file": "a-connected-target-with-a-claude-sign-in-awaiting-its-code/getTargetSignIn.json",
-          "frozen": {
-            "ids": [
-              "$.signInId",
-              "$.targetId"
-            ],
-            "instants": [
-              "$.startedAt",
-              "$.updatedAt"
-            ],
-            "strings": [],
-            "listFilteredTo": null
-          }
-        },
-        {
-          "operationId": "submitTargetSignInCode",
-          "method": "POST",
-          "path": "/system/api/targets/{targetId}/sign-ins/{signInId}/code",
-          "body": {
-            "code": "contract-code#contract"
-          },
-          "status": 202,
-          "file": "a-connected-target-with-a-claude-sign-in-awaiting-its-code/submitTargetSignInCode.json",
-          "frozen": {
-            "ids": [
-              "$.signInId",
-              "$.targetId"
-            ],
-            "instants": [
-              "$.startedAt",
-              "$.updatedAt"
-            ],
-            "strings": [],
-            "listFilteredTo": null
-          }
         }
       ]
     },
@@ -544,7 +438,6 @@
               "$[*].id"
             ],
             "instants": [
-              "$[*].login.checkedAt",
               "$[*].connectedSince",
               "$[*].registeredAt",
               "$[*].lastSeenAt",
@@ -614,7 +507,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -655,7 +547,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -681,7 +572,6 @@
               "$[*].id"
             ],
             "instants": [
-              "$[*].login.checkedAt",
               "$[*].registeredAt",
               "$[*].lastSeenAt",
               "$[*].lastHealthCheckAt",
@@ -713,7 +603,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -734,19 +623,6 @@
           "path": "/system/api/targets/{targetId}/healthcheck",
           "status": 409,
           "file": "a-declared-target/requestTargetHealthCheck.json",
-          "frozen": {
-            "ids": [],
-            "instants": [],
-            "strings": [],
-            "listFilteredTo": null
-          }
-        },
-        {
-          "operationId": "requestTargetLoginCheck",
-          "method": "POST",
-          "path": "/system/api/targets/{targetId}/login-check",
-          "status": 409,
-          "file": "a-declared-target/requestTargetLoginCheck.json",
           "frozen": {
             "ids": [],
             "instants": [],
@@ -903,7 +779,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -929,7 +804,6 @@
               "$[*].id"
             ],
             "instants": [
-              "$[*].login.checkedAt",
               "$[*].quarantinedAt",
               "$[*].registeredAt",
               "$[*].lastSeenAt",
@@ -2578,7 +2452,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -2607,7 +2480,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -2643,7 +2515,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -2670,7 +2541,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -2694,7 +2564,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -2730,7 +2599,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -2757,7 +2625,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -2781,7 +2648,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -2820,7 +2686,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3018,7 +2883,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3047,7 +2911,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3076,7 +2939,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3113,7 +2975,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3142,7 +3003,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3171,7 +3031,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3208,7 +3067,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3237,7 +3095,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3266,7 +3123,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3400,7 +3256,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3429,7 +3284,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3455,7 +3309,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3729,7 +3582,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3765,7 +3617,6 @@
               "$[*].id"
             ],
             "instants": [
-              "$[*].login.checkedAt",
               "$[*].registeredAt",
               "$[*].lastSeenAt",
               "$[*].lastHealthCheckAt",
@@ -3794,7 +3645,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3859,7 +3709,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3888,7 +3737,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3928,7 +3776,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3957,7 +3804,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -3997,7 +3843,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -4026,7 +3871,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -4895,7 +4739,6 @@
               "$.id"
             ],
             "instants": [
-              "$.login.checkedAt",
               "$.registeredAt",
               "$.lastSeenAt",
               "$.lastHealthCheckAt",
@@ -4910,25 +4753,9 @@
             "listFilteredTo": null
           },
           "publishes": [
-            "TargetLoginChanged",
             "TargetRenamed"
           ],
           "events": [
-            {
-              "name": "TargetLoginChanged",
-              "file": "a-declared-target-to-rename/patchTarget.TargetLoginChanged.json",
-              "frozen": {
-                "ids": [
-                  "$.eventId",
-                  "$.targetId"
-                ],
-                "instants": [
-                  "$.checkedAt",
-                  "$.occurredAt"
-                ],
-                "strings": []
-              }
-            },
             {
               "name": "TargetRenamed",
               "file": "a-declared-target-to-rename/patchTarget.TargetRenamed.json",
@@ -4982,26 +4809,6 @@
               "$.targetId"
             ],
             "instants": [
-              "$.occurredAt"
-            ],
-            "strings": []
-          }
-        }
-      ]
-    },
-    {
-      "name": "login-lost",
-      "events": [
-        {
-          "name": "TargetLoginChanged",
-          "file": "events/login-lost.TargetLoginChanged.json",
-          "frozen": {
-            "ids": [
-              "$.eventId",
-              "$.targetId"
-            ],
-            "instants": [
-              "$.checkedAt",
               "$.occurredAt"
             ],
             "strings": []

@@ -51,12 +51,10 @@ func brokenServer(t *testing.T) string {
 	health := runner.NewHealthManager(reg, time.Second)
 	docker := runner.NewDockerManager(reg, time.Second)
 	builds := runner.NewImageBuildManager(reg, time.Second)
-	signIns := runner.NewSignInManager(reg, time.Second)
 	addresses := runner.NewAddresses(cfg)
 	pins := runner.NewPins(cfg)
-	svc := targets.NewService(pool, cfg, reg, health, docker, builds, signIns, addresses, pins,
-		runner.NewInstallScript(addresses, pins), nil, nil, targets.NewEvents(nil, nil, log),
-		targets.NewLoginIssues(q, cfg.Targets, nil, nil, log), log)
+	svc := targets.NewService(pool, cfg, reg, health, docker, builds, addresses, pins,
+		runner.NewInstallScript(addresses, pins), nil, nil, targets.NewEvents(nil, nil, log), log)
 	sessions := terminal.NewSessions(cfg, cli, log)
 	mux := http.NewServeMux()
 	server.Register(mux, server.Deps{
