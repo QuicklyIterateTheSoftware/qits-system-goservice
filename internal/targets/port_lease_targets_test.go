@@ -109,16 +109,6 @@ func TestLeaseRotateRegisterAndCheckARegistrationToken(t *testing.T) {
 	if *second.RegistrationTokenSubject == *first.RegistrationTokenSubject {
 		t.Fatal("rotation kept the previous token")
 	}
-	// The check answers only the target's current token.
-	if _, err := r.svc.CheckRegistrationToken(r.ctx, id, *first.RegistrationTokenSubject); err == nil {
-		t.Fatal("the spent subject still checks")
-	}
-	chk, err := r.svc.CheckRegistrationToken(r.ctx, id, *second.RegistrationTokenSubject)
-	if err != nil || chk.TargetName != "lab" {
-		t.Fatalf("check = %+v, %v", chk, err)
-	}
-	_, err = r.svc.CheckRegistrationToken(r.ctx, "nope", "x")
-	leaseWant(t, err, 404, "")
 
 	// Register with a foreign subject is refused; with its own it gets a runner client.
 	_, err = r.svc.RegisterTarget(r.ctx, id, "someone-else", nil)

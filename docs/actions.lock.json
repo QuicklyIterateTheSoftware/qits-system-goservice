@@ -503,31 +503,6 @@
       ]
     },
     "targets swarm-services": {},
-    "targets tunnel-pause": {
-      "args": [
-        {
-          "names": [
-            "--minutes"
-          ],
-          "type": "integer",
-          "required": true
-        },
-        {
-          "names": [
-            "--reason"
-          ],
-          "type": "string",
-          "required": true
-        },
-        {
-          "names": [
-            "--target"
-          ],
-          "type": "string",
-          "required": true
-        }
-      ]
-    },
     "targets update": {
       "args": [
         {

@@ -18,7 +18,6 @@ func TestDockerRelayWaitsEachOpsDeadline(t *testing.T) {
 		want time.Duration
 	}{
 		{protocol.DockerRequest{Op: protocol.DockerOpGCImages}, 615 * time.Second},
-		{protocol.DockerRequest{Op: protocol.DockerOpTunnelPause}, 135 * time.Second},
 		{protocol.DockerRequest{Op: protocol.DockerOpUseOff}, 135 * time.Second},
 		{protocol.DockerRequest{Op: protocol.DockerOpGCBuildCache}, 615 * time.Second},
 		{protocol.DockerRequest{Op: protocol.DockerOpDiskUsage}, 135 * time.Second},

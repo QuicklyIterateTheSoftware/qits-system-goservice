@@ -38,12 +38,11 @@ the one line it answers on the machine, as a user who may use `sudo`:
   script itself hands it on by stdin or environment only.
 - **`install.sh` does not join the old VPN** (qits-5669): the machine already reaches the private network
   through the nodes network and shared network, and the runner resolves private names through the shared
-  network's DNS (`10.231.0.1`), falling back to the old VPN's DNS (`100.96.0.1`) if needed.
+  network's DNS (`10.231.0.1`).
 - **Rotate for a fresh line** (`POST /system/api/targets/{id}/registration-token`). The previous token ends.
   An unused one ends after 24 hours: the line then gets a 401, and a runner that was started with it but
   never registered is refused. A runner that registered has a client of its own and needs the token no more.
-  To install a machine again, rotate; deleting its target revokes its peer in the old VPN, and with it
-  perhaps its only way to this service.
+  To install a machine again, rotate.
 - `target.onboarding_token_id` is of the time when the line went through qits-onboarding (qits-4232).
   Nothing reads or writes it; it stays so that the version before can still start.
 
@@ -91,8 +90,8 @@ text in the form of an id (8-4-4-4-12) is only ever an id: a new target cannot h
 that is neither a name nor an id is 404 without a query. A node is named by its hostname, its id, or `local`.
 
 Answers name a target and a project once (qits-4943): `targetName`, `pinTargetName`, `avoidTargetName`
-and `projectSlug`, and `name` in the capacity and the usage. Two ids stand beside a name still: a
-lease's `targetId`, and the registration check's, which qits-network-access compares. A name is null
+and `projectSlug`, and `name` in the capacity and the usage. One id stands beside a name still: a
+lease's `targetId`. A name is null
 also when the target is gone or the names cannot be read, and `projectSlug` while qits-projects does
 not say it, so null never proves that there is no target, pin or project. Requests, events and
 the runner's frames carry the ids as before.
@@ -252,21 +251,16 @@ image build ran on the node; the next run takes it) and `NOT_ATTEMPTED` (docker 
 the runner's liveness probe between two removals), and its `stopped` says why a run stopped early
 (qits-4367). The door relays them verbatim and decodes none of them.
 
-## Two things an admin may ask of a machine (nodes-15)
+## Asking a machine to stop using shared networks (nodes-15)
 
-For the trials of the nodes' shared networks. Both are fixed modes of the runner's helper on the machine, and take no command:
+A fixed mode of the runner's helper on the machine, taking no command:
 
-- `POST /system/api/targets/{id}/tunnel-pause` `{"minutes": 15, "reason": "…"}` takes qits-node-tunnel away for 1 to 15 minutes. The machine has its
-  own timer to bring it back before it goes. The answer has `backAt`, and in `cutOff` who loses the tunnel meanwhile, such as workspaces.
-  The target is offline in a pause, and one that is offline for 5 minutes loses its releases (`OFFLINE_GRACE`, `ABSENT_DEADLINE`). So this service allows it only for a
-  target that is in maintenance until 5 minutes after the pause, 409 `NOT_IN_MAINTENANCE`, and that holds no work of a release and no lease that starts or ends, 409 `TARGET_BUSY` with
-  their names.
 - `POST /system/api/targets/{id}/use-off` `{"reason": "…"}` runs `nodes-agent use off`: the machine uses no shared network any more.
 
 Roles: `qits:admin`, `qits:admin-agent` and `qits:desk-admin`. Only a runner whose Hello says `nodeModes` is asked, any other is a 409 `RUNNER_TOO_OLD`. What the
-machine refuses is a 409 `NODE_REFUSED`, for example a second pause while one runs, a pause while the runner updates the tunnel or nodes-agent, or a use-off in the seconds in which nodes-agent is being replaced; 504 after 135 s without
-an answer, when it may have done it all the same. No pause begins later than a minute after the runner was asked. The docker audit has two rows, `DOCKER_TUNNEL_PAUSE` or
-`DOCKER_USE_OFF`: `ASKED` with the caller and the reason before the machine is asked, without which it is not asked, and the outcome. After a 504 a third one has the late answer, if one comes
+machine refuses is a 409 `NODE_REFUSED`, for example in the seconds in which nodes-agent is being replaced; 504 after 135 s without
+an answer, when it may have done it all the same. The docker audit has two rows, `DOCKER_USE_OFF`:
+`ASKED` with the caller and the reason before the machine is asked, without which it is not asked, and the outcome. After a 504 a third one has the late answer, if one comes
 within 10 minutes and this service was not restarted.
 
 ## Target disk: gauges, history and the alert (qits-4266)

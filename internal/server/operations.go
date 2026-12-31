@@ -244,20 +244,12 @@ func (s *Server) ResetTargetNodeMirror(ctx context.Context, call apigen.ResetTar
 	return refusals[apigen.ResetTargetNodeMirrorAnswer]{400: apigen.ResetTargetNodeMirror400, 403: apigen.ResetTargetNodeMirror403, 404: apigen.ResetTargetNodeMirror404}.of(s.handleResetNodeMirror(ctx, call))
 }
 
-func (s *Server) PauseTargetTunnel(ctx context.Context, call apigen.PauseTargetTunnelCall) (apigen.PauseTargetTunnelAnswer, error) {
-	return refusals[apigen.PauseTargetTunnelAnswer]{400: apigen.PauseTargetTunnel400, 403: apigen.PauseTargetTunnel403, 404: apigen.PauseTargetTunnel404, 409: apigen.PauseTargetTunnel409, 502: apigen.PauseTargetTunnel502, 504: apigen.PauseTargetTunnel504}.of(s.handleTunnelPause(ctx, call))
-}
-
 func (s *Server) TakeTargetUsesAway(ctx context.Context, call apigen.TakeTargetUsesAwayCall) (apigen.TakeTargetUsesAwayAnswer, error) {
 	return refusals[apigen.TakeTargetUsesAwayAnswer]{400: apigen.TakeTargetUsesAway400, 403: apigen.TakeTargetUsesAway403, 404: apigen.TakeTargetUsesAway404, 409: apigen.TakeTargetUsesAway409, 502: apigen.TakeTargetUsesAway502, 504: apigen.TakeTargetUsesAway504}.of(s.handleUseOff(ctx, call))
 }
 
 func (s *Server) RegisterTarget(ctx context.Context, call apigen.RegisterTargetCall) (apigen.RegisterTargetAnswer, error) {
 	return refusals[apigen.RegisterTargetAnswer]{400: apigen.RegisterTarget400, 403: apigen.RegisterTarget403, 404: apigen.RegisterTarget404, 409: apigen.RegisterTarget409, 502: apigen.RegisterTarget502, 503: apigen.RegisterTarget503}.of(s.handleRegisterTarget(ctx, call))
-}
-
-func (s *Server) CheckTargetRegistration(ctx context.Context, call apigen.CheckTargetRegistrationCall) (apigen.CheckTargetRegistrationAnswer, error) {
-	return refusals[apigen.CheckTargetRegistrationAnswer]{400: apigen.CheckTargetRegistration400, 403: apigen.CheckTargetRegistration403, 404: apigen.CheckTargetRegistration404}.of(s.handleRegistrationCheck(ctx, call))
 }
 
 func (s *Server) RotateTargetRegistrationToken(ctx context.Context, call apigen.RotateTargetRegistrationTokenCall) (apigen.RotateTargetRegistrationTokenAnswer, error) {

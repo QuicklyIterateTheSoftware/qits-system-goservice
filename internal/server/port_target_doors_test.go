@@ -203,7 +203,7 @@ func TestPortTargetCommissioningDoors(t *testing.T) {
 	status, created, _ := s.call(s.alice, "POST", "/system/api/targets", `{"name":"edge"}`)
 	s.expect(status, 201, created)
 	edge := pstr(created, "target.id")
-	system := "Bearer " + s.env.Idp.MintSub(t, "dev-qits-network-access", "qits:system")
+	system := "Bearer " + s.env.Idp.MintSub(t, "dev-qits-projects", "qits:system")
 
 	t.Run("a rotation with no body answers a new line; slots are carried", func(t *testing.T) {
 		status, obj, _ := s.call(s.alice, "POST", "/system/api/targets/"+edge+"/registration-token", "")
@@ -228,25 +228,6 @@ func TestPortTargetCommissioningDoors(t *testing.T) {
 	if err := s.env.Pool.QueryRow(t.Context(), `select registration_token_subject from target where id = $1`, edge).Scan(&subject); err != nil {
 		t.Fatal(err)
 	}
-
-	t.Run("the registration check confirms the live token's subject and is qits:system's", func(t *testing.T) {
-		status, obj, _ := s.call(system, "POST", "/system/api/targets/"+edge+"/registration-check", `{"subject":"`+subject+`"}`)
-		s.expect(status, 200, obj)
-		checks(t, obj, map[string]any{"targetId": edge, "targetName": "edge"})
-		if st, _, _ := s.call(system, "POST", "/system/api/targets/"+edge+"/registration-check", `{"subject":"someone-else"}`); st != 403 {
-			t.Errorf("a different subject = %d, want 403", st)
-		}
-		if st, _, _ := s.call(system, "POST", "/system/api/targets/"+s.lab+"/registration-check", `{"subject":"`+subject+`"}`); st != 403 {
-			t.Errorf("no live token = %d, want 403", st)
-		}
-		if st, _, _ := s.call(system, "POST", "/system/api/targets/"+edge+"/registration-check", `nope`); st != 400 {
-			t.Errorf("bad body = %d, want 400", st)
-		}
-		agent := "Bearer " + s.env.Idp.MintSub(t, "x", "qits:agent")
-		if st, _, _ := s.call(agent, "POST", "/system/api/targets/"+edge+"/registration-check", `{"subject":"`+subject+`"}`); st != 403 {
-			t.Errorf("agent = %d, want 403", st)
-		}
-	})
 
 	t.Run("a runner registers once with its own token", func(t *testing.T) {
 		installer := "Bearer " + s.env.Idp.MintSub(t, subject, "qits:target-runner-registration")

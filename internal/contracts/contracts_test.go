@@ -108,10 +108,9 @@ func TestRoles(t *testing.T) {
 	// A service reaches only its own leases and volumes, and a registration token only its own
 	// target: a caller with that one role is the client the state was set up for.
 	owners := map[string]struct{ role, subject string }{
-		gmWorkspacesBearer:    {"qits:system", tenantWorkspaces.client},
-		gmReleaseBearer:       {"qits:system", tenantReleases.client},
-		gmNetworkAccessBearer: {"qits:system", "dev-qits-network-access"},
-		gmRegBearer:           {"qits:target-runner-registration", gmRegSubject},
+		gmWorkspacesBearer: {"qits:system", tenantWorkspaces.client},
+		gmReleaseBearer:    {"qits:system", tenantReleases.client},
+		gmRegBearer:        {"qits:target-runner-registration", gmRegSubject},
 	}
 	stateBearer := ""
 	exceptions := map[string]string{

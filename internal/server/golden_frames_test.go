@@ -13,15 +13,15 @@ import (
 
 // Both ways (qits-4807): every docker and image-build op this service asks a runner for has a golden frame,
 // and every op of the golden frames is asked for somewhere. The ops are read from the calls, for
-// most are named only there. GC_VOLUMES has golden frames and is asked for no more (qits-5496); it
-// leaves this test with its frames in qits-system-golib.
+// most are named only there. GC_VOLUMES (qits-5496) and TUNNEL_PAUSE (qits-4989) have golden frames
+// and are asked for no more; they leave this test with their frames in qits-system-golib.
 func TestBothSidesKnowTheSameOps(t *testing.T) {
 	consts := map[string]string{
 		"protocol.DockerOpDiskUsage": protocol.DockerOpDiskUsage, "protocol.DockerOpVolumeSizes": protocol.DockerOpVolumeSizes,
 		"protocol.DockerOpGCImages":     protocol.DockerOpGCImages,
 		"protocol.DockerOpGCBuildCache": protocol.DockerOpGCBuildCache,
-		"protocol.DockerOpTunnelPause":  protocol.DockerOpTunnelPause, "protocol.DockerOpUseOff": protocol.DockerOpUseOff,
-		"protocol.ImageBuildOpBegin": protocol.ImageBuildOpBegin, "protocol.ImageBuildOpEnd": protocol.ImageBuildOpEnd,
+		"protocol.DockerOpUseOff":       protocol.DockerOpUseOff,
+		"protocol.ImageBuildOpBegin":    protocol.ImageBuildOpBegin, "protocol.ImageBuildOpEnd": protocol.ImageBuildOpEnd,
 	}
 	asked := map[string][]string{}
 	for _, dir := range []string{".", "../targets", "../runner"} {
@@ -52,7 +52,7 @@ func TestBothSidesKnowTheSameOps(t *testing.T) {
 			if f["type"] != typ {
 				return nil
 			}
-			if f["op"] == "GC_VOLUMES" {
+			if f["op"] == "GC_VOLUMES" || f["op"] == "TUNNEL_PAUSE" {
 				return nil
 			}
 			return []any{f["op"]}

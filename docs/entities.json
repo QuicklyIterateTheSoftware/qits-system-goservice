@@ -352,14 +352,6 @@
           "cardinality": "single"
         },
         {
-          "operationId": "checkTargetRegistration",
-          "method": "POST",
-          "path": "/system/api/targets/{id}/registration-check",
-          "dto": "TargetRegistrationCheck",
-          "kind": "schema",
-          "cardinality": "single"
-        },
-        {
           "operationId": "clearTargetMaintenance",
           "method": "DELETE",
           "path": "/system/api/targets/{id}/maintenance",
@@ -516,14 +508,6 @@
           "method": "PATCH",
           "path": "/system/api/targets/{id}",
           "dto": "Target",
-          "kind": "schema",
-          "cardinality": "single"
-        },
-        {
-          "operationId": "pauseTargetTunnel",
-          "method": "POST",
-          "path": "/system/api/targets/{id}/tunnel-pause",
-          "dto": "TargetTunnelPause",
           "kind": "schema",
           "cardinality": "single"
         },

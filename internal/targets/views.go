@@ -27,7 +27,6 @@ type (
 	TargetRegistrationView        = apigen.TargetRegistration
 	TargetRegisteredView          = apigen.TargetRegistered
 	HealthCheckRequestedView      = apigen.TargetHealthCheckRequested
-	RegistrationCheckView         = apigen.TargetRegistrationCheck
 	LeaseView                     = apigen.Lease
 	ReleasePreparerView           = apigen.ReleasePreparer
 	WorkVolumeView                = apigen.WorkVolume

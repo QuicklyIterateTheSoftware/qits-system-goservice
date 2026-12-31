@@ -1779,21 +1779,9 @@ type TargetRegistration struct {
 	// /system/api/targets/install.sh of this service with the registration token and pipes it
 	// into sudo env with the runner's URL, ID, REGISTRATION_TOKEN and SLOTS ... sh. This service
 	// is private, so the machine has to reach the private network first; one outside joins as a
-	// node and has its use of the shared network on. The script then joins it to the old VPN.
-	// Good for 24 hours; a registration token rotation answers a new one. Returned once
+	// node and has its use of the shared network on. Good for 24 hours; a registration token
+	// rotation answers a new one. Returned once
 	InstallLine string `json:"installLine"`
-}
-
-// TargetRegistrationCheck is the document's schema.
-type TargetRegistrationCheck struct {
-	TargetID   UUID   `json:"targetId"`
-	TargetName string `json:"targetName"`
-}
-
-// TargetRegistrationCheckRequest is the document's schema.
-type TargetRegistrationCheckRequest struct {
-	// Compared to the target's live registration token's subject
-	Subject string `json:"subject"`
 }
 
 // TargetReleaseMemory is the document's schema.
@@ -1960,23 +1948,6 @@ type TargetUsageLeases struct {
 	Running int32 `json:"running"`
 	// QUEUED leases that can only run on this target: bound by their work volume or pinned to it
 	Queued int32 `json:"queued"`
-}
-
-// TargetTunnelPause is the document's schema.
-type TargetTunnelPause struct {
-	// The owners' references of the leases, workspaces for example, that run on without the
-	// tunnel meanwhile
-	CutOff []string `json:"cutOff"`
-	// When the machine brings the tunnel back
-	BackAt time.Time `json:"backAt"`
-}
-
-// TargetTunnelPauseRequest is the document's schema.
-type TargetTunnelPauseRequest struct {
-	// How long the tunnel is away
-	Minutes int32 `json:"minutes"`
-	// Why, in one line, for the audit
-	Reason string `json:"reason"`
 }
 
 // TargetUseOff is the document's schema.
@@ -4739,75 +4710,6 @@ func RequestTargetHealthCheck403(body ErrorBody) RequestTargetHealthCheckAnswer 
 	return RequestTargetHealthCheckAnswer{apicall.JSON(403, body)}
 }
 
-// OpPauseTargetTunnel is the operation pauseTargetTunnel.
-var OpPauseTargetTunnel = apicall.Operation{ID: "pauseTargetTunnel", Pattern: "POST /system/api/targets/{id}/tunnel-pause"}
-
-// PauseTargetTunnelCall is a call of pauseTargetTunnel.
-type PauseTargetTunnelCall struct{ isPauseTargetTunnelCall apicall.Call }
-
-// ID is the path parameter id. The target's name.
-func (c PauseTargetTunnelCall) ID() string { return c.isPauseTargetTunnelCall.Text("path", "id") }
-
-// Body is the call's body, of at most limit bytes.
-func (c PauseTargetTunnelCall) Body(limit int64) (TargetTunnelPauseRequest, error) {
-	return apicall.Body[TargetTunnelPauseRequest](c.isPauseTargetTunnelCall, limit)
-}
-
-// ContentType is the header of that name.
-func (c PauseTargetTunnelCall) ContentType() string { return c.isPauseTargetTunnelCall.ContentType() }
-
-// PauseTargetTunnelAnswer is an answer of pauseTargetTunnel. Only the functions below make one.
-type PauseTargetTunnelAnswer struct{ isPauseTargetTunnelAnswer apicall.Answer }
-
-// With is a with the header name set to value.
-func (a PauseTargetTunnelAnswer) With(name, value string) PauseTargetTunnelAnswer {
-	return PauseTargetTunnelAnswer{a.isPauseTargetTunnelAnswer.With(name, value)}
-}
-
-// PauseTargetTunnel200 answers 200. The tunnel goes in 5 seconds, and the way back is set
-func PauseTargetTunnel200(body TargetTunnelPause) PauseTargetTunnelAnswer {
-	return PauseTargetTunnelAnswer{apicall.JSON(200, body)}
-}
-
-// PauseTargetTunnel400 answers 400. A reason that is not one line of 1 to 200 characters, or
-// minutes that are not 1 to 15
-func PauseTargetTunnel400(body ErrorBody) PauseTargetTunnelAnswer {
-	return PauseTargetTunnelAnswer{apicall.JSON(400, body)}
-}
-
-// PauseTargetTunnel401 answers 401. Not Authorized
-func PauseTargetTunnel401(body ErrorBody) PauseTargetTunnelAnswer {
-	return PauseTargetTunnelAnswer{apicall.JSON(401, body)}
-}
-
-// PauseTargetTunnel403 answers 403. Not Allowed
-func PauseTargetTunnel403(body ErrorBody) PauseTargetTunnelAnswer {
-	return PauseTargetTunnelAnswer{apicall.JSON(403, body)}
-}
-
-// PauseTargetTunnel404 answers 404. No such target
-func PauseTargetTunnel404(body ErrorBody) PauseTargetTunnelAnswer {
-	return PauseTargetTunnelAnswer{apicall.JSON(404, body)}
-}
-
-// PauseTargetTunnel409 answers 409. NOT_IN_MAINTENANCE, TARGET_BUSY, NODE_REFUSED,
-// RUNNER_TOO_OLD or TARGET_OFFLINE
-func PauseTargetTunnel409(body ErrorBody) PauseTargetTunnelAnswer {
-	return PauseTargetTunnelAnswer{apicall.JSON(409, body)}
-}
-
-// PauseTargetTunnel502 answers 502. DOCKER_FAILED: the machine did not do it, with what it
-// said
-func PauseTargetTunnel502(body ErrorBody) PauseTargetTunnelAnswer {
-	return PauseTargetTunnelAnswer{apicall.JSON(502, body)}
-}
-
-// PauseTargetTunnel504 answers 504. DOCKER_TIMEOUT: no answer within 135 s. The machine may
-// have done it; it begins no pause later than a minute after it was asked
-func PauseTargetTunnel504(body ErrorBody) PauseTargetTunnelAnswer {
-	return PauseTargetTunnelAnswer{apicall.JSON(504, body)}
-}
-
 // OpTakeTargetUsesAway is the operation takeTargetUsesAway.
 var OpTakeTargetUsesAway = apicall.Operation{ID: "takeTargetUsesAway", Pattern: "POST /system/api/targets/{id}/use-off"}
 
@@ -5241,61 +5143,6 @@ func RegisterTarget503(body ErrorBody) RegisterTargetAnswer {
 // RegisterTarget401 answers 401. Not Authorized
 func RegisterTarget401(body ErrorBody) RegisterTargetAnswer {
 	return RegisterTargetAnswer{apicall.JSON(401, body)}
-}
-
-// OpCheckTargetRegistration is the operation checkTargetRegistration.
-var OpCheckTargetRegistration = apicall.Operation{ID: "checkTargetRegistration", Pattern: "POST /system/api/targets/{id}/registration-check"}
-
-// CheckTargetRegistrationCall is a call of checkTargetRegistration.
-type CheckTargetRegistrationCall struct{ isCheckTargetRegistrationCall apicall.Call }
-
-// ID is the path parameter id. The target's name.
-func (c CheckTargetRegistrationCall) ID() string {
-	return c.isCheckTargetRegistrationCall.Text("path", "id")
-}
-
-// Body is the call's body, of at most limit bytes.
-func (c CheckTargetRegistrationCall) Body(limit int64) (TargetRegistrationCheckRequest, error) {
-	return apicall.Body[TargetRegistrationCheckRequest](c.isCheckTargetRegistrationCall, limit)
-}
-
-// ContentType is the header of that name.
-func (c CheckTargetRegistrationCall) ContentType() string {
-	return c.isCheckTargetRegistrationCall.ContentType()
-}
-
-// CheckTargetRegistrationAnswer is an answer of checkTargetRegistration. Only the functions below make one.
-type CheckTargetRegistrationAnswer struct{ isCheckTargetRegistrationAnswer apicall.Answer }
-
-// With is a with the header name set to value.
-func (a CheckTargetRegistrationAnswer) With(name, value string) CheckTargetRegistrationAnswer {
-	return CheckTargetRegistrationAnswer{a.isCheckTargetRegistrationAnswer.With(name, value)}
-}
-
-// CheckTargetRegistration200 answers 200. subject is this target's live registration token's
-// subject
-func CheckTargetRegistration200(body TargetRegistrationCheck) CheckTargetRegistrationAnswer {
-	return CheckTargetRegistrationAnswer{apicall.JSON(200, body)}
-}
-
-// CheckTargetRegistration403 answers 403. subject differs, or no token is live
-func CheckTargetRegistration403(body ErrorBody) CheckTargetRegistrationAnswer {
-	return CheckTargetRegistrationAnswer{apicall.JSON(403, body)}
-}
-
-// CheckTargetRegistration404 answers 404. No such target
-func CheckTargetRegistration404(body ErrorBody) CheckTargetRegistrationAnswer {
-	return CheckTargetRegistrationAnswer{apicall.JSON(404, body)}
-}
-
-// CheckTargetRegistration401 answers 401. Not Authorized
-func CheckTargetRegistration401(body ErrorBody) CheckTargetRegistrationAnswer {
-	return CheckTargetRegistrationAnswer{apicall.JSON(401, body)}
-}
-
-// CheckTargetRegistration400 answers 400. Bad Request
-func CheckTargetRegistration400(body ErrorBody) CheckTargetRegistrationAnswer {
-	return CheckTargetRegistrationAnswer{apicall.JSON(400, body)}
 }
 
 // OpRotateTargetRegistrationToken is the operation rotateTargetRegistrationToken.
@@ -6381,9 +6228,6 @@ type TargetControllerEndpoints interface {
 	// RequestTargetHealthCheck answers POST /system/api/targets/{id}/healthcheck.
 	// Ask a connected target for a health check
 	RequestTargetHealthCheck(ctx context.Context, call RequestTargetHealthCheckCall) (RequestTargetHealthCheckAnswer, error)
-	// PauseTargetTunnel answers POST /system/api/targets/{id}/tunnel-pause.
-	// Take the old node tunnel of the target's machine away for some minutes (nodes-15)
-	PauseTargetTunnel(ctx context.Context, call PauseTargetTunnelCall) (PauseTargetTunnelAnswer, error)
 	// TakeTargetUsesAway answers POST /system/api/targets/{id}/use-off.
 	// Take the routes of the shared networks away on the target's machine (nodes-15)
 	TakeTargetUsesAway(ctx context.Context, call TakeTargetUsesAwayCall) (TakeTargetUsesAwayAnswer, error)
@@ -6394,9 +6238,6 @@ type TargetControllerEndpoints interface {
 	// RegisterTarget answers POST /system/api/targets/{id}/register.
 	// Register a target's runner with its registration token; answers its client
 	RegisterTarget(ctx context.Context, call RegisterTargetCall) (RegisterTargetAnswer, error)
-	// CheckTargetRegistration answers POST /system/api/targets/{id}/registration-check.
-	// Whether subject is target id's live registration token's subject
-	CheckTargetRegistration(ctx context.Context, call CheckTargetRegistrationCall) (CheckTargetRegistrationAnswer, error)
 	// RotateTargetRegistrationToken answers POST /system/api/targets/{id}/registration-token.
 	// Replace a target's registration token; answers a new install line
 	RotateTargetRegistrationToken(ctx context.Context, call RotateTargetRegistrationTokenCall) (RotateTargetRegistrationTokenAnswer, error)
@@ -6477,10 +6318,6 @@ func RegisterTargetController(mux apicall.Mux, h TargetControllerEndpoints, gate
 		a, err := h.RequestTargetHealthCheck(ctx, RequestTargetHealthCheckCall{c})
 		return a.isRequestTargetHealthCheckAnswer, err
 	}, options...)))
-	mux.Handle(OpPauseTargetTunnel.Pattern, gate(OpPauseTargetTunnel, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
-		a, err := h.PauseTargetTunnel(ctx, PauseTargetTunnelCall{c})
-		return a.isPauseTargetTunnelAnswer, err
-	}, options...)))
 	mux.Handle(OpTakeTargetUsesAway.Pattern, gate(OpTakeTargetUsesAway, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.TakeTargetUsesAway(ctx, TakeTargetUsesAwayCall{c})
 		return a.isTakeTargetUsesAwayAnswer, err
@@ -6492,10 +6329,6 @@ func RegisterTargetController(mux apicall.Mux, h TargetControllerEndpoints, gate
 	mux.Handle(OpRegisterTarget.Pattern, gate(OpRegisterTarget, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.RegisterTarget(ctx, RegisterTargetCall{c})
 		return a.isRegisterTargetAnswer, err
-	}, options...)))
-	mux.Handle(OpCheckTargetRegistration.Pattern, gate(OpCheckTargetRegistration, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
-		a, err := h.CheckTargetRegistration(ctx, CheckTargetRegistrationCall{c})
-		return a.isCheckTargetRegistrationAnswer, err
 	}, options...)))
 	mux.Handle(OpRotateTargetRegistrationToken.Pattern, gate(OpRotateTargetRegistrationToken, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.RotateTargetRegistrationToken(ctx, RotateTargetRegistrationTokenCall{c})

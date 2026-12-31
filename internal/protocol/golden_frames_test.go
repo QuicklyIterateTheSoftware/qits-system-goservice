@@ -268,8 +268,7 @@ var sent = map[string]sentFrame{
 		`{"dryRun":false,"minAge":"PT2H","keep":["registry.qits.example/qits/workspace:2026.1222.33227"],"keepPrefixes":["registry.qits.example/qits/build-images/"]}`)}),
 	"docker-gc-build-cache": docker(protocol.DockerRequest{Op: protocol.DockerOpGCBuildCache, GC: ptr(
 		`{"dryRun":false,"keepStorageBytes":10000000000,"builderKeepStorageBytes":20000000000}`)}),
-	"docker-tunnel-pause": docker(protocol.DockerRequest{Op: protocol.DockerOpTunnelPause, Minutes: ptr(15)}),
-	"docker-use-off":      docker(protocol.DockerRequest{Op: protocol.DockerOpUseOff}),
+	"docker-use-off": docker(protocol.DockerRequest{Op: protocol.DockerOpUseOff}),
 
 	"image-build-begin": {frame: protocol.BuildImageBuild(goldenRequest, protocol.ImageBuildOpBegin, goldenLease, "image-qits-ci-service", ptr("qits/qits-ci-service"))},
 	"image-build-end":   {frame: protocol.BuildImageBuild(goldenRequest, protocol.ImageBuildOpEnd, goldenLease, "image-qits-ci-service", nil)},
@@ -280,6 +279,7 @@ var notSent = map[string]string{
 	"health-check-without-request-id": "this service names every health check",
 	"docker-gc-volumes":               "no clean-up of volumes is asked for any more (qits-5496)",
 	"docker-gc-without-request":       "a GC_VOLUMES too, and every clean-up carries its request",
+	"docker-tunnel-pause":             "qits-node-tunnel and the old WireGuard network are retired (qits-4989)",
 }
 
 func TestEveryFrameThisServiceSendsIsTheGoldenFrame(t *testing.T) {

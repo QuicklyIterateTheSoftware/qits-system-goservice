@@ -948,17 +948,6 @@ func (s *Service) RotateRegistrationToken(ctx context.Context, id string, slots 
 	}, nil
 }
 
-func (s *Service) CheckRegistrationToken(ctx context.Context, id, subject string) (RegistrationCheckView, error) {
-	t, err := s.getTarget(ctx, id)
-	if err != nil {
-		return RegistrationCheckView{}, err
-	}
-	if subject == "" || t.RegistrationTokenSubject == nil || *t.RegistrationTokenSubject != subject {
-		return RegistrationCheckView{}, syserr.Forbidden("", "This registration token is not this target's")
-	}
-	return RegistrationCheckView{TargetID: t.ID, TargetName: t.Name}, nil
-}
-
 func (s *Service) RegisterTarget(ctx context.Context, id, subject string, capabilities map[string]any) (TargetRegisteredView, error) {
 	t, err := s.getTarget(ctx, id)
 	if err != nil {

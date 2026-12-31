@@ -44,14 +44,13 @@ const (
 	gmLeaseContainerDockerID = "3f9c1a7e5b2d4c6e8a0f1b3d5c7e9a1b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f"
 	gmClaudeSignInURL        = "https://claude.com/cai/oauth/authorize?code=true&client_id=contract&state=contract"
 
-	gmRunnerClient        = "target-runner-client-lab"
-	gmRunnerBearer        = "Bearer qits_tok_contract-target-runner"
-	gmRegBearer           = "Bearer qits_tok_contract-registration"
-	gmRegSubject          = "contract-registration-subject"
-	gmCIBearer            = "Bearer qits_tok_contract-qits-ci"
-	gmNetworkAccessBearer = "Bearer qits_tok_contract-qits-network-access"
-	gmWorkspacesBearer    = "Bearer qits_tok_contract-qits-workspaces"
-	gmReleaseBearer       = "Bearer qits_tok_contract-qits-release"
+	gmRunnerClient     = "target-runner-client-lab"
+	gmRunnerBearer     = "Bearer qits_tok_contract-target-runner"
+	gmRegBearer        = "Bearer qits_tok_contract-registration"
+	gmRegSubject       = "contract-registration-subject"
+	gmCIBearer         = "Bearer qits_tok_contract-qits-ci"
+	gmWorkspacesBearer = "Bearer qits_tok_contract-qits-workspaces"
+	gmReleaseBearer    = "Bearer qits_tok_contract-qits-release"
 
 	gmWorkspaceImage = "registry.qits.wohlben.eu/qits/workspace:2026.1"
 	gmReleaseImage   = "registry.qits.wohlben.eu/qits/build-images/maven:2026.1"
@@ -160,7 +159,6 @@ func (p *providerStates) handlers() map[string]func() map[string]string {
 		"an unregistered runner": p.anUnregisteredRunner,
 		"a registered runner":    p.aRegisteredRunner,
 		"a rotated runner":       p.aRotatedRunner,
-		"target 00000000-0000-4000-8000-000000000001 has registration subject contract-registration-subject": p.aTargetWithLiveRegSubject,
 
 		"an unused work volume":           p.anUnusedWorkVolume,
 		"no such lease":                   func() map[string]string { return p.nothingHeld("leaseId", gmLeaseID) },
@@ -447,17 +445,6 @@ func (p *providerStates) aRotatedRunner() map[string]string {
 	p.execSQL(`update target set registration_token_id='tok-contract', registration_token_subject=$2 where id=$1`, gmTargetID, gmRegSubject)
 	p.env.Idp.GrantBearer(gmRegBearer, gmRegSubject, "qits:target-runner-registration")
 	return map[string]string{"authorization": gmRegBearer, "runnerId": gmTargetID}
-}
-
-func (p *providerStates) aTargetWithLiveRegSubject() map[string]string {
-	p.seedTarget(gmTargetID, "lab", 0, "", true)
-	p.execSQL(`update target set registration_token_id='tok-contract', registration_token_subject=$2 where id=$1`, gmTargetID, gmRegSubject)
-	p.env.Idp.GrantBearer(gmNetworkAccessBearer, "dev-qits-network-access", "qits:system")
-	return map[string]string{
-		"authorization": gmNetworkAccessBearer,
-		"targetId":      gmTargetID,
-		"subject":       gmRegSubject,
-	}
 }
 
 func (p *providerStates) anUnusedWorkVolume() map[string]string {
@@ -866,8 +853,6 @@ func dockerAnswer(req map[string]any) map[string]any {
 	// The host cleanup ops (qits-4262), as a runner on a scope OWN target reports them.
 	case "GC_IMAGES":
 		return okResp(`{"dryRun":true,"examined":3,"bytesReclaimed":0,"removed":[{"id":"sha256:5d0da3dc976460b72c77d94c8a1ad043720b0416bfc16c52c45d4847e53fadb6","tags":[],"sizeBytes":187000000,"reason":"DANGLING"}],"kept":[{"id":"sha256:9b1f6c3e2a4d5f7081a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708","tags":["` + gmWorkspaceImage + `"],"sizeBytes":2100000000,"reason":"IN_USE"},{"id":"sha256:0c7e2f9d8b6a5c4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e","tags":["registry.qits.wohlben.eu/qits/workspace:2025.1"],"sizeBytes":2000000000,"reason":"OUT_OF_SCOPE"}],"failed":[],"scope":"OWN","targetId":"` + gmTargetID + `"}`)
-	case "TUNNEL_PAUSE":
-		return okResp(`{"backAt":"2026-01-01T00:15:00Z"}`)
 	case "USE_OFF":
 		return okResp(`{"said":"Nothing of the shared networks is left here. The agent runs again."}`)
 	case "GC_BUILD_CACHE":

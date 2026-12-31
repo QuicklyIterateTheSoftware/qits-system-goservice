@@ -118,7 +118,7 @@ func (m *HealthManager) Complete(rep protocol.HealthReport) bool {
 type DockerManager struct {
 	inflight[protocol.DockerResult]
 	timeout time.Duration
-	// NodeModeWait is how long the relay waits for a TUNNEL_PAUSE or USE_OFF; a test shortens it.
+	// NodeModeWait is how long the relay waits for a USE_OFF; a test shortens it.
 	NodeModeWait time.Duration
 }
 
@@ -140,8 +140,7 @@ const (
 	DiskUsageWait = 135 * time.Second
 	// HostCleanupWait covers the GC_* ops (qits-4262): a prune of a large node (runner: up to 600 s).
 	HostCleanupWait = 615 * time.Second
-	// NodeModeWait covers TUNNEL_PAUSE and USE_OFF (nodes-15): a helper on the machine (runner: 120 s). The runner begins no
-	// pause later than a minute after it was asked.
+	// NodeModeWait covers USE_OFF (nodes-15): a helper on the machine (runner: 120 s).
 	NodeModeWait = 135 * time.Second
 )
 
@@ -168,7 +167,7 @@ func (m *DockerManager) Do(ctx context.Context, targetID string, req protocol.Do
 }
 
 func (m *DockerManager) waitFor(req protocol.DockerRequest) time.Duration {
-	if req.Op == protocol.DockerOpTunnelPause || req.Op == protocol.DockerOpUseOff {
+	if req.Op == protocol.DockerOpUseOff {
 		return m.NodeModeWait
 	}
 	wait := m.timeout

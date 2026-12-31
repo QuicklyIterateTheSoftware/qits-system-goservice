@@ -2188,23 +2188,8 @@ components:
             \ token and pipes it into sudo env with the runner's URL, ID, REGISTRATION_TOKEN and\
             \ SLOTS ... sh. This service is private, so the machine has to reach the private\
             \ network first; one outside joins as a node and has its use of the shared\
-            \ network on. The script then joins it to the old VPN. Good for 24 hours; a registration\
+            \ network on. Good for 24 hours; a registration\
             \ token rotation answers a new one. Returned once"
-    TargetRegistrationCheck:
-      type: object
-      required: [targetId, targetName]
-      properties:
-        targetId:
-          $ref: "#/components/schemas/UUID"
-        targetName:
-          type: string
-    TargetRegistrationCheckRequest:
-      type: object
-      required: [subject]
-      properties:
-        subject:
-          type: string
-          description: Compared to the target's live registration token's subject
     TargetReleaseMemory:
       type: object
       required: [total, used, free, requestsAtOnce, provisioned, requestsFree, queued]
@@ -2403,34 +2388,6 @@ components:
           format: int32
           description: "QUEUED leases that can only run on this target: bound by their\
             \ work volume or pinned to it"
-    TargetTunnelPause:
-      type: object
-      required: [backAt, cutOff]
-      properties:
-        cutOff:
-          type: array
-          items:
-            type: string
-          description: "The owners' references of the leases, workspaces for example, that run on without the tunnel meanwhile"
-        backAt:
-          type: string
-          format: date-time
-          description: "When the machine brings the tunnel back"
-    TargetTunnelPauseRequest:
-      type: object
-      required: [minutes, reason]
-      properties:
-        minutes:
-          type: integer
-          format: int32
-          minimum: 1
-          maximum: 15
-          description: "How long the tunnel is away"
-        reason:
-          type: string
-          minLength: 1
-          maxLength: 200
-          description: "Why, in one line, for the audit"
     TargetUseOff:
       type: object
       required: [said]
@@ -6526,99 +6483,6 @@ paths:
         - qits:admin-agent
         - qits:desk-admin
         - qits:system
-  /system/api/targets/{id}/tunnel-pause:
-    post:
-      summary: "Take the old node tunnel of the target's machine away for some minutes (nodes-15)"
-      operationId: pauseTargetTunnel
-      x-qits-action:
-        version: 1
-        command: targets tunnel-pause
-        summary: "Take the old VPN of a machine (qits-node-tunnel) away for 1 to 15 minutes. The machine brings it back by itself."
-        notes:
-        - "The machine's own systemd has the way back before the tunnel goes, 5 seconds after the answer. It needs neither the runner nor the network for it, and a restart of the machine brings the tunnel back too."
-        - "Nothing ends a pause early. Meanwhile the runner updates neither the tunnel nor nodes-agent."
-        - "The target has to be in maintenance until 5 minutes after the pause, and hold no work of a release: it is offline meanwhile, which ends releases after 5 minutes. Begin with `qits targets maintenance start`, and wait until its releases are through."
-        - "Workspaces on the machine run on, but lose the old VPN meanwhile. The answer names them in cutOff."
-        - "HTTP 409 NOT_IN_MAINTENANCE, or TARGET_BUSY with the work that is still there. NODE_REFUSED: a pause or an update runs, the tunnel does not run or is not installed. RUNNER_TOO_OLD: the runner does not know this. TARGET_OFFLINE: the target is not connected."
-        - "Who asked, when and why is in `qits targets docker audit`, written before the machine is asked."
-        examples:
-        - qits targets tunnel-pause --target buildbox --minutes 15 --reason nodes-15
-        args:
-          id: { option: "--target", completes: targets list }
-          body.minutes: {}
-          body.reason: {}
-        timeout: "140s"
-        output:
-          columns: [backAt, cutOff]
-      parameters:
-      - name: id
-        description: The target's name.
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/TargetTunnelPauseRequest"
-      responses:
-        "200":
-          description: "The tunnel goes in 5 seconds, and the way back is set"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TargetTunnelPause"
-        "400":
-          description: "A reason that is not one line of 1 to 200 characters, or minutes that are not 1 to 15"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "401":
-          description: "Not Authorized"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "403":
-          description: "Not Allowed"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "404":
-          description: "No such target"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "409":
-          description: "NOT_IN_MAINTENANCE, TARGET_BUSY, NODE_REFUSED, RUNNER_TOO_OLD or TARGET_OFFLINE"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "502":
-          description: "DOCKER_FAILED: the machine did not do it, with what it said"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "504":
-          description: "DOCKER_TIMEOUT: no answer within 135 s. The machine may have done it; it begins no pause later than a minute after it was asked"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-      tags:
-      - Target Controller
-      security:
-      - SecurityScheme:
-        - qits:admin
-        - qits:admin-agent
-        - qits:desk-admin
   /system/api/targets/{id}/use-off:
     post:
       summary: "Take the routes of the shared networks away on the target's machine (nodes-15)"
@@ -7248,65 +7112,6 @@ paths:
         - qits:admin-agent
         - qits:desk-admin
         - qits:system
-  /system/api/targets/{id}/registration-check:
-    post:
-      summary: Whether subject is target id's live registration token's subject
-      description: For a service with its own idp client (qits-network-access) to
-        ask without attempting a registration itself. Never answers what the stored
-        subject is.
-      operationId: checkTargetRegistration
-      parameters:
-      - name: id
-        description: The target's name.
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/TargetRegistrationCheckRequest"
-        required: true
-      responses:
-        "200":
-          description: subject is this target's live registration token's subject
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TargetRegistrationCheck"
-        "403":
-          description: "subject differs, or no token is live"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "404":
-          description: No such target
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "401":
-          description: Not Authorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-        "400":
-          description: Bad Request
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorBody"
-      tags:
-      - Target Controller
-      security:
-      - SecurityScheme:
-        - qits:system
-        - qits:admin
-        - qits:admin-agent
-        - qits:desk-admin
   /system/api/targets/{id}/registration-token:
     post:
       summary: Replace a target's registration token; answers a new install line
@@ -8298,6 +8103,7 @@ paths:
         - qits:desk-admin
 x-qits-action-breaks:
   targets login-check: Target sign-in moved to qits workspaces agents sign-in; targets login-check was removed from the CLI (qits-5830).
+  targets tunnel-pause: qits-node-tunnel and the old WireGuard network are retired (qits-4989).
   targets update --release-memory: Releases run in containers of nodes-control, so a target offers them no memory (qits-6002).
 x-qits-action-groups:
   targets:

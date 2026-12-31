@@ -301,18 +301,6 @@ func (s *Server) handleRegisterTarget(ctx context.Context, call apigen.RegisterT
 	return apigen.RegisterTarget200(res), nil
 }
 
-func (s *Server) handleRegistrationCheck(ctx context.Context, call apigen.CheckTargetRegistrationCall) (none apigen.CheckTargetRegistrationAnswer, _ error) {
-	body, err := bodyOf(call.Body)
-	if err != nil {
-		return none, err
-	}
-	res, err := s.deps.Targets.CheckRegistrationToken(ctx, call.ID(), body.Subject)
-	if err != nil {
-		return none, err
-	}
-	return apigen.CheckTargetRegistration200(res), nil
-}
-
 func (s *Server) handleGreenlightTarget(ctx context.Context, call apigen.GreenlightTargetCall) (none apigen.GreenlightTargetAnswer, _ error) {
 	r := requestOf(ctx)
 	v, err := s.deps.Targets.GreenlightTarget(ctx, call.ID(), callerSubject(r))

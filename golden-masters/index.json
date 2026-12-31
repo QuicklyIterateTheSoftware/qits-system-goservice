@@ -2842,25 +2842,6 @@
             "strings": [],
             "listFilteredTo": null
           }
-        },
-        {
-          "operationId": "pauseTargetTunnel",
-          "method": "POST",
-          "path": "/system/api/targets/{targetId}/tunnel-pause",
-          "body": {
-            "minutes": 15,
-            "reason": "nodes-15"
-          },
-          "status": 200,
-          "file": "a-target-in-maintenance/pauseTargetTunnel.json",
-          "frozen": {
-            "ids": [],
-            "instants": [
-              "$.backAt"
-            ],
-            "strings": [],
-            "listFilteredTo": null
-          }
         }
       ]
     },
@@ -4459,39 +4440,6 @@
             "strings": [
               "$.socketPath"
             ],
-            "listFilteredTo": null
-          }
-        }
-      ]
-    },
-    {
-      "name": "target 00000000-0000-4000-8000-000000000001 has registration subject contract-registration-subject",
-      "slug": "target-00000000-0000-4000-8000-000000000001-has-registration-subject-contract-registration-subject",
-      "params": {
-        "authorization": "Bearer qits_tok_contract-qits-network-access",
-        "subject": "contract-registration-subject",
-        "targetId": "00000000-0000-4000-8000-000000000001"
-      },
-      "dependsOn": [],
-      "operations": [
-        {
-          "operationId": "checkTargetRegistration",
-          "method": "POST",
-          "path": "/system/api/targets/{targetId}/registration-check",
-          "headers": {
-            "Authorization": "{authorization}"
-          },
-          "body": {
-            "subject": "{subject}"
-          },
-          "status": 200,
-          "file": "target-00000000-0000-4000-8000-000000000001-has-registration-subject-contract-registration-subject/checkTargetRegistration.json",
-          "frozen": {
-            "ids": [
-              "$.targetId"
-            ],
-            "instants": [],
-            "strings": [],
             "listFilteredTo": null
           }
         }

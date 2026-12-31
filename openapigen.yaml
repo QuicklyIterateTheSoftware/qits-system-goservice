@@ -15,5 +15,3 @@ technicalIds:
     reason: other services store it, as the name of a deleted target can be used again (qits-5081)
   - field: Lease.targetId
     reason: other services store it, as the name of a deleted target can be used again (qits-5081)
-  - field: TargetRegistrationCheck.targetId
-    reason: qits-network-access compares it with the target it asked about; it goes with that service (qits-4989)

@@ -74,14 +74,13 @@ func TestATargetsNameGivesNoRight(t *testing.T) {
 	p := aLab(t)
 	for _, target := range []string{"lab", rtLab, "nowhere"} {
 		for path, c := range map[string][2]string{
-			"":                    {"DELETE", "qits:system"},
-			"/greenlight":         {"POST", "qits:agent"},
-			"/maintenance":        {"DELETE", "qits:agent"},
-			"/healthcheck":        {"POST", "qits:desk"},
-			"/docker/audit":       {"GET", "qits:agent"},
-			"/runner-image":       {"DELETE", "qits:system"},
-			"/mirror-image":       {"DELETE", "qits:system"},
-			"/registration-check": {"POST", "qits:target-runner-registration"},
+			"":              {"DELETE", "qits:system"},
+			"/greenlight":   {"POST", "qits:agent"},
+			"/maintenance":  {"DELETE", "qits:agent"},
+			"/healthcheck":  {"POST", "qits:desk"},
+			"/docker/audit": {"GET", "qits:agent"},
+			"/runner-image": {"DELETE", "qits:system"},
+			"/mirror-image": {"DELETE", "qits:system"},
 		} {
 			p.want(403, p.as("somebody", c[1]), c[0], "/system/api/targets/"+target+path, "")
 		}
